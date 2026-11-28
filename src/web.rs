@@ -100,6 +100,7 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/", get(index))
         .route("/home", get(index))
+        .route("/tv", get(index))
         .route("/tasks", get(index))
         .route("/tasks/{id}", get(index))
         .route("/chat", get(index))
