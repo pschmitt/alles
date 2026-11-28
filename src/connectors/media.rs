@@ -332,6 +332,33 @@ impl Media {
             .ok_or_else(|| anyhow!("no Jellyfin user named {user}"))
     }
 
+    /// Movies, shows and episodes in the user's Jellyfin library matching
+    /// `query`.
+    pub async fn library(&self, user: &str, query: &str) -> anyhow::Result<Vec<Item>> {
+        let id = self.jellyfin_user_id(user).await?;
+        let found = self
+            .jellyfin_get(
+                "Items",
+                &[
+                    ("userId", id.as_str()),
+                    ("searchTerm", query),
+                    ("IncludeItemTypes", "Movie,Series,Episode"),
+                    ("Recursive", "true"),
+                    ("Limit", "20"),
+                    ("Fields", "PrimaryImageAspectRatio,ProductionYear"),
+                    ("EnableImageTypes", "Primary,Thumb,Backdrop"),
+                    ("EnableUserData", "true"),
+                ],
+            )
+            .await?;
+        Ok(found["Items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|raw| self.item(raw))
+            .collect())
+    }
+
     async fn watching(&self, user: &str) -> anyhow::Result<Watching> {
         let id = self.jellyfin_user_id(user).await?;
         let fields = "PrimaryImageAspectRatio,ProductionYear";
@@ -604,6 +631,11 @@ impl Media {
             else {
                 continue;
             };
+            // Available ones are in Jellyfin already; the list is for what's
+            // still coming.
+            if availability(media["status"].as_i64()) == Some("available") {
+                continue;
+            }
             let title = self.title(media_type, tmdb_id).await.unwrap_or(Title {
                 title: format!("TMDB {tmdb_id}"),
                 year: None,

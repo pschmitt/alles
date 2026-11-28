@@ -197,6 +197,10 @@ class AllesApi(private val session: SessionStore) {
     suspend fun tvSearch(query: String): List<TvSearchResult> =
         get("/api/v1/tv/search?q=${java.net.URLEncoder.encode(query, "UTF-8")}")
 
+    /** Movies, shows and episodes in the Jellyfin library matching [query]. */
+    suspend fun tvLibrary(query: String): List<TvItem> =
+        get("/api/v1/tv/library?q=${java.net.URLEncoder.encode(query, "UTF-8")}")
+
     suspend fun tvRequest(mediaType: String, tmdbId: Long) {
         body(
             Request.Builder()

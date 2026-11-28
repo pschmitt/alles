@@ -67,6 +67,7 @@ import dev.pschmitt.alles.net.TvItem
 import dev.pschmitt.alles.net.TvRequest
 import dev.pschmitt.alles.net.TvSearchResult
 import dev.pschmitt.alles.net.TvUpcoming
+import dev.pschmitt.alles.net.playable
 import dev.pschmitt.alles.net.readOnlyText
 import dev.pschmitt.alles.ui.components.Artwork
 import dev.pschmitt.alles.ui.components.Divider
@@ -81,6 +82,8 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -194,6 +197,7 @@ fun TvScreen(
 
     var query by rememberSaveable { mutableStateOf("") }
     var results by remember { mutableStateOf<List<TvSearchResult>?>(null) }
+    var library by remember { mutableStateOf<List<TvItem>>(emptyList()) }
     var searchNote by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(searchRequest) {
         if (searchRequest > 0 && !searchQuery.isNullOrBlank()) query = searchQuery
@@ -202,6 +206,7 @@ fun TvScreen(
         val typed = query.trim()
         if (typed.isEmpty()) {
             results = null
+            library = emptyList()
             searchNote = null
             return@LaunchedEffect
         }
@@ -210,8 +215,23 @@ fun TvScreen(
             searchNote = "Search needs a connection."
             return@LaunchedEffect
         }
+        val current = tv
         try {
-            results = repository.api.tvSearch(typed)
+            // The library and Seerr answer together; a failing library search just yields none.
+            coroutineScope {
+                val mine = async {
+                    if (current?.watching != null)
+                        runCatching { repository.api.tvLibrary(typed) }
+                            .onFailure { if (it is CancellationException) throw it }
+                            .getOrDefault(emptyList())
+                    else emptyList()
+                }
+                val seerr = async {
+                    if (current?.canRequest == true) repository.api.tvSearch(typed) else emptyList()
+                }
+                library = mine.await()
+                results = seerr.await()
+            }
             searchNote = null
         } catch (e: CancellationException) {
             throw e
@@ -366,14 +386,15 @@ fun TvScreen(
                 )
             }
         }
-        if (data.canRequest) {
+        if (data.canRequest || data.watching != null) {
             item {
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it.take(100) },
                     placeholder = {
                         Text(
-                            if (write) "Find a movie or show to request" else "Find a movie or show"
+                            if (data.canRequest && write) "Find a movie or show to watch or request"
+                            else "Find a movie or show"
                         )
                     },
                     leadingIcon = { Icon(Icons.Rounded.Search, null, tint = Alles.Muted) },
@@ -394,21 +415,35 @@ fun TvScreen(
             searchNote?.let { note -> item { Muted(note) } }
             val found = results
             if (query.isNotBlank() && searchNote == null && found != null) {
-                if (found.isEmpty()) item { Muted("Nothing found.") }
-                else
-                    items(found.chunked(3)) { row ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            row.forEach { result ->
-                                SearchCard(
-                                    result,
-                                    write,
-                                    onRequest = { request(result) },
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                if (found.isEmpty() && library.isEmpty()) item { Muted("Nothing found.") }
+                if (library.isNotEmpty()) {
+                    item { Heading("In your library", library.size) }
+                    item {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(library) { MediaCard(it, false, state.online, onMessage) }
                         }
                     }
+                }
+                // What the library already showed doesn't need a second card.
+                val requestable =
+                    if (library.isNotEmpty()) found.filter { it.availability != "available" }
+                    else found
+                if (library.isNotEmpty() && requestable.isNotEmpty()) {
+                    item { Heading(if (write) "Request" else "Not in your library yet") }
+                }
+                items(requestable.chunked(3)) { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        row.forEach { result ->
+                            SearchCard(
+                                result,
+                                write,
+                                onRequest = { request(result) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
             }
         }
 
@@ -511,14 +546,20 @@ private fun Notice(title: String, text: String) {
 }
 
 @Composable
-private fun Heading(title: String, count: Int) {
+private fun Heading(title: String, count: Int? = null) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.padding(top = 12.dp),
     ) {
         SectionLabel(title)
-        Spacer(Modifier.width(8.dp))
-        Text(count.toString(), style = MaterialTheme.typography.labelMedium, color = Alles.Faint)
+        if (count != null) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                count.toString(),
+                style = MaterialTheme.typography.labelMedium,
+                color = Alles.Faint,
+            )
+        }
     }
 }
 
@@ -601,10 +642,10 @@ private fun SearchCard(
 private fun MediaCard(item: TvItem, wide: Boolean, online: Boolean, onMessage: (String) -> Unit) {
     val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
-    val playable = item.kind == "movie" || item.kind == "episode"
+    val playable = item.playable
     val resumable = item.progress?.let { it > 0 } == true
 
-    // Movies and episodes play in the app; everything else opens in Jellyfin.
+    // Movies, episodes and shows play in the app; everything else opens in Jellyfin.
     fun play(fromStart: Boolean = false) {
         if (!online) {
             onMessage("Playing needs a connection.")

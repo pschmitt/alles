@@ -397,6 +397,10 @@ data class TvItem(
     val url: String = "",
 )
 
+/** Movies and episodes play; so does a show (its next-up episode, or its first). */
+val TvItem.playable: Boolean
+    get() = kind == "movie" || kind == "episode" || kind == "series"
+
 @Serializable
 data class TvRequest(
     val id: Long,

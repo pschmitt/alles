@@ -139,6 +139,7 @@ enum class PaletteKind(val label: String, val plural: String, val color: Color, 
     Task("Task", "Tasks", Alles.Coral, 6),
     Chat("Chat", "Chats", Alles.Sky, 4),
     Person("Person", "People", Alles.TextSoft, 5),
+    Media("TV", "TV", Alles.Coral, 6),
 }
 
 data class PaletteItem(
@@ -148,6 +149,8 @@ data class PaletteItem(
     val icon: ImageVector? = null,
     val color: Color? = null,
     val avatar: String? = null,
+    /** A poster or still, shown as the row's picture (library results). */
+    val art: String? = null,
     val keywords: String = "",
     val badge: String? = null,
     /** Shown whatever the query (the typed "Add …" and "Ask …" actions). */
@@ -162,8 +165,13 @@ private data class Group(val kind: PaletteKind, val rows: List<PaletteItem>, val
  * list for a query (so typed actions can include it).
  */
 @Composable
-fun CommandPalette(items: (String) -> List<PaletteItem>, onDismiss: () -> Unit) {
+fun CommandPalette(
+    items: (String) -> List<PaletteItem>,
+    onDismiss: () -> Unit,
+    onQuery: (String) -> Unit = {},
+) {
     var query by remember { mutableStateOf("") }
+    LaunchedEffect(query) { onQuery(query) }
     var scope by remember { mutableStateOf<PaletteKind?>(null) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
@@ -198,6 +206,7 @@ fun CommandPalette(items: (String) -> List<PaletteItem>, onDismiss: () -> Unit) 
             )
         else
             listOf(
+                PaletteKind.Media,
                 PaletteKind.Action,
                 PaletteKind.Tile,
                 PaletteKind.Task,
@@ -416,6 +425,12 @@ private fun PaletteRow(
     ) {
         if (item.kind == PaletteKind.Person) {
             Avatar(item.title, item.avatar, 36.dp)
+        } else if (item.art != null) {
+            Artwork(
+                item.art,
+                Modifier.size(36.dp).clip(RoundedCornerShape(11.dp)),
+                item.title,
+            )
         } else {
             Box(
                 contentAlignment = Alignment.Center,

@@ -690,6 +690,10 @@ button.task-body:hover .task-content { color: var(--lime); }
 .download-row[data-status="stopped"] .progress::after { background: var(--faint); }
 .download-row[data-status="seeding"] .progress::after { background: var(--sky); }
 .download-row[data-status="queued"] .progress::after, .download-row[data-status="checking"] .progress::after { background: var(--sun); }
+.pal-icon.has-art { padding: 0; overflow: hidden; background: var(--surface-high); }
+.pal-icon .pal-art { position: relative; display: grid; place-items: center; width: 100%; height: 100%; color: var(--faint); }
+.pal-icon .pal-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.pal-icon .pal-art .icon { width: 1rem; height: 1rem; }
 .tv-list .badge, .poster-card .badge { text-transform: none; white-space: nowrap; }
 .day-label { margin: 1.25rem 0 .5rem; font: 600 .95rem var(--body); color: var(--soft); }
 .tv-row + .tv-row .section-title, .tv-list .section-title { margin-top: 2rem; }

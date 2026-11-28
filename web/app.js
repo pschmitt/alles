@@ -1344,13 +1344,13 @@ function renderTv(content) {
 }
 
 function drawTvSearch(section, data) {
-  if (!data.canRequest) { section.replaceChildren(); return; }
+  if (!data.canRequest && !data.watching) { section.replaceChildren(); return; }
   if (section.querySelector("form")) return;
   const form = node("form", null, "composer-line");
   const input = node("input");
   input.type = "search";
   input.setAttribute("aria-label", "Find a movie or show");
-  input.placeholder = canWrite("tv") ? "Find a movie or show to request" : "Find a movie or show";
+  input.placeholder = data.canRequest && canWrite("tv") ? "Find a movie or show to watch or request" : "Find a movie or show";
   input.maxLength = 100;
   input.enterKeyHint = "search";
   input.value = tvSearch.query;
@@ -1363,22 +1363,39 @@ function drawTvSearch(section, data) {
   const go = async () => {
     const query = input.value.trim();
     tvSearch.query = query;
-    if (!query) { tvSearch.results = null; results.replaceChildren(); return; }
+    if (!query) { tvSearch.results = null; tvSearch.library = null; results.replaceChildren(); return; }
     if (!online()) { results.replaceChildren(node("p", "Search needs a connection.", "muted")); return; }
-    const found = await json(`/tv/search?q=${encodeURIComponent(query)}`);
+    const q = encodeURIComponent(query);
+    const [library, found] = await Promise.all([
+      data.watching ? json(`/tv/library?q=${q}`).catch(() => []) : [],
+      data.canRequest ? json(`/tv/search?q=${q}`) : [],
+    ]);
     if (tvSearch.query !== query) return;
     tvSearch.results = found;
-    drawResults(results, found);
+    tvSearch.library = library;
+    drawResults(results, found, library);
   };
   input.oninput = () => { clearTimeout(timer); timer = setTimeout(() => void run(go), 450); };
   form.onsubmit = event => { event.preventDefault(); clearTimeout(timer); void run(go, submit); };
-  if (tvSearch.results) drawResults(results, tvSearch.results);
+  if (tvSearch.results) drawResults(results, tvSearch.results, tvSearch.library ?? []);
   else if (tvSearch.query) void run(go);
 }
 
-function drawResults(container, found) {
+function drawResults(container, found, library = []) {
   container.replaceChildren();
-  if (!found.length) { container.append(node("p", "Nothing found.", "muted")); return; }
+  if (!found.length && !library.length) { container.append(node("p", "Nothing found.", "muted")); return; }
+  if (library.length) {
+    const section = node("section", null, "tv-row");
+    section.append(sectionTitle("In your library", library.length));
+    const strip = node("div", null, "media-strip tall");
+    for (const item of library) strip.append(mediaCard(item, "tall"));
+    section.append(strip);
+    container.append(section);
+  }
+  // What the library already showed doesn't need a second card.
+  found = library.length ? found.filter(item => item.availability !== "available") : found;
+  if (!found.length) return;
+  if (library.length) container.append(sectionTitle(canWrite("tv") ? "Request" : "Not in your library yet"));
   const grid = node("div", null, "poster-grid");
   for (const item of found) {
     const card = node("article", null, "poster-card");
@@ -1395,7 +1412,7 @@ function drawResults(container, found) {
         await api("/tv/requests", {method: "POST", body: {mediaType: item.mediaType, tmdbId: item.tmdbId}});
         item.availability = "pending";
         toast(`Requested ${item.title}`);
-        drawResults(container, found);
+        drawResults(container, found, tvSearch.library ?? []);
         void loadTv().then(fresh => { if (view === "tv") render(); }).catch(() => {});
       }), "button primary small", "plus"));
     }
@@ -1584,7 +1601,8 @@ async function controlDownload(item, command) {
 }
 
 /* ---------- Player: Jellyfin through Alles, with subtitles ---------- */
-const playable = item => ["movie", "episode"].includes(item.kind);
+// A show plays its next-up episode (or its first).
+const playable = item => ["movie", "episode", "series"].includes(item.kind);
 const clockTime = seconds => {
   if (!Number.isFinite(seconds) || seconds < 0) seconds = 0;
   const s = Math.floor(seconds % 60), m = Math.floor(seconds / 60) % 60, h = Math.floor(seconds / 3600);
@@ -2944,8 +2962,25 @@ const palTypes = {
   task: {label: "Task", plural: "Tasks", slot: "coral", cap: 6},
   chat: {label: "Chat", plural: "Chats", slot: "sky", cap: 4},
   person: {label: "Person", plural: "People", slot: "surface", cap: 5},
+  media: {label: "TV", plural: "TV", slot: "coral", cap: 6},
 };
-const pal = {items: [], q: "", scope: "all", active: 0, flat: [], counts: {}};
+const pal = {items: [], q: "", scope: "all", active: 0, flat: [], counts: {}, library: null};
+
+// The palette searches the Jellyfin library as you type (debounced).
+let libraryTimer;
+function searchLibrary(query) {
+  clearTimeout(libraryTimer);
+  const q = query.trim();
+  if (q.length < 2 || !tabInfo("tv") || !online()) return;
+  if (pal.library?.q === q) return;
+  libraryTimer = setTimeout(async () => {
+    try {
+      const items = await json(`/tv/library?q=${encodeURIComponent(q)}`);
+      pal.library = {q, items};
+      if ($("#palette")?.open && pal.q.trim() === q) { palCompute(); palRender(); }
+    } catch {}
+  }, 250);
+}
 
 function paletteItems(query) {
   const items = [];
@@ -2957,7 +2992,7 @@ function paletteItems(query) {
       run: () => enqueue("task_add", {text: trimmed})});
   }
   if (trimmed && tabInfo("tv") && read(key("tv"), null)?.canRequest) {
-    add("action", {icon: "tv", title: `Find “${trimmed}” on TV`, sub: canWrite("tv") ? "Search movies and shows to request" : "Search movies and shows", always: true,
+    add("action", {icon: "tv", title: `Find “${trimmed}” on TV`, sub: canWrite("tv") ? "Watch it, or request it" : "Search movies and shows", always: true,
       run: () => { tvSearch = {query: trimmed, results: null}; setRoute("/tv"); void run(renderRoute); }});
   }
   if (trimmed && user?.connectors.hermes) {
@@ -2991,6 +3026,16 @@ function paletteItems(query) {
     add("tile", {icon: tile.icon, slot: tile.color, title: tile.title, sub: [tile.subtitle, state].filter(Boolean).join(" · ") || "Run this tile",
       kw: `${tile.action?.entity_id ?? ""} run ${tile.pinned ? "pinned quick" : ""}`, pinned: tile.pinned, queued: queued.has(tile.id),
       run: () => { enqueue("run_shortcut", {shortcutId: tile.id}); }});
+  }
+
+  if (trimmed && pal.library?.q === trimmed) {
+    for (const item of pal.library.items) {
+      const kind = {movie: "Movie", series: "Show", episode: "Episode"}[item.kind] ?? "Video";
+      add("media", {icon: item.kind === "series" ? "tv" : "film", art: item.poster ?? item.thumb, always: true,
+        title: item.title, sub: [item.subtitle, kind, item.progress ? `${Math.round(item.progress * 100)}% watched` : ""].filter(Boolean).join(" · "),
+        run: () => playable(item) ? void run(() => playItem(item)) : openExternal(item.url),
+        alt: {label: "open in Jellyfin", run: () => openExternal(item.url)}});
+    }
   }
 
   const closing = queuedTaskIds();
@@ -3052,7 +3097,7 @@ function palCompute() {
   for (const {item} of scored) pal.counts[item.type] = (pal.counts[item.type] ?? 0) + 1;
   const visible = scored.filter(({item}) => pal.scope === "all" || item.type === pal.scope);
   // Empty: your things first. Typing: the typed actions ("Add …", "Ask …") lead.
-  const order = words.length ? ["action", "tile", "task", "chat", "person", "page"] : ["tile", "task", "page", "chat", "person", "action"];
+  const order = words.length ? ["media", "action", "tile", "task", "chat", "person", "page"] : ["tile", "task", "page", "chat", "person", "action"];
   pal.groups = order.map(type => {
     const rows = visible.filter(({item}) => item.type === type);
     if (words.length) rows.sort((a, b) => b.score - a.score);
@@ -3114,6 +3159,7 @@ function palRender() {
       tile.dataset.slot = item.slot ?? palTypes[item.type].slot;
       if (item.type === "task") tile.dataset.priority = item.priority;
       if (item.type === "person") tile.append(face(node("span", null, "face"), item.title, item.face));
+      else if (item.art) { tile.classList.add("has-art"); tile.append(artwork(item.art, "pal-art", item.title)); }
       else tile.append(icon(item.icon));
       const main = node("span", null, "pal-main");
       main.append(marked(item.title, pal.words));
@@ -3175,7 +3221,7 @@ function openPalette() {
 function setUpPalette() {
   const dialog = $("#palette");
   const input = $("#pal-input");
-  input.addEventListener("input", () => { pal.q = input.value; palCompute(); palRender(); });
+  input.addEventListener("input", () => { pal.q = input.value; palCompute(); palRender(); searchLibrary(pal.q); });
   input.addEventListener("keydown", event => {
     if (event.isComposing) return;
     const ctrl = event.ctrlKey && !event.metaKey && !event.altKey;

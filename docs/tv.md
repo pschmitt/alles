@@ -10,8 +10,8 @@ server, which holds the API keys; the apps only talk to Alles.
 | Section | Source | |
 | --- | --- | --- |
 | Continue watching, Next up, Recently added | Jellyfin | Per user: Alles acts for the user's Jellyfin account. Tapping opens the item in Jellyfin. |
-| Search and request | Seerr | Search movies and shows; a request is made as the user. |
-| Your requests | Seerr | The user's last 20 requests with their state. |
+| Search | Jellyfin, Seerr | What your library has (play it) comes first; below, Seerr results to request. The command palette finds library titles too. |
+| Your requests | Seerr | The user's last requests that are not available yet. |
 | Downloads | Transmission | Progress, speed and time left; pause, resume, remove (optionally with the files). |
 | Coming up | Sonarr, Radarr | Episodes and releases from yesterday to two weeks ahead. |
 
@@ -42,7 +42,7 @@ switch instantly; the language you pick is remembered. Image subtitles (PGS,
 DVD) are drawn into the picture by Jellyfin, so picking one restarts the
 stream at the same position, as does picking another audio track.
 
-Playback starts where you left off. The position is saved to your Jellyfin
+A show plays its next-up episode, or its first. Playback starts where you left off. The position is saved to your Jellyfin
 account every 15 seconds, on pause and when you close the player; near the
 end the item is marked as watched, so Continue watching and Next up stay in
 step with Jellyfin's own apps.

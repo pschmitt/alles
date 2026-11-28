@@ -20,6 +20,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/tv", get(overview))
         .route("/tv/search", get(search))
+        .route("/tv/library", get(library))
         .route("/tv/requests", post(request))
         .route("/tv/downloads/{id}/start", post(start))
         .route("/tv/downloads/{id}/stop", post(stop))
@@ -88,6 +89,27 @@ async fn search(
             .search(q)
             .await
             .map_err(|e| ApiError::Upstream("seerr", e))?,
+    ))
+}
+
+/// `GET /api/v1/tv/library?q=`: what the user's Jellyfin already has.
+async fn library(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Query(query): Query<SearchQuery>,
+) -> ApiResult<Json<Vec<crate::connectors::media::Item>>> {
+    let media = media(&state, &user, Access::Read).await?;
+    let q = query.q.trim();
+    if q.is_empty() || q.chars().count() > 100 {
+        return Err(ApiError::BadRequest(
+            "Search for 1 to 100 characters.".into(),
+        ));
+    }
+    Ok(Json(
+        media
+            .library(state.jellyfin_user(&user.username), q)
+            .await
+            .map_err(|e| ApiError::Upstream("jellyfin", e))?,
     ))
 }
 

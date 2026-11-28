@@ -129,14 +129,14 @@ impl Media {
         &self,
         username: &str,
         user: &str,
-        request: Request,
+        mut request: Request,
     ) -> anyhow::Result<Playback> {
         if !valid_item(&request.item) {
             bail!("invalid item id");
         }
         let jf = self.jellyfin.as_ref().context("Jellyfin is not set up")?;
         let uid = self.jellyfin_user_id(user).await?;
-        let item = self
+        let mut item = self
             .jellyfin_send(
                 reqwest::Method::GET,
                 &format!("Items/{}", request.item),
@@ -144,6 +144,18 @@ impl Media {
                 None,
             )
             .await?;
+        // A show plays its next-up episode, or its first.
+        if item["Type"].as_str() == Some("Series") {
+            request.item = self.episode_to_play(&request.item, &uid).await?;
+            item = self
+                .jellyfin_send(
+                    reqwest::Method::GET,
+                    &format!("Items/{}", request.item),
+                    &[("userId", uid.clone())],
+                    None,
+                )
+                .await?;
+        }
         if !matches!(
             item["Type"].as_str(),
             Some("Movie" | "Episode" | "Video" | "MusicVideo")
@@ -328,6 +340,38 @@ impl Media {
             next,
             jellyfin_url: jellyfin_url.to_string(),
         })
+    }
+
+    /// The series' next-up episode, else its first.
+    async fn episode_to_play(&self, series: &str, uid: &str) -> anyhow::Result<String> {
+        let next = self
+            .jellyfin_send(
+                reqwest::Method::GET,
+                "Shows/NextUp",
+                &[
+                    ("userId", uid.to_owned()),
+                    ("seriesId", series.to_owned()),
+                    ("Limit", "1".to_owned()),
+                    ("EnableResumable", "true".to_owned()),
+                ],
+                None,
+            )
+            .await?;
+        if let Some(id) = next["Items"][0]["Id"].as_str() {
+            return Ok(id.to_owned());
+        }
+        let episodes = self
+            .jellyfin_send(
+                reqwest::Method::GET,
+                &format!("Shows/{series}/Episodes"),
+                &[("userId", uid.to_owned()), ("limit", "1".to_owned())],
+                None,
+            )
+            .await?;
+        episodes["Items"][0]["Id"]
+            .as_str()
+            .map(str::to_owned)
+            .context("this show has no episodes")
     }
 
     async fn next_episode(&self, series: &str, item: &str, uid: &str) -> Option<super::Item> {

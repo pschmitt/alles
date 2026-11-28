@@ -8,6 +8,7 @@ import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Sync
@@ -17,8 +18,10 @@ import androidx.compose.material.icons.rounded.WbSunny
 import dev.pschmitt.alles.data.AppState
 import dev.pschmitt.alles.data.db.ConversationEntity
 import dev.pschmitt.alles.net.Recipient
+import dev.pschmitt.alles.net.TvItem
 import dev.pschmitt.alles.net.TvOverview
 import dev.pschmitt.alles.net.canWrite
+import dev.pschmitt.alles.net.playable
 import dev.pschmitt.alles.net.tabInfo
 import dev.pschmitt.alles.ui.components.PaletteItem
 import dev.pschmitt.alles.ui.components.PaletteKind
@@ -45,6 +48,8 @@ class PaletteActions(
     val openChat: (String) -> Unit,
     val manage: (String) -> Unit,
     val findOnTv: (String) -> Unit,
+    val playTv: (TvItem) -> Unit,
+    val openUrl: (String) -> Unit,
 )
 
 /** The same rows as the web palette (web/app.js `paletteItems`). */
@@ -52,6 +57,7 @@ fun paletteItems(
     query: String,
     state: AppState,
     tv: TvOverview?,
+    library: List<TvItem>,
     conversations: List<ConversationEntity>,
     recipients: List<Recipient>,
     actions: PaletteActions,
@@ -89,12 +95,40 @@ fun paletteItems(
             PaletteItem(
                 PaletteKind.Action,
                 "Find “$typed” on TV",
-                if (snapshot.canWrite("tv")) "Search movies and shows to request"
+                if (snapshot.canWrite("tv")) "Watch it, or request it"
                 else "Search movies and shows",
                 Icons.Rounded.Tv,
                 always = true,
             ) {
                 actions.findOnTv(typed)
+            }
+    }
+    // Jellyfin already matched these: they show whatever the local word matching says.
+    library.forEach { item ->
+        val kind =
+            when (item.kind) {
+                "movie" -> "Movie"
+                "series" -> "Show"
+                "episode" -> "Episode"
+                else -> "Video"
+            }
+        items +=
+            PaletteItem(
+                PaletteKind.Media,
+                item.title,
+                listOfNotNull(
+                        item.subtitle?.takeIf { it.isNotEmpty() },
+                        kind,
+                        item.progress
+                            ?.takeIf { it > 0 }
+                            ?.let { "${Math.round(it * 100)}% watched" },
+                    )
+                    .joinToString(" · "),
+                if (item.kind == "series") Icons.Rounded.Tv else Icons.Rounded.Movie,
+                art = item.poster ?: item.thumb,
+                always = true,
+            ) {
+                if (item.playable) actions.playTv(item) else actions.openUrl(item.url)
             }
     }
     items +=

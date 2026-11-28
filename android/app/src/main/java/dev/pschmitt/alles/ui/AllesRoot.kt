@@ -1,5 +1,6 @@
 package dev.pschmitt.alles.ui
 
+import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -34,10 +35,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.pschmitt.alles.data.AppState
 import dev.pschmitt.alles.data.Repository
+import dev.pschmitt.alles.net.TvItem
 import dev.pschmitt.alles.net.canWrite
 import dev.pschmitt.alles.net.readOnly
 import dev.pschmitt.alles.net.readOnlyText
@@ -46,6 +49,7 @@ import dev.pschmitt.alles.ui.components.CommandPalette
 import dev.pschmitt.alles.ui.components.MenuEntry
 import dev.pschmitt.alles.ui.components.PillNav
 import dev.pschmitt.alles.ui.components.Tab
+import dev.pschmitt.alles.ui.player.PlayerActivity
 import dev.pschmitt.alles.ui.screens.AdminScreen
 import dev.pschmitt.alles.ui.screens.ChatScreen
 import dev.pschmitt.alles.ui.screens.HomeScreen
@@ -55,6 +59,8 @@ import dev.pschmitt.alles.ui.screens.TasksScreen
 import dev.pschmitt.alles.ui.screens.TodayScreen
 import dev.pschmitt.alles.ui.screens.TvScreen
 import dev.pschmitt.alles.ui.theme.Alles
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
@@ -143,6 +149,25 @@ private fun Main(
         if (isAdmin && recipients.isEmpty())
             recipients = runCatching { repository.api.recipients() }.getOrDefault(emptyList())
     }
+    // Library hits for the palette query: the query they answer, and the items.
+    var paletteQuery by remember { mutableStateOf("") }
+    var library by remember { mutableStateOf<Pair<String, List<TvItem>>?>(null) }
+    LaunchedEffect(paletteQuery, showPalette) {
+        val q = paletteQuery.trim()
+        if (!showPalette || q.length < 2 || snapshot.tabInfo("tv") == null || !state.online)
+            return@LaunchedEffect
+        if (library?.first == q) return@LaunchedEffect
+        delay(250)
+        library =
+            try {
+                q to repository.api.tvLibrary(q)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                return@LaunchedEffect
+            }
+    }
+    val context = LocalContext.current
     val paletteActions =
         PaletteActions(
             go = {
@@ -186,6 +211,27 @@ private fun Main(
                 tvSearchRequest++
                 tab = Tab.Tv
             },
+            playTv = { item ->
+                if (!state.online) {
+                    scope.launch { snackbar.showSnackbar("Playing needs a connection.") }
+                } else {
+                    context.startActivity(
+                        PlayerActivity.intent(
+                            context,
+                            item.id,
+                            item.title,
+                            item.subtitle,
+                            item.url,
+                        )
+                    )
+                }
+            },
+            openUrl = { url ->
+                if (url.isNotBlank())
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    }
+            },
             openTask = {
                 showSettings = false
                 tab = Tab.Tasks
@@ -205,9 +251,14 @@ private fun Main(
     if (showPalette) {
         CommandPalette(
             items = { query ->
-                paletteItems(query, state, tv, conversations, recipients, paletteActions)
+                val hits = library?.takeIf { it.first == query.trim() }?.second.orEmpty()
+                paletteItems(query, state, tv, hits, conversations, recipients, paletteActions)
             },
-            onDismiss = { showPalette = false },
+            onDismiss = {
+                showPalette = false
+                paletteQuery = ""
+            },
+            onQuery = { paletteQuery = it },
         )
     }
     val link by deepLink.collectAsStateWithLifecycle()
