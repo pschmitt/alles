@@ -145,9 +145,10 @@ pub async fn handler(
 async fn run(state: &AppState, username: &str, action: &Action) -> Result<(), ApiError> {
     match action {
         Action::RunShortcut { shortcut_id } => {
-            let shortcut = state
-                .config
-                .shortcuts_for(username)
+            let shortcut = crate::profile::load(state, username)
+                .await?
+                .profile
+                .shortcuts
                 .into_iter()
                 .find(|s| &s.id == shortcut_id)
                 .ok_or(ApiError::NotFound)?;
@@ -159,7 +160,12 @@ async fn run(state: &AppState, username: &str, action: &Action) -> Result<(), Ap
                 other => {
                     let (domain, service, data) = shortcut_call(other).ok_or(ApiError::NotFound)?;
                     home_assistant(state, username)?
-                        .call_service(&domain, &service, &data)
+                        .call_service(
+                            &domain,
+                            &service,
+                            &data,
+                            state.home_assistant_token_for(username),
+                        )
                         .await
                         .map_err(|e| ApiError::Upstream("home_assistant", e))
                 }
@@ -167,7 +173,7 @@ async fn run(state: &AppState, username: &str, action: &Action) -> Result<(), Ap
         }
         Action::HomeToggle { entity_id } => {
             // Only entities the app shows may be toggled directly.
-            if !crate::snapshot::user_watches(&state.config, username, entity_id) {
+            if !crate::snapshot::user_watches(state, username, entity_id).await? {
                 return Err(ApiError::Forbidden);
             }
             home_assistant(state, username)?
@@ -175,6 +181,7 @@ async fn run(state: &AppState, username: &str, action: &Action) -> Result<(), Ap
                     "homeassistant",
                     "toggle",
                     &serde_json::json!({ "entity_id": entity_id }),
+                    state.home_assistant_token_for(username),
                 )
                 .await
                 .map_err(|e| ApiError::Upstream("home_assistant", e))

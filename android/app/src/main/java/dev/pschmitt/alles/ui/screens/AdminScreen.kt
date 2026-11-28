@@ -1,0 +1,595 @@
+package dev.pschmitt.alles.ui.screens
+
+import android.annotation.SuppressLint
+import android.graphics.drawable.GradientDrawable
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.GroupWork
+import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import dev.pschmitt.alles.data.SessionStore
+import dev.pschmitt.alles.net.AdminNotify
+import dev.pschmitt.alles.net.AllesApi
+import dev.pschmitt.alles.net.Profile
+import dev.pschmitt.alles.net.Recipient
+import dev.pschmitt.alles.net.SentLocation
+import dev.pschmitt.alles.ui.components.Avatar
+import dev.pschmitt.alles.ui.components.HomeEditor
+import dev.pschmitt.alles.ui.components.ManagedSettingsCard
+import dev.pschmitt.alles.ui.components.SectionLabel
+import dev.pschmitt.alles.ui.components.allesFieldColors
+import dev.pschmitt.alles.ui.components.pressable
+import dev.pschmitt.alles.ui.theme.Alles
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.osmdroid.config.Configuration
+import org.osmdroid.tileprovider.tilesource.TileSourceFactory
+import org.osmdroid.util.BoundingBox
+import org.osmdroid.util.GeoPoint
+import org.osmdroid.views.MapView
+import org.osmdroid.views.overlay.Marker
+import org.osmdroid.views.overlay.Polygon
+
+/**
+ * The Admin tab, like the web Admin page: pick a recipient, send a notification, ask for a
+ * location, and manage anyone's app (Home tiles and phone settings).
+ */
+@Composable
+fun AdminScreen(
+    api: AllesApi,
+    session: SessionStore,
+    me: String,
+    onMessage: (String) -> Unit,
+    onOwnProfileChanged: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var recipients by remember { mutableStateOf<List<Recipient>?>(null) }
+    var selected by rememberSaveable { mutableStateOf(session.lastRecipient) }
+    var sent by remember { mutableStateOf<List<SentLocation>>(emptyList()) }
+    var managing by rememberSaveable { mutableStateOf<String?>(null) }
+    var title by rememberSaveable { mutableStateOf("") }
+    var body by rememberSaveable { mutableStateOf("") }
+    var sending by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        recipients =
+            try {
+                api.recipients()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                onMessage("Couldn't load the users. Pull down on Today and try again.")
+                emptyList()
+            }
+        if (recipients.orEmpty().none { it.username == selected }) {
+            selected = recipients?.firstOrNull()?.username
+        }
+    }
+    // Location answers arrive within seconds; poll while the tab is open.
+    LaunchedEffect(Unit) {
+        while (true) {
+            runCatching { api.sentLocations() }.onSuccess { sent = it }
+            delay(if (sent.any { it.status == "pending" }) 4_000 else 20_000)
+        }
+    }
+    val nameOf = { user: String ->
+        recipients?.firstOrNull { it.username == user }?.displayName ?: user
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 120.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier.fillMaxSize().statusBarsPadding(),
+        ) {
+            item {
+                Text(
+                    "Admin",
+                    style = MaterialTheme.typography.displayMedium,
+                    color = Alles.Text,
+                    modifier = Modifier.padding(top = 40.dp, bottom = 4.dp),
+                )
+            }
+            item {
+                SectionLabel("Recipient")
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                ) {
+                    recipients.orEmpty().forEach { recipient ->
+                        RecipientChip(recipient, recipient.username == selected) {
+                            selected = recipient.username
+                            session.lastRecipient = recipient.username
+                        }
+                    }
+                }
+            }
+            item {
+                Panel(Icons.Rounded.Notifications, Alles.Sky, "Send a notification") {
+                    Text(
+                        "Arrives on every device where the recipient turned notifications on.",
+                        color = Alles.Muted,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    OutlinedTextField(
+                        title,
+                        { title = it.take(200) },
+                        label = { Text("Title") },
+                        singleLine = true,
+                        colors = allesFieldColors(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        body,
+                        { body = it.take(2000) },
+                        label = { Text("Message (optional)") },
+                        minLines = 2,
+                        colors = allesFieldColors(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    PrimaryButton(
+                        Icons.AutoMirrored.Rounded.Send,
+                        "Send notification",
+                        enabled = !sending && title.isNotBlank() && selected != null,
+                    ) {
+                        val to = selected ?: return@PrimaryButton
+                        sending = true
+                        scope.launch {
+                            try {
+                                api.adminNotify(AdminNotify(listOf(to), title.trim(), body.trim()))
+                                title = ""
+                                body = ""
+                                onMessage("Notification sent to ${nameOf(to)}")
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                onMessage("Couldn't send: ${e.message}")
+                            } finally {
+                                sending = false
+                            }
+                        }
+                    }
+                }
+            }
+            item {
+                Panel(Icons.Rounded.Place, Alles.Coral, "Ask for a location") {
+                    Text(
+                        "Alles for Android answers automatically when sharing is turned on. Requests expire after 15 minutes.",
+                        color = Alles.Muted,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    PrimaryButton(Icons.Rounded.MyLocation, "Request location", selected != null) {
+                        val to = selected ?: return@PrimaryButton
+                        scope.launch {
+                            try {
+                                api.requestLocation(to)
+                                onMessage("Location requested from ${nameOf(to)}")
+                                sent = api.sentLocations()
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                onMessage("Couldn't request: ${e.message}")
+                            }
+                        }
+                    }
+                    sent
+                        .filter { it.expiresAt > System.currentTimeMillis() }
+                        .forEach { request -> LocationResult(request, nameOf(request.recipient)) }
+                }
+            }
+            item {
+                Panel(Icons.Rounded.GroupWork, Alles.Lime, "Manage apps") {
+                    Text(
+                        "Edit someone's Home tiles and phone settings. They see the changes right away.",
+                        color = Alles.Muted,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    recipients.orEmpty().forEach { recipient ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier =
+                                Modifier.fillMaxWidth()
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(Alles.SurfaceHigh)
+                                    .pressable(
+                                        onClick = { managing = recipient.username },
+                                        label = "Manage ${recipient.displayName}",
+                                    )
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                        ) {
+                            Avatar(recipient.displayName, recipient.avatar, 36.dp)
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                recipient.displayName,
+                                color = Alles.Text,
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, tint = Alles.Muted)
+                        }
+                    }
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            managing != null,
+            enter = slideInHorizontally { it } + fadeIn(),
+            exit = slideOutHorizontally { it } + fadeOut(),
+        ) {
+            val user = managing
+            if (user != null) {
+                val recipient = recipients?.firstOrNull { it.username == user }
+                ManageScreen(
+                    user = user,
+                    name = recipient?.displayName ?: user,
+                    avatar = recipient?.avatar,
+                    api = api,
+                    onMessage = onMessage,
+                    onChanged = { if (user == me) onOwnProfileChanged() },
+                    onBack = { managing = null },
+                )
+            }
+        }
+    }
+}
+
+/** One user's app, as an admin edits it. */
+@Composable
+private fun ManageScreen(
+    user: String,
+    name: String,
+    avatar: String?,
+    api: AllesApi,
+    onMessage: (String) -> Unit,
+    onChanged: () -> Unit,
+    onBack: () -> Unit,
+) {
+    BackHandler(onBack = onBack)
+    var profile by remember(user) { mutableStateOf<Profile?>(null) }
+    LaunchedEffect(user) {
+        profile =
+            try {
+                api.profile(user)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onMessage("Couldn't load $name's app: ${e.message}")
+                null
+            }
+    }
+    val update = { next: Profile ->
+        profile = next
+        onChanged()
+    }
+    LazyColumn(
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 120.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        modifier = Modifier.fillMaxSize().background(Alles.Ink).statusBarsPadding(),
+    ) {
+        item {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier =
+                    Modifier.padding(top = 16.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(Alles.Sun.copy(alpha = 0.14f))
+                        .border(
+                            BorderStroke(1.dp, Alles.Sun.copy(alpha = 0.4f)),
+                            RoundedCornerShape(28.dp),
+                        )
+                        .padding(14.dp),
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier =
+                        Modifier.size(40.dp)
+                            .clip(CircleShape)
+                            .pressable(onClick = onBack, label = "Back"),
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Alles.Text)
+                }
+                Spacer(Modifier.width(6.dp))
+                Avatar(name, avatar, 48.dp)
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text(
+                        "Managing the app of",
+                        color = Alles.Muted,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(name, color = Alles.Text, style = MaterialTheme.typography.headlineSmall)
+                }
+            }
+        }
+        val current = profile
+        if (current == null) {
+            item { Text("Loading…", color = Alles.Muted) }
+        } else {
+            item {
+                Text(
+                    "$name's Home",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = Alles.Text,
+                )
+                Text(
+                    "Changes appear on their phones and browsers right away.",
+                    color = Alles.Muted,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            item {
+                HomeEditor(
+                    current,
+                    admin = true,
+                    api = api,
+                    onProfile = update,
+                    onMessage = onMessage,
+                )
+            }
+            item {
+                ManagedSettingsCard(current, name, api, onProfile = update, onMessage = onMessage)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecipientChip(recipient: Recipient, selected: Boolean, onClick: () -> Unit) {
+    val border by animateColorAsState(if (selected) Alles.Lime else Alles.Outline, label = "chip")
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier =
+            Modifier.clip(CircleShape)
+                .border(BorderStroke(1.5.dp, border), CircleShape)
+                .background(if (selected) Alles.Lime.copy(alpha = 0.10f) else Color.Transparent)
+                .pressable(onClick = onClick, label = recipient.displayName)
+                .padding(start = 5.dp, end = 16.dp, top = 5.dp, bottom = 5.dp),
+    ) {
+        Avatar(recipient.displayName, recipient.avatar, 34.dp)
+        Spacer(Modifier.width(8.dp))
+        Text(recipient.displayName, color = Alles.Text, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+@Composable
+private fun Panel(
+    icon: ImageVector,
+    tint: Color,
+    title: String,
+    content: @Composable () -> Unit,
+) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier =
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(28.dp))
+                .background(Alles.Surface)
+                .padding(18.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, tint = tint)
+            Spacer(Modifier.width(10.dp))
+            Text(title, style = MaterialTheme.typography.titleLarge, color = Alles.Text)
+        }
+        content()
+    }
+}
+
+@Composable
+private fun PrimaryButton(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier =
+            Modifier.clip(RoundedCornerShape(28.dp))
+                .background(if (enabled) Alles.Lime else Alles.Lime.copy(alpha = 0.4f))
+                .pressable(onClick = onClick, label = label, enabled = enabled)
+                .padding(horizontal = 20.dp, vertical = 13.dp),
+    ) {
+        Icon(icon, null, tint = Alles.Ink, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(label, color = Alles.Ink, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+@Composable
+private fun LocationResult(request: SentLocation, name: String) {
+    val minutes = ((request.expiresAt - System.currentTimeMillis()) / 60_000).coerceAtLeast(1)
+    val statusColor =
+        when (request.status) {
+            "shared" -> Alles.Lime
+            "pending" -> Alles.Sun
+            else -> Alles.Coral
+        }
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier =
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(Alles.SurfaceHigh)
+                .padding(14.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                name,
+                color = Alles.Text,
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f),
+            )
+            Box(Modifier.size(8.dp).clip(CircleShape).background(statusColor))
+            Spacer(Modifier.width(6.dp))
+            Text(
+                request.status.replaceFirstChar { it.uppercase() },
+                color = statusColor,
+                style = MaterialTheme.typography.labelMedium,
+            )
+        }
+        val lat = request.latitude
+        val lon = request.longitude
+        val accuracy = request.accuracy ?: 0.0
+        if (request.status == "shared" && lat != null && lon != null) {
+            val label =
+                if (accuracy >= 1000) "%.1f km".format(accuracy / 1000) else "${accuracy.toInt()} m"
+            Text(
+                "Accurate to about $label · visible for $minutes more min",
+                color = Alles.Muted,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            LocationMap(lat, lon, accuracy)
+        } else {
+            Text(
+                "Expires in $minutes min",
+                color = Alles.Muted,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
+}
+
+/** OpenStreetMap with the reported point and its accuracy circle; pinch and drag to explore. */
+@SuppressLint("ClickableViewAccessibility")
+@Composable
+private fun LocationMap(latitude: Double, longitude: Double, accuracy: Double) {
+    val context = LocalContext.current
+    val point = remember(latitude, longitude) { GeoPoint(latitude, longitude) }
+    val map = remember {
+        Configuration.getInstance().userAgentValue = context.packageName
+        MapView(context).apply {
+            setTileSource(TileSourceFactory.MAPNIK)
+            setMultiTouchControls(true)
+            zoomController.setVisibility(
+                org.osmdroid.views.CustomZoomButtonsController.Visibility.NEVER
+            )
+            // Let the map, not the surrounding list, handle drags.
+            setOnTouchListener { view, _ ->
+                view.parent?.requestDisallowInterceptTouchEvent(true)
+                false
+            }
+        }
+    }
+    DisposableEffect(map) {
+        map.onResume()
+        onDispose { map.onDetach() }
+    }
+    val recenter = {
+        val radius = maxOf(400.0, accuracy * 2)
+        val box =
+            BoundingBox.fromGeoPoints(
+                listOf(
+                    point.destinationPoint(radius, 0.0),
+                    point.destinationPoint(radius, 180.0),
+                    point.destinationPoint(radius, 90.0),
+                    point.destinationPoint(radius, 270.0),
+                )
+            )
+        map.post { map.zoomToBoundingBox(box, false, 24) }
+    }
+    Box(Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(18.dp))) {
+        AndroidView(
+            factory = { map },
+            update = {
+                it.overlays.clear()
+                it.overlays.add(
+                    Polygon(it).apply {
+                        points = Polygon.pointsAsCircle(point, maxOf(accuracy, 8.0))
+                        fillPaint.color = Color(0x352465CF).toArgb()
+                        outlinePaint.color = Color(0xFF2465CF).toArgb()
+                        outlinePaint.strokeWidth = 4f
+                    }
+                )
+                val density = it.resources.displayMetrics.density
+                it.overlays.add(
+                    Marker(it).apply {
+                        position = point
+                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                        setInfoWindow(null)
+                        icon =
+                            GradientDrawable().apply {
+                                shape = GradientDrawable.OVAL
+                                setColor(Color(0xFF123F88).toArgb())
+                                setStroke((2 * density).toInt(), Color.White.toArgb())
+                                setSize((16 * density).toInt(), (16 * density).toInt())
+                            }
+                    }
+                )
+                it.invalidate()
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
+        LaunchedEffect(point) { recenter() }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier =
+                Modifier.align(Alignment.BottomStart)
+                    .padding(10.dp)
+                    .clip(CircleShape)
+                    .background(Alles.SurfaceHigh)
+                    .pressable(onClick = { recenter() }, label = "Center on location")
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
+        ) {
+            Icon(Icons.Rounded.MyLocation, null, tint = Alles.Text, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(
+                "Center on location",
+                color = Alles.Text,
+                style = MaterialTheme.typography.labelMedium,
+            )
+        }
+    }
+}

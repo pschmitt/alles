@@ -8,9 +8,13 @@ import dev.pschmitt.alles.data.db.MessageEntity
 import dev.pschmitt.alles.data.db.PendingAction
 import dev.pschmitt.alles.net.AllesApi
 import dev.pschmitt.alles.net.ApiException
+import dev.pschmitt.alles.net.Profile
+import dev.pschmitt.alles.net.ProfileSettings
+import dev.pschmitt.alles.net.ProfileUpdate
 import dev.pschmitt.alles.net.SendMessage
 import dev.pschmitt.alles.net.Snapshot
 import dev.pschmitt.alles.net.SnapshotFetch
+import dev.pschmitt.alles.net.Tile
 import dev.pschmitt.alles.shortcuts.ShortcutPublisher
 import dev.pschmitt.alles.sync.SyncWorker
 import java.util.UUID
@@ -89,9 +93,89 @@ class Repository(
     private fun decode(json: String): Snapshot? =
         runCatching { api.json.decodeFromString<Snapshot>(json) }.getOrNull()
 
+    /**
+     * Notification modes the server asked for (an admin, or another of the user's phones); the
+     * activity applies them because switching needs permission and a foreground service.
+     */
+    private val _notificationMode = MutableSharedFlow<Boolean>(extraBufferCapacity = 1)
+    val notificationModeChanges: SharedFlow<Boolean> = _notificationMode.asSharedFlow()
+
+    /**
+     * Send a setting changed on this phone to the profile, now or at the next refresh when offline.
+     * Only the changed fields are sent, so an admin's change to another setting survives.
+     */
+    suspend fun pushSettings(vararg fields: String) {
+        session.unsentSettings = session.unsentSettings + fields
+        uploadSettings()
+    }
+
+    private suspend fun uploadSettings(): Boolean {
+        val unsent = session.unsentSettings
+        if (unsent.isEmpty() || session.token.value == null) return true
+        val user =
+            decode(db.snapshots().get()?.json ?: return false)?.user?.username ?: return false
+        repeat(2) {
+            try {
+                val current = api.profile(user)
+                var settings = current.settings
+                if (NOTIFICATION_MODE in unsent) {
+                    val mode = if (session.directNotifications) "direct" else "unifiedpush"
+                    settings = settings.copy(notificationMode = mode)
+                }
+                if (LOCATION_SHARING in unsent) {
+                    settings = settings.copy(locationSharing = session.automaticLocationSharing)
+                }
+                api.saveProfile(user, ProfileUpdate(current.version, settings = settings))
+                session.unsentSettings = emptySet()
+                return true
+            } catch (e: ApiException) {
+                // 409: the profile moved on between reading and writing; read again.
+                if (e.code != 409) {
+                    session.unsentSettings = emptySet()
+                    _messages.tryEmit("Couldn't save your settings on the server")
+                    return false
+                }
+            } catch (_: java.io.IOException) {
+                return false
+            }
+        }
+        return false
+    }
+
+    /** Apply settings from the server, except fields this phone has not sent yet. */
+    private fun applySettings(settings: ProfileSettings) {
+        val unsent = session.unsentSettings
+        if (
+            LOCATION_SHARING !in unsent &&
+                settings.locationSharing != session.automaticLocationSharing
+        ) {
+            session.automaticLocationSharing = settings.locationSharing
+            if (settings.locationSharing) SyncWorker.kick(context)
+        }
+        val direct =
+            when (settings.notificationMode) {
+                "direct" -> true
+                "unifiedpush" -> false
+                else -> null
+            }
+        if (
+            NOTIFICATION_MODE !in unsent && direct != null && direct != session.directNotifications
+        ) {
+            _notificationMode.tryEmit(direct)
+        }
+    }
+
+    /** Replace the user's Home tiles (or, for admins, anyone's via [user]). */
+    suspend fun saveTiles(user: String, version: Long, tiles: List<Tile>): Profile {
+        val saved = api.saveProfile(user, ProfileUpdate(version, shortcuts = tiles))
+        refresh()
+        return saved
+    }
+
     /** Fetch the snapshot (conditional). False when offline or rejected. */
     suspend fun refresh(): Boolean = refreshLock.withLock {
         if (session.token.value == null) return false
+        uploadSettings()
         val cached = db.snapshots().get()
         try {
             when (val result = api.snapshot(cached?.etag)) {
@@ -104,7 +188,14 @@ class Repository(
                                 fetchedAt = now(),
                             )
                         )
-                    decode(result.json)?.let { ShortcutPublisher.publish(context, it.shortcuts) }
+                    decode(result.json)?.let {
+                        ShortcutPublisher.publish(context, it.shortcuts)
+                        applySettings(it.settings)
+                        // The server learns this phone's choice once.
+                        if (it.settings.notificationMode == null) {
+                            session.unsentSettings += NOTIFICATION_MODE
+                        }
+                    }
                 }
                 SnapshotFetch.NotModified -> db.snapshots().touch(now())
             }
@@ -302,4 +393,9 @@ class Repository(
     }
 
     private fun now() = System.currentTimeMillis()
+
+    companion object {
+        const val NOTIFICATION_MODE = "notificationMode"
+        const val LOCATION_SHARING = "locationSharing"
+    }
 }

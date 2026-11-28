@@ -19,10 +19,10 @@ and the app never holds or chooses an upstream credential.
 | `[home_assistant.<set>]` | A Home Assistant connection: `url`, long-lived `token_file` |
 | `[todoist.<set>]` | A Todoist account: `token_file` |
 | `[hermes.<set>]` | An OpenAI-compatible endpoint: `base_url`, `api_key_file`, `model`, `briefing` |
-| `[users.<name>]` | Who may sign in (matched on `preferred_username`): `display_name`, optional `admin`, the `home_assistant`, `todoist` and `hermes` sets they use, their `person` entity, `weather_entity`, `highlights`, extra `people` |
+| `[users.<name>]` | Who may sign in (matched on `preferred_username`): `display_name`, optional `admin`, the `home_assistant`, `todoist` and `hermes` sets they use, `home_assistant_token_file` (a token of their own Home Assistant user), their `person` entity, `weather_entity`, `highlights`, extra `people` |
 | `users_file` | More `[<name>]` user tables from a separate file read at start, to keep names out of the main config |
 | `[push]` | VAPID subject, `allowed_hosts` for push endpoints, `service_token_file` for `/notify` |
-| `[[shortcuts]]` | Tiles: `id`, `title`, `icon`, `color`, `pinned`, `users`, `state_entity`, `action` |
+| `[[shortcuts]]` | Starting Home tiles: `id`, `title`, `icon`, `color`, `pinned`, `users`, `state_entity`, `action` |
 
 A user without a set for a connector simply has no such screen data; a
 shortcut runs against the Home Assistant set of the user who taps it. Users
@@ -30,6 +30,33 @@ on the same Home Assistant set see each other's presence.
 
 Shortcut actions are `script`, `scene`, `toggle` (an `entity_id`), `service`
 (`domain`, `service`, `data`) and `todoist_quick_add` (`text`).
+
+## Profiles
+
+Everything a user can configure about their app lives in their profile on the
+server: their Home tiles and the settings their phones apply (notification
+delivery and location sharing). New configurable features add a section to
+the profile. The user edits their own profile in the app; admins can edit
+anyone's from the Admin tab or page. Every save notifies the user's devices,
+which pick up the change right away or at their next sync.
+
+The `[[shortcuts]]` in the config only seed a profile: the first time a
+user's profile is read, the shortcuts visible to them are copied into it.
+After that, the profile is the source of truth and editing `[[shortcuts]]`
+changes nothing for that user.
+
+Users can add toggle, script and scene tiles; only admins can add or change
+tiles that call an arbitrary Home Assistant service. Only the user can turn
+on location sharing; an admin can turn it off.
+
+## Home Assistant users
+
+Set `home_assistant_token_file` for a user to a long-lived token created by
+that person's own Home Assistant account (Profile → Security → Long-lived
+access tokens, signed in as them). Alles then makes that user's service
+calls with their token, so Home Assistant's logbook and history show who did
+what. Without it, their calls use the connection's `token_file`, and the
+server logs a warning at start. The connection's token still reads states.
 
 `alles-server check-config` validates the file and exits.
 

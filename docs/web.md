@@ -14,6 +14,14 @@ your avatar shows whether the dashboard is live, offline, or still sending
 queued actions. In Chat, Enter sends and Shift+Enter starts a new line on a
 keyboard.
 
+Choose **Edit** on Home to add, change, reorder or remove tiles. A tile
+toggles an entity, runs a script or activates a scene that you pick from your
+Home Assistant; admins can also add tiles that call any service. **Settings**
+(in the menu behind your avatar) holds this browser's notifications and the
+compact sidebar, plus the settings your phones apply, such as notification
+delivery and location sharing. Changes are stored on the server and reach
+your other devices right away.
+
 Your avatar is your Gravatar when the email you sign in with has one, and your
 initials otherwise; the server sends the browser only a SHA-256 hash of the
 address. Open the menu behind your avatar and choose **Turn on notifications**
@@ -26,7 +34,8 @@ Set `admin = true` in the intended account's table in the server-owned users
 file to grant admin access. Admin access defaults to off and is checked on
 every admin API request. The Admin tab can send notifications and request a
 location from an Alles user. It remembers the last recipient you picked.
-Android links to the same tab.
+**Manage apps** opens a person's Home tiles and phone settings in the same
+editors you use for your own; Alles for Android has the same Admin tab.
 
 Location requests are answered by Alles for Android after the recipient
 enables automatic sharing on their device. A request expires after 15 minutes.

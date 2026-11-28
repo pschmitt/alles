@@ -30,7 +30,72 @@ data class Snapshot(
     val shortcuts: List<Shortcut> = emptyList(),
     val tasks: List<Task> = emptyList(),
     val health: HealthView = HealthView(),
+    /** From the user's profile on the server; every device applies them. */
+    val settings: ProfileSettings = ProfileSettings(),
+    val profileVersion: Long = 0,
 )
+
+/** Settings in the user's server-side profile (the user and admins edit them). */
+@Serializable
+data class ProfileSettings(
+    /** `direct` or `unifiedpush`; null until a device reports one. */
+    val notificationMode: String? = null,
+    val locationSharing: Boolean = false,
+)
+
+/** A Home tile as stored in the profile. */
+@Serializable
+data class Tile(
+    val id: String,
+    val title: String,
+    val subtitle: String? = null,
+    val icon: String = "bolt",
+    val color: String = "surface",
+    val pinned: Boolean = false,
+    val stateEntity: String? = null,
+    val action: JsonObject,
+)
+
+@Serializable
+data class Profile(
+    val username: String,
+    val version: Long,
+    val updatedAt: Long = 0,
+    val updatedBy: String = "",
+    val shortcuts: List<Tile> = emptyList(),
+    val settings: ProfileSettings = ProfileSettings(),
+)
+
+@Serializable
+data class ProfileUpdate(
+    val version: Long,
+    val shortcuts: List<Tile>? = null,
+    val settings: ProfileSettings? = null,
+)
+
+/** An Alles user an admin can message, locate or manage. */
+@Serializable
+data class Recipient(val username: String, val displayName: String, val avatar: String? = null)
+
+@Serializable data class AdminNotify(val users: List<String>, val title: String, val body: String)
+
+@Serializable data class AdminLocationRequest(val recipient: String)
+
+/** A location request this admin sent, with the answer once shared. */
+@Serializable
+data class SentLocation(
+    val id: String,
+    val recipient: String,
+    val expiresAt: Long,
+    val status: String,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val accuracy: Double? = null,
+)
+
+/** A Home Assistant entity for the tile editor's picker. */
+@Serializable
+data class HaEntity(val entityId: String, val name: String? = null, val state: String = "")
 
 @Serializable
 data class Briefing(
@@ -75,6 +140,10 @@ data class Shortcut(
 ) {
     val isOn: Boolean
         get() = state?.state == "on"
+
+    fun toTile(): Tile? = action?.let {
+        Tile(id, title, subtitle, icon, color, pinned, stateEntity, it)
+    }
 }
 
 @Serializable

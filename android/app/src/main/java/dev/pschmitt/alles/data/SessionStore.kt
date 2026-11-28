@@ -46,6 +46,8 @@ class SessionStore(context: Context) {
             remove(KEY_PUSH_ENDPOINT)
             remove(KEY_NOTIFICATION_CURSOR)
             remove(KEY_AUTO_LOCATION)
+            remove(KEY_SETTINGS_DIRTY)
+            remove(KEY_LAST_RECIPIENT)
         }
         _token.value = null
     }
@@ -73,6 +75,16 @@ class SessionStore(context: Context) {
     var automaticLocationSharing: Boolean
         get() = prefs.getBoolean(KEY_AUTO_LOCATION, false)
         set(value) = prefs.edit { putBoolean(KEY_AUTO_LOCATION, value) }
+
+    /** The Admin tab's last recipient. */
+    var lastRecipient: String?
+        get() = prefs.getString(KEY_LAST_RECIPIENT, null)
+        set(value) = prefs.edit { putString(KEY_LAST_RECIPIENT, value) }
+
+    /** Profile settings changed on this phone that the server has not received yet. */
+    var unsentSettings: Set<String>
+        get() = prefs.getStringSet(KEY_SETTINGS_DIRTY, emptySet()).orEmpty()
+        set(value) = prefs.edit { putStringSet(KEY_SETTINGS_DIRTY, value) }
 
     var directNotifications: Boolean
         get() = prefs.getBoolean(KEY_DIRECT_NOTIFICATIONS, false)
@@ -138,5 +150,7 @@ class SessionStore(context: Context) {
         const val KEY_DIRECT_NOTIFICATIONS = "direct_notifications"
         const val KEY_NOTIFICATION_CURSOR = "notification_cursor"
         const val KEY_PUSH_ENDPOINT = "push_endpoint"
+        const val KEY_SETTINGS_DIRTY = "settings_dirty"
+        const val KEY_LAST_RECIPIENT = "last_recipient"
     }
 }

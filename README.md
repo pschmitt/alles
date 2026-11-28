@@ -40,9 +40,13 @@ when the network returns.
   like the Android app: a collapsible side rail on wide screens, a floating
   bar on phones, Gravatar avatars, an offline dashboard and browser
   notifications. [Web and admin](docs/web.md)
+- **Editable Home**: add, reorder and edit Home Assistant tiles from either
+  app; every user's tiles and settings live in a server-side profile that
+  admins can manage. [Server](docs/server.md#profiles)
 - **Admin tools**: send a push to selected users and request their approximate
   location from Android devices with automatic sharing enabled, then view the
-  result on a map; the last recipient is remembered. [Web and admin](docs/web.md)
+  result on a map, in the web Admin page or the Android Admin tab.
+  [Web and admin](docs/web.md)
 - **Android self-updates**: check for signed GitHub APKs and install them
   through Shizuku. [Android app](docs/android.md)
 - **Sign-in through Authelia**: confidential OIDC code flow with PKCE on the

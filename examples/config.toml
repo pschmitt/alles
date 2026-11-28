@@ -29,6 +29,8 @@ briefing = true
 [users.alice]
 display_name = "Alice"
 home_assistant = "home"
+# Alice's own Home Assistant user, so her taps show up as hers.
+home_assistant_token_file = "/run/secrets/alles/ha-alice"
 todoist = "alice"
 hermes = "agent"
 person = "person.alice"

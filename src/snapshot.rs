@@ -11,11 +11,12 @@ use serde::Serialize;
 use crate::auth::CurrentUser;
 use crate::auth::routes::{Me, me_for};
 use crate::briefing::Briefing;
-use crate::config::{Config, Shortcut, ShortcutAction};
+use crate::config::ShortcutAction;
 use crate::connectors::Health;
 use crate::connectors::home_assistant::EntityState;
 use crate::connectors::todoist::Task;
 use crate::error::ApiResult;
+use crate::profile::{Settings, Tile};
 use crate::state::AppState;
 
 #[derive(Serialize)]
@@ -26,13 +27,17 @@ pub struct Snapshot {
     pub shortcuts: Vec<ShortcutView>,
     pub tasks: Vec<Task>,
     pub health: HealthView,
+    /// Settings from the user's profile, applied by every device.
+    pub settings: Settings,
+    /// Version of the user's profile, for editors' optimistic updates.
+    pub profile_version: i64,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShortcutView {
     #[serde(flatten)]
-    pub shortcut: Shortcut,
+    pub shortcut: Tile,
     /// Current state of `stateEntity` (`on`, `off`, `21.5`, ...).
     pub state: Option<EntityState>,
 }
@@ -46,8 +51,12 @@ pub struct HealthView {
 }
 
 /// Entities a Home Assistant connection must keep live: what the briefings
-/// and shortcuts of the users mapped to it show.
-pub fn watched_entities(config: &Config, home_assistant: &str) -> HashSet<String> {
+/// and Home tiles of the users mapped to it show.
+pub async fn watched_entities(
+    state: &AppState,
+    home_assistant: &str,
+) -> ApiResult<HashSet<String>> {
+    let config = &state.config;
     let mut entities = HashSet::new();
     for username in config.users_of_home_assistant(home_assistant) {
         let user = &config.users[username];
@@ -55,28 +64,38 @@ pub fn watched_entities(config: &Config, home_assistant: &str) -> HashSet<String
         entities.extend(user.person.iter().cloned());
         entities.extend(user.people.iter().cloned());
         entities.extend(user.highlights.iter().map(|h| h.entity_id.clone()));
-        for shortcut in config.shortcuts_for(username) {
-            entities.extend(shortcut.state_entity.iter().cloned());
-            match &shortcut.action {
-                ShortcutAction::Toggle { entity_id }
-                | ShortcutAction::Script { entity_id }
-                | ShortcutAction::Scene { entity_id } => {
-                    entities.insert(entity_id.clone());
-                }
-                _ => {}
-            }
+        for tile in crate::profile::load(state, username)
+            .await?
+            .profile
+            .shortcuts
+        {
+            entities.extend(tile_entities(&tile));
         }
     }
-    entities
+    Ok(entities)
+}
+
+fn tile_entities(tile: &Tile) -> impl Iterator<Item = String> + '_ {
+    let action = match &tile.action {
+        ShortcutAction::Toggle { entity_id }
+        | ShortcutAction::Script { entity_id }
+        | ShortcutAction::Scene { entity_id } => Some(entity_id.clone()),
+        _ => None,
+    };
+    tile.state_entity.iter().cloned().chain(action)
 }
 
 /// Whether `username` may toggle `entity_id` directly (it is on their screens).
-pub fn user_watches(config: &Config, username: &str, entity_id: &str) -> bool {
-    config
+pub async fn user_watches(state: &AppState, username: &str, entity_id: &str) -> ApiResult<bool> {
+    let Some(ha) = state
+        .config
         .users
         .get(username)
         .and_then(|u| u.home_assistant.as_deref())
-        .is_some_and(|ha| watched_entities(config, ha).contains(entity_id))
+    else {
+        return Ok(false);
+    };
+    Ok(watched_entities(state, ha).await?.contains(entity_id))
 }
 
 pub async fn build(state: &AppState, username: &str) -> ApiResult<Snapshot> {
@@ -87,8 +106,9 @@ pub async fn build(state: &AppState, username: &str) -> ApiResult<Snapshot> {
         None => Vec::new(),
     };
     let briefing = crate::briefing::build(state, username, &tasks).await;
+    let profile = crate::profile::load(state, username).await?;
     let mut shortcuts = Vec::new();
-    for shortcut in state.config.shortcuts_for(username) {
+    for shortcut in profile.profile.shortcuts {
         let entity = shortcut
             .state_entity
             .clone()
@@ -122,6 +142,8 @@ pub async fn build(state: &AppState, username: &str) -> ApiResult<Snapshot> {
         shortcuts,
         tasks,
         health,
+        settings: profile.profile.settings,
+        profile_version: profile.version,
     })
 }
 

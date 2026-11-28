@@ -114,6 +114,51 @@ class AllesApi(private val session: SessionStore) {
             )
         )
 
+    private suspend inline fun <reified B, reified T> put(path: String, payload: B): T =
+        json.decodeFromString(
+            body(
+                Request.Builder()
+                    .url(url(path))
+                    .put(json.encodeToString(payload).toRequestBody(jsonType))
+                    .build()
+            )
+        )
+
+    private fun userPath(user: String, rest: String) =
+        "/api/v1/users/${java.net.URLEncoder.encode(user, "UTF-8")}/$rest"
+
+    suspend fun profile(user: String): Profile = get(userPath(user, "profile"))
+
+    /** Throws [ApiException] 409 when someone else changed the profile first. */
+    suspend fun saveProfile(user: String, update: ProfileUpdate): Profile =
+        put(userPath(user, "profile"), update)
+
+    suspend fun entities(user: String): List<HaEntity> = get(userPath(user, "entities"))
+
+    // --- Admin ---------------------------------------------------------------
+
+    suspend fun recipients(): List<Recipient> = get("/api/v1/admin/users")
+
+    suspend fun adminNotify(request: AdminNotify) {
+        body(
+            Request.Builder()
+                .url(url("/api/v1/admin/notify"))
+                .post(json.encodeToString(request).toRequestBody(jsonType))
+                .build()
+        )
+    }
+
+    suspend fun requestLocation(recipient: String) {
+        body(
+            Request.Builder()
+                .url(url("/api/v1/admin/location"))
+                .post(json.encodeToString(AdminLocationRequest(recipient)).toRequestBody(jsonType))
+                .build()
+        )
+    }
+
+    suspend fun sentLocations(): List<SentLocation> = get("/api/v1/admin/location")
+
     fun loginUrl(challenge: String, state: String): String =
         "${session.serverUrl}/auth/login?redirect_uri=alles://auth&state=$state" +
             "&code_challenge=$challenge&code_challenge_method=S256"

@@ -71,6 +71,10 @@ pub struct UserConfig {
     pub admin: bool,
     /// Name of the `[home_assistant.<name>]` connection this user acts through.
     pub home_assistant: Option<String>,
+    /// A long-lived token of this user's own Home Assistant account. Service
+    /// calls made for them use it, so Home Assistant attributes them to that
+    /// person; without it they use the connection's token.
+    pub home_assistant_token_file: Option<PathBuf>,
     /// Name of the user's `[todoist.<name>]` account.
     pub todoist: Option<String>,
     /// Name of the `[hermes.<name>]` endpoint the user chats with.
@@ -335,7 +339,7 @@ impl Config {
     }
 }
 
-fn valid_id(id: &str) -> bool {
+pub fn valid_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 64
         && id

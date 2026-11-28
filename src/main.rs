@@ -16,6 +16,7 @@ mod connectors;
 mod db;
 mod error;
 mod events;
+mod profile;
 mod push;
 mod snapshot;
 mod state;

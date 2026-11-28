@@ -21,6 +21,8 @@ pub struct AppState {
     pub push: Arc<Pusher>,
     /// One client per named credential set; users are mapped to them.
     pub home_assistants: Arc<HashMap<String, Arc<HomeAssistant>>>,
+    /// Users' own Home Assistant tokens, so calls are attributed to them.
+    pub home_assistant_tokens: Arc<HashMap<String, String>>,
     pub hermeses: Arc<HashMap<String, Arc<Hermes>>>,
     pub todoists: Arc<HashMap<String, Arc<Todoist>>>,
     pub summaries: SummaryCache,
@@ -44,6 +46,20 @@ impl AppState {
                 name.clone(),
                 Arc::new(HomeAssistant::new(name, ha, read_secret(&ha.token_file)?)?),
             );
+        }
+        let mut home_assistant_tokens = HashMap::new();
+        for (username, user) in &config.users {
+            match (&user.home_assistant, &user.home_assistant_token_file) {
+                (Some(_), Some(file)) => {
+                    home_assistant_tokens.insert(username.clone(), read_secret(file)?);
+                }
+                (Some(connection), None) => tracing::warn!(
+                    user = %username,
+                    connection = %connection,
+                    "no home_assistant_token_file: Home Assistant attributes this user's actions to the connection's account"
+                ),
+                _ => {}
+            }
         }
         let mut hermeses = HashMap::new();
         for (name, h) in &config.hermes {
@@ -75,6 +91,7 @@ impl AppState {
             handoffs: HandoffStore::default(),
             push,
             home_assistants: Arc::new(home_assistants),
+            home_assistant_tokens: Arc::new(home_assistant_tokens),
             hermeses: Arc::new(hermeses),
             todoists: Arc::new(todoists),
             summaries: SummaryCache::default(),
@@ -86,8 +103,16 @@ impl AppState {
     /// that turns upstream changes into events and background pushes.
     pub fn spawn_background_tasks(&self) {
         for (name, ha) in self.home_assistants.iter() {
-            let watched = crate::snapshot::watched_entities(&self.config, name);
-            tokio::spawn(ha.clone().run(watched, self.clone()));
+            let (name, ha, app) = (name.clone(), ha.clone(), self.clone());
+            tokio::spawn(async move {
+                match crate::snapshot::watched_entities(&app, &name).await {
+                    Ok(watched) => ha.set_watched(watched).await,
+                    Err(error) => {
+                        tracing::error!(connection = %name, error = %error, "could not load watched entities")
+                    }
+                }
+                ha.run(app).await;
+            });
         }
         for (name, client) in self.todoists.iter() {
             tokio::spawn(crate::connectors::todoist::watch(
@@ -104,6 +129,11 @@ impl AppState {
     pub fn home_assistant_for(&self, username: &str) -> Option<&Arc<HomeAssistant>> {
         let name = self.config.users.get(username)?.home_assistant.as_ref()?;
         self.home_assistants.get(name)
+    }
+
+    /// The user's own Home Assistant token, if one is configured.
+    pub fn home_assistant_token_for(&self, username: &str) -> Option<&str> {
+        self.home_assistant_tokens.get(username).map(String::as_str)
     }
 
     pub fn todoist_for(&self, username: &str) -> Option<&Arc<Todoist>> {

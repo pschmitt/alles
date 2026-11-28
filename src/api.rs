@@ -41,7 +41,8 @@ pub fn router(state: AppState) -> Router {
         .route("/push/vapid", get(vapid))
         .route("/push/subscriptions", post(subscribe).delete(unsubscribe))
         .route("/notify", post(notify))
-        .merge(crate::admin::routes());
+        .merge(crate::admin::routes())
+        .merge(crate::profile::routes());
 
     crate::web::routes()
         .route("/healthz", get(|| async { "ok" }))

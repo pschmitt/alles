@@ -42,8 +42,19 @@ icons; [`assets/icon.svg`](../assets/icon.svg) is the same artwork as SVG.
 
 Tap your avatar on Today and choose **Settings**. It shows your Gravatar, or
 your initial when the sign-in email has none, and holds notification delivery,
-location sharing, app updates, the admin page for admins, sign-out and the
-version. The `alles://settings` and `alles://location` links open it.
+location sharing, app updates, sign-out and the version. The
+`alles://settings` and `alles://location` links open it. Notification
+delivery and location sharing are stored in your profile on the server: the
+web Settings page shows them too, an admin can change them, and the phone
+applies changes at its next sync. A change made on the phone while offline is
+sent when it is back online.
+
+## Home and Admin
+
+Choose **Edit** on Home to add, change, reorder or remove tiles, with the same
+editor as the web app. Admins get an **Admin** tab (`alles://admin`) to send
+notifications, request locations and see them on an OpenStreetMap map, and
+manage anyone's Home tiles and phone settings.
 
 ## Self-updates and notifications
 

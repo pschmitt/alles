@@ -1,0 +1,449 @@
+//! Per-user profiles: everything a user can configure about their app (Home
+//! tiles, settings, and future sections) as one versioned document.
+//!
+//! The user edits their own profile; admins can edit anyone's. Devices get
+//! the profile in the snapshot, and a save tells the user's devices to
+//! refresh (live over SSE, or with a silent push). The first read seeds the
+//! profile from the TOML `[[shortcuts]]`; after that the database is the
+//! source of truth.
+
+use std::collections::HashSet;
+
+use axum::extract::{Path, State};
+use axum::routing::get;
+use axum::{Json, Router};
+use serde::{Deserialize, Serialize};
+
+use crate::auth::CurrentUser;
+use crate::config::{Shortcut, ShortcutAction, valid_id};
+use crate::connectors::home_assistant::{is_identifier, valid_entity_id};
+use crate::error::{ApiError, ApiResult};
+use crate::state::AppState;
+use crate::util::now_ms;
+
+const MAX_TILES: usize = 100;
+const COLORS: &[&str] = &["lime", "coral", "sky", "sun", "surface"];
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Profile {
+    /// Home tiles, in display order.
+    #[serde(default)]
+    pub shortcuts: Vec<Tile>,
+    #[serde(default)]
+    pub settings: Settings,
+}
+
+/// A Home tile. Same shape as a TOML shortcut, minus the `users` filter.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Tile {
+    pub id: String,
+    pub title: String,
+    #[serde(default)]
+    pub subtitle: Option<String>,
+    pub icon: String,
+    pub color: String,
+    #[serde(default)]
+    pub pinned: bool,
+    #[serde(default)]
+    pub state_entity: Option<String>,
+    pub action: ShortcutAction,
+}
+
+impl From<Shortcut> for Tile {
+    fn from(shortcut: Shortcut) -> Self {
+        Self {
+            id: shortcut.id,
+            title: shortcut.title,
+            subtitle: shortcut.subtitle,
+            icon: shortcut.icon,
+            color: shortcut.color,
+            pinned: shortcut.pinned,
+            state_entity: shortcut.state_entity,
+            action: shortcut.action,
+        }
+    }
+}
+
+/// App settings that follow the user to every device.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Settings {
+    /// How Android receives notifications; unset until a device reports it.
+    #[serde(default)]
+    pub notification_mode: Option<NotificationMode>,
+    /// Answer location requests automatically. Only the user can turn it on.
+    #[serde(default)]
+    pub location_sharing: bool,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum NotificationMode {
+    /// Always-on delivery straight from Alles.
+    Direct,
+    /// Through a UnifiedPush distributor.
+    Unifiedpush,
+}
+
+/// A stored profile with its version, as the API returns it.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Stored {
+    pub username: String,
+    pub version: i64,
+    pub updated_at: i64,
+    pub updated_by: String,
+    #[serde(flatten)]
+    pub profile: Profile,
+}
+
+/// A change: send the version you read and the sections you change.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Update {
+    pub version: i64,
+    #[serde(default)]
+    pub shortcuts: Option<Vec<Tile>>,
+    #[serde(default)]
+    pub settings: Option<Settings>,
+}
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/users/{username}/profile",
+            get(get_profile).put(put_profile),
+        )
+        .route("/users/{username}/entities", get(entities))
+}
+
+fn is_admin(state: &AppState, username: &str) -> bool {
+    state.config.users.get(username).is_some_and(|u| u.admin)
+}
+
+/// The user themself or an admin; the target must be a configured user.
+fn authorize(state: &AppState, actor: &str, target: &str) -> ApiResult<()> {
+    if !state.config.users.contains_key(target) {
+        return Err(ApiError::NotFound);
+    }
+    if actor == target || is_admin(state, actor) {
+        Ok(())
+    } else {
+        Err(ApiError::Forbidden)
+    }
+}
+
+/// The user's profile, seeded from the TOML on first use.
+pub async fn load(state: &AppState, username: &str) -> ApiResult<Stored> {
+    if let Some(stored) = fetch(state, username).await? {
+        return Ok(stored);
+    }
+    let seed = Profile {
+        shortcuts: state
+            .config
+            .shortcuts_for(username)
+            .into_iter()
+            .map(Tile::from)
+            .collect(),
+        settings: Settings::default(),
+    };
+    sqlx::query(
+        "INSERT OR IGNORE INTO profiles (username, document, version, updated_at, updated_by) VALUES (?, ?, 1, ?, 'config')",
+    )
+    .bind(username)
+    .bind(serde_json::to_string(&seed).map_err(anyhow::Error::from)?)
+    .bind(now_ms())
+    .execute(&state.db)
+    .await?;
+    fetch(state, username)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("profile for {username} vanished").into())
+}
+
+async fn fetch(state: &AppState, username: &str) -> ApiResult<Option<Stored>> {
+    let row: Option<(String, i64, i64, String)> = sqlx::query_as(
+        "SELECT document, version, updated_at, updated_by FROM profiles WHERE username = ?",
+    )
+    .bind(username)
+    .fetch_optional(&state.db)
+    .await?;
+    row.map(|(document, version, updated_at, updated_by)| {
+        Ok(Stored {
+            username: username.to_owned(),
+            version,
+            updated_at,
+            updated_by,
+            profile: serde_json::from_str(&document).map_err(anyhow::Error::from)?,
+        })
+    })
+    .transpose()
+}
+
+/// Apply `update` to `target`'s profile on behalf of `actor`.
+pub async fn save(
+    state: &AppState,
+    actor: &str,
+    target: &str,
+    update: Update,
+) -> ApiResult<Stored> {
+    authorize(state, actor, target)?;
+    let current = load(state, target).await?;
+    if current.version != update.version {
+        return Err(ApiError::Conflict(
+            "This profile changed in the meantime. Reload it and try again.".into(),
+        ));
+    }
+    let mut next = current.profile.clone();
+    if let Some(tiles) = update.shortcuts {
+        validate_tiles(&tiles, &current.profile.shortcuts, is_admin(state, actor))?;
+        next.shortcuts = tiles;
+    }
+    if let Some(settings) = update.settings {
+        // Location sharing is consent: nobody else may switch it on.
+        if actor != target
+            && settings.location_sharing
+            && !current.profile.settings.location_sharing
+        {
+            return Err(ApiError::BadRequest(format!(
+                "Only {target} can turn on location sharing."
+            )));
+        }
+        next.settings = settings;
+    }
+    if next == current.profile {
+        return Ok(current);
+    }
+    let written = sqlx::query(
+        "UPDATE profiles SET document = ?, version = version + 1, updated_at = ?, updated_by = ? WHERE username = ? AND version = ?",
+    )
+    .bind(serde_json::to_string(&next).map_err(anyhow::Error::from)?)
+    .bind(now_ms())
+    .bind(actor)
+    .bind(target)
+    .bind(current.version)
+    .execute(&state.db)
+    .await?;
+    if written.rows_affected() == 0 {
+        return Err(ApiError::Conflict(
+            "This profile changed in the meantime. Reload it and try again.".into(),
+        ));
+    }
+    tracing::info!(user = target, by = actor, "profile updated");
+    refresh_watched(state, target).await?;
+    state.snapshot_changed(target, "profile").await;
+    load(state, target).await
+}
+
+/// Home Assistant keeps live state for what profiles show; update that set.
+pub async fn refresh_watched(state: &AppState, username: &str) -> ApiResult<()> {
+    let Some(name) = state
+        .config
+        .users
+        .get(username)
+        .and_then(|u| u.home_assistant.clone())
+    else {
+        return Ok(());
+    };
+    if let Some(ha) = state.home_assistants.get(&name) {
+        let watched = crate::snapshot::watched_entities(state, &name).await?;
+        ha.set_watched(watched).await;
+    }
+    Ok(())
+}
+
+fn validate_tiles(tiles: &[Tile], current: &[Tile], admin: bool) -> ApiResult<()> {
+    let bad = |message: String| Err(ApiError::BadRequest(message));
+    if tiles.len() > MAX_TILES {
+        return bad(format!("A Home holds at most {MAX_TILES} tiles."));
+    }
+    let mut ids = HashSet::new();
+    for tile in tiles {
+        if !valid_id(&tile.id) {
+            return bad(format!("Tile id {} must match [a-z0-9-]{{1,64}}.", tile.id));
+        }
+        if !ids.insert(tile.id.as_str()) {
+            return bad(format!("Two tiles use the id {}.", tile.id));
+        }
+        let title = tile.title.trim();
+        if title.is_empty() || title.chars().count() > 80 {
+            return bad("A tile needs a title of up to 80 characters.".into());
+        }
+        if tile
+            .subtitle
+            .as_ref()
+            .is_some_and(|s| s.chars().count() > 120)
+        {
+            return bad("A subtitle can have up to 120 characters.".into());
+        }
+        if tile.icon.is_empty()
+            || tile.icon.len() > 32
+            || !tile
+                .icon
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+        {
+            return bad(format!("Unknown icon {}.", tile.icon));
+        }
+        if !COLORS.contains(&tile.color.as_str()) {
+            return bad(format!("Unknown color {}.", tile.color));
+        }
+        if let Some(entity) = tile.state_entity.as_deref().filter(|e| !valid_entity_id(e)) {
+            return bad(format!("{entity} is not a Home Assistant entity id."));
+        }
+        match &tile.action {
+            ShortcutAction::Toggle { entity_id } if !valid_entity_id(entity_id) => {
+                return bad(format!("{entity_id} is not a Home Assistant entity id."));
+            }
+            ShortcutAction::Script { entity_id }
+                if !(valid_entity_id(entity_id) && entity_id.starts_with("script.")) =>
+            {
+                return bad(format!("{entity_id} is not a script."));
+            }
+            ShortcutAction::Scene { entity_id }
+                if !(valid_entity_id(entity_id) && entity_id.starts_with("scene.")) =>
+            {
+                return bad(format!("{entity_id} is not a scene."));
+            }
+            ShortcutAction::Service {
+                domain,
+                service,
+                data,
+            } => {
+                // Arbitrary service calls stay an admin tool; users may keep
+                // the ones an admin gave them.
+                if !admin && !current.contains(tile) {
+                    return Err(ApiError::Forbidden);
+                }
+                if !is_identifier(domain) || !is_identifier(service) {
+                    return bad(format!("{domain}.{service} is not a service."));
+                }
+                if !(data.is_object() || data.is_null()) || data.to_string().len() > 4096 {
+                    return bad("Service data must be a JSON object under 4 KB.".into());
+                }
+            }
+            ShortcutAction::TodoistQuickAdd { text }
+                if text.trim().is_empty() || text.chars().count() > 500 =>
+            {
+                return bad("A Todoist tile needs a task text of up to 500 characters.".into());
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// `GET /api/v1/users/{username}/profile`
+async fn get_profile(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Path(username): Path<String>,
+) -> ApiResult<Json<Stored>> {
+    authorize(&state, &user.username, &username)?;
+    Ok(Json(load(&state, &username).await?))
+}
+
+/// `PUT /api/v1/users/{username}/profile`
+async fn put_profile(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Path(username): Path<String>,
+    Json(update): Json<Update>,
+) -> ApiResult<Json<Stored>> {
+    Ok(Json(save(&state, &user.username, &username, update).await?))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Entity {
+    entity_id: String,
+    name: Option<String>,
+    state: String,
+}
+
+/// `GET /api/v1/users/{username}/entities`: the picker for tile editors.
+async fn entities(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Path(username): Path<String>,
+) -> ApiResult<Json<Vec<Entity>>> {
+    authorize(&state, &user.username, &username)?;
+    let ha = state
+        .home_assistant_for(&username)
+        .ok_or(ApiError::NotConfigured("home_assistant"))?;
+    let mut list: Vec<Entity> = ha
+        .entities()
+        .await
+        .into_iter()
+        .map(|e| Entity {
+            entity_id: e.entity_id,
+            name: e.friendly_name,
+            state: e.state,
+        })
+        .collect();
+    list.sort_by(|a, b| a.entity_id.cmp(&b.entity_id));
+    Ok(Json(list))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tile(action: ShortcutAction) -> Tile {
+        Tile {
+            id: "t".into(),
+            title: "T".into(),
+            subtitle: None,
+            icon: "bolt".into(),
+            color: "lime".into(),
+            pinned: false,
+            state_entity: None,
+            action,
+        }
+    }
+
+    #[test]
+    fn users_cannot_add_service_calls() {
+        let call = tile(ShortcutAction::Service {
+            domain: "lock".into(),
+            service: "unlock".into(),
+            data: serde_json::json!({}),
+        });
+        assert!(validate_tiles(std::slice::from_ref(&call), &[], false).is_err());
+        assert!(validate_tiles(std::slice::from_ref(&call), &[], true).is_ok());
+        // An admin-made call survives the user's own edits.
+        assert!(
+            validate_tiles(
+                std::slice::from_ref(&call),
+                std::slice::from_ref(&call),
+                false
+            )
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn scripts_must_be_scripts() {
+        let wrong = tile(ShortcutAction::Script {
+            entity_id: "light.kitchen".into(),
+        });
+        assert!(validate_tiles(&[wrong], &[], true).is_err());
+    }
+
+    #[test]
+    fn profile_round_trips() {
+        let profile = Profile {
+            shortcuts: vec![tile(ShortcutAction::Toggle {
+                entity_id: "light.kitchen".into(),
+            })],
+            settings: Settings {
+                notification_mode: Some(NotificationMode::Unifiedpush),
+                location_sharing: true,
+            },
+        };
+        let json = serde_json::to_string(&profile).unwrap();
+        assert!(json.contains("\"notificationMode\":\"unifiedpush\""));
+        assert_eq!(serde_json::from_str::<Profile>(&json).unwrap(), profile);
+    }
+}

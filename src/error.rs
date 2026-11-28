@@ -14,6 +14,9 @@ pub enum ApiError {
     NotFound,
     #[error("{0}")]
     BadRequest(String),
+    /// The resource changed since the client read it (stale `version`).
+    #[error("{0}")]
+    Conflict(String),
     #[error("{0} is not configured")]
     NotConfigured(&'static str),
     #[error("upstream {0} failed")]
@@ -35,6 +38,7 @@ impl ApiError {
             Self::Forbidden => StatusCode::FORBIDDEN,
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::BadRequest(_) => StatusCode::BAD_REQUEST,
+            Self::Conflict(_) => StatusCode::CONFLICT,
             Self::NotConfigured(_) => StatusCode::NOT_IMPLEMENTED,
             Self::Upstream(..) => StatusCode::BAD_GATEWAY,
             Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
@@ -47,6 +51,7 @@ impl ApiError {
             Self::Forbidden => "forbidden",
             Self::NotFound => "not_found",
             Self::BadRequest(_) => "bad_request",
+            Self::Conflict(_) => "conflict",
             Self::NotConfigured(_) => "not_configured",
             Self::Upstream(..) => "upstream",
             Self::Internal(_) => "internal",

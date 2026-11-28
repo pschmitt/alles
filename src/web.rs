@@ -44,6 +44,8 @@ pub fn routes() -> Router<AppState> {
         .route("/chat", get(index))
         .route("/chat/{id}", get(index))
         .route("/admin", get(index))
+        .route("/settings", get(index))
+        .route("/manage/{username}", get(index))
         .route(
             "/app.js",
             get(|| async {

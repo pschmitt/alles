@@ -77,7 +77,10 @@ pub struct HomeAssistant {
     base: url::Url,
     token: String,
     http: reqwest::Client,
+    /// Every entity, for the tile editors' picker.
     states: RwLock<HashMap<String, EntityState>>,
+    /// Entities whose changes are pushed to the app (what profiles show).
+    watched: RwLock<HashSet<String>>,
     health: RwLock<Health>,
 }
 
@@ -89,6 +92,7 @@ impl HomeAssistant {
             token,
             http: super::http_client(),
             states: RwLock::default(),
+            watched: RwLock::default(),
             health: RwLock::new(Health::Down),
         })
     }
@@ -101,12 +105,22 @@ impl HomeAssistant {
         self.states.read().await.get(entity_id).cloned()
     }
 
-    /// `POST /api/services/<domain>/<service>`.
+    pub async fn entities(&self) -> Vec<EntityState> {
+        self.states.read().await.values().cloned().collect()
+    }
+
+    pub async fn set_watched(&self, watched: HashSet<String>) {
+        *self.watched.write().await = watched;
+    }
+
+    /// `POST /api/services/<domain>/<service>`, as the user who owns
+    /// `as_user` (a token of their own Home Assistant account) when given.
     pub async fn call_service(
         &self,
         domain: &str,
         service: &str,
         data: &Value,
+        as_user: Option<&str>,
     ) -> anyhow::Result<()> {
         if !is_identifier(domain) || !is_identifier(service) {
             bail!("invalid service {domain}.{service}");
@@ -117,7 +131,7 @@ impl HomeAssistant {
         let response = self
             .http
             .post(url)
-            .bearer_auth(&self.token)
+            .bearer_auth(as_user.unwrap_or(&self.token))
             .json(data)
             .send()
             .await
@@ -128,7 +142,7 @@ impl HomeAssistant {
         Ok(())
     }
 
-    async fn fetch_all(&self, watched: &HashSet<String>) -> anyhow::Result<()> {
+    async fn fetch_all(&self) -> anyhow::Result<()> {
         let url = self.base.join("api/states")?;
         let raw: Vec<Value> = self
             .http
@@ -142,19 +156,17 @@ impl HomeAssistant {
         let mut states = self.states.write().await;
         states.clear();
         for entity in raw.iter().filter_map(EntityState::from_raw) {
-            if is_watched(watched, &entity.entity_id) {
-                states.insert(entity.entity_id.clone(), entity);
-            }
+            states.insert(entity.entity_id.clone(), entity);
         }
         Ok(())
     }
 
     /// Keep the cache live: fetch everything, then follow `state_changed`
     /// over the WebSocket. Reconnects with backoff forever.
-    pub async fn run(self: Arc<Self>, watched: HashSet<String>, app: AppState) {
+    pub async fn run(self: Arc<Self>, app: AppState) {
         let mut backoff = Duration::from_secs(1);
         loop {
-            match self.session(&watched, &app).await {
+            match self.session(&app).await {
                 Ok(()) => backoff = Duration::from_secs(1),
                 Err(error) => {
                     tracing::warn!(connection = %self.name, error = %format!("{error:#}"), "Home Assistant connection lost");
@@ -166,7 +178,7 @@ impl HomeAssistant {
         }
     }
 
-    async fn session(&self, watched: &HashSet<String>, app: &AppState) -> anyhow::Result<()> {
+    async fn session(&self, app: &AppState) -> anyhow::Result<()> {
         let mut ws_url = self.base.join("api/websocket")?;
         let scheme = if ws_url.scheme() == "https" {
             "wss"
@@ -192,7 +204,7 @@ impl HomeAssistant {
         .await?;
 
         // Subscribe before the bulk fetch so no change slips between them.
-        self.fetch_all(watched).await?;
+        self.fetch_all().await?;
         *self.health.write().await = Health::Ok;
         let entities = self.states.read().await.len();
         tracing::info!(connection = %self.name, entities, "Home Assistant connected");
@@ -215,16 +227,13 @@ impl HomeAssistant {
                     }
                     let Some(new_state) = value.pointer("/event/data/new_state") else { continue };
                     let Some(entity) = EntityState::from_raw(new_state) else { continue };
-                    if !is_watched(watched, &entity.entity_id) {
-                        continue;
-                    }
                     let changed = {
                         let mut states = self.states.write().await;
                         let changed = states.get(&entity.entity_id).is_none_or(|old| old.state != entity.state);
                         states.insert(entity.entity_id.clone(), entity.clone());
                         changed
                     };
-                    if changed {
+                    if changed && is_watched(&*self.watched.read().await, &entity.entity_id) {
                         for user in app.config.users_of_home_assistant(&self.name) {
                             app.hub.to_user(user, Event::HomeState {
                                 entity_id: entity.entity_id.clone(),
@@ -264,7 +273,22 @@ fn is_watched(watched: &HashSet<String>, entity_id: &str) -> bool {
         || entity_id.starts_with("weather.")
 }
 
-fn is_identifier(value: &str) -> bool {
+/// `domain.object_id`, as Home Assistant names entities.
+pub fn valid_entity_id(value: &str) -> bool {
+    value.len() <= 255
+        && value
+            .split_once('.')
+            .is_some_and(|(domain, object)| is_identifier(domain) && is_identifier_long(object))
+}
+
+fn is_identifier_long(value: &str) -> bool {
+    !value.is_empty()
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+pub fn is_identifier(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 64
         && value
@@ -316,6 +340,13 @@ mod tests {
         assert_eq!(state.friendly_name.as_deref(), Some("Home"));
         assert!(state.attributes.contains_key("temperature"));
         assert!(!state.attributes.contains_key("entity_picture"));
+    }
+
+    #[test]
+    fn entity_ids_are_validated() {
+        assert!(valid_entity_id("light.living_room"));
+        assert!(!valid_entity_id("light"));
+        assert!(!valid_entity_id("light.Living Room"));
     }
 
     #[test]

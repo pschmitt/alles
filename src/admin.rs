@@ -303,6 +303,7 @@ mod tests {
             hub: Default::default(),
             handoffs: Default::default(),
             home_assistants: Default::default(),
+            home_assistant_tokens: Default::default(),
             hermeses: Default::default(),
             todoists: Default::default(),
             summaries: Default::default(),
@@ -333,6 +334,79 @@ mod tests {
         let status = reply.status();
         let body = to_bytes(reply.into_body(), 64 * 1024).await.unwrap();
         (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
+    }
+
+    #[tokio::test]
+    async fn profiles_are_editable_by_their_owner_and_admins() {
+        let state = setup().await;
+        let app = crate::api::router(state.clone());
+        let path = "/api/v1/users/bob/profile";
+        let (status, _) = send(&app, Method::GET, path, "alice", Value::Null).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let (status, bob) = send(&app, Method::GET, path, "bob", Value::Null).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(bob["version"], 1);
+        let tile = json!({"id":"lamp","title":"Lamp","icon":"bulb","color":"lime",
+            "action":{"kind":"toggle","entity_id":"light.lamp"}});
+        let (status, saved) = send(
+            &app,
+            Method::PUT,
+            path,
+            "bob",
+            json!({"version":1,"shortcuts":[tile],"settings":{"locationSharing":true}}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        assert_eq!(saved["version"], 2);
+        assert_eq!(saved["shortcuts"][0]["id"], "lamp");
+        // A stale version is a conflict, not a silent overwrite.
+        let (status, _) = send(
+            &app,
+            Method::PUT,
+            path,
+            "admin",
+            json!({"version":1,"shortcuts":[]}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        // Users may not create arbitrary service calls; admins may.
+        let call = json!([{"id":"unlock","title":"Unlock","icon":"lock","color":"coral",
+            "action":{"kind":"service","domain":"lock","service":"unlock","data":{}}}]);
+        let (status, _) = send(
+            &app,
+            Method::PUT,
+            path,
+            "bob",
+            json!({"version":2,"shortcuts":call}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let (status, saved) = send(
+            &app,
+            Method::PUT,
+            path,
+            "admin",
+            json!({"version":2,"shortcuts":call}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(saved["updatedBy"], "admin");
+        // An admin may turn location sharing off, never on.
+        let off = json!({"version":3,"settings":{"locationSharing":false}});
+        let (status, _) = send(&app, Method::PUT, path, "admin", off).await;
+        assert_eq!(status, StatusCode::OK);
+        let on = json!({"version":4,"settings":{"locationSharing":true}});
+        let (status, _) = send(&app, Method::PUT, path, "admin", on).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let (status, _) = send(
+            &app,
+            Method::GET,
+            "/api/v1/users/nobody/profile",
+            "admin",
+            Value::Null,
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]

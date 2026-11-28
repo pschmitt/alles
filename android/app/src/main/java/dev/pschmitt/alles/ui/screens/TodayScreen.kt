@@ -67,7 +67,7 @@ fun TodayScreen(
     onSignOut: () -> Unit,
     onOpenTasks: () -> Unit,
     onSettings: () -> Unit,
-    adminUrl: String?,
+    onAdmin: (() -> Unit)?,
 ) {
     val scope = rememberCoroutineScope()
     var refreshing by remember { mutableStateOf(false) }
@@ -100,7 +100,7 @@ fun TodayScreen(
                         avatar = snapshot?.user?.avatar,
                         onSettings = onSettings,
                         onSignOut = onSignOut,
-                        adminUrl = adminUrl,
+                        onAdmin = onAdmin,
                     )
                 }
             }
@@ -291,9 +291,8 @@ private fun ProfileButton(
     avatar: String?,
     onSettings: () -> Unit,
     onSignOut: () -> Unit,
-    adminUrl: String?,
+    onAdmin: (() -> Unit)?,
 ) {
-    val context = androidx.compose.ui.platform.LocalContext.current
     var open by remember { mutableStateOf(false) }
     Box {
         Avatar(
@@ -310,14 +309,12 @@ private fun ProfileButton(
                     onSettings()
                 },
             )
-            if (adminUrl != null) {
+            if (onAdmin != null) {
                 DropdownMenuItem(
                     text = { Text("Admin") },
                     onClick = {
                         open = false
-                        androidx.browser.customtabs.CustomTabsIntent.Builder()
-                            .build()
-                            .launchUrl(context, android.net.Uri.parse("$adminUrl/admin"))
+                        onAdmin()
                     },
                 )
             }

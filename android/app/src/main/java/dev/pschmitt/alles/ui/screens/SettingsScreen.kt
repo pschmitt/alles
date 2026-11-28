@@ -77,8 +77,9 @@ import dev.pschmitt.alles.update.UpdateDialog
 fun SettingsScreen(
     user: Me?,
     session: SessionStore,
-    adminUrl: String?,
+    onAdmin: (() -> Unit)?,
     onNotificationMode: (direct: Boolean) -> Unit,
+    onLocationSharingChanged: () -> Unit,
     onSignOut: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -191,7 +192,7 @@ fun SettingsScreen(
         }
 
         item { Label("Location") }
-        item { Card { LocationSharingSettings(session) } }
+        item { Card { LocationSharingSettings(session, onLocationSharingChanged) } }
 
         item { Label("App") }
         item {
@@ -203,18 +204,15 @@ fun SettingsScreen(
                     subtitle = "Installs signed releases from GitHub through Shizuku.",
                     onClick = { showUpdates = true },
                 )
-                if (adminUrl != null) {
+                if (onAdmin != null) {
                     Divider()
                     SettingRow(
                         icon = Icons.Rounded.AdminPanelSettings,
                         tint = Alles.Sun,
                         title = "Admin",
-                        subtitle = "Send notifications and request locations in the browser.",
-                        onClick = {
-                            androidx.browser.customtabs.CustomTabsIntent.Builder()
-                                .build()
-                                .launchUrl(context, Uri.parse("$adminUrl/admin"))
-                        },
+                        subtitle =
+                            "Send notifications, request locations and manage people's apps.",
+                        onClick = onAdmin,
                     )
                 }
                 Divider()
@@ -239,7 +237,7 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun LocationSharingSettings(session: SessionStore) {
+private fun LocationSharingSettings(session: SessionStore, onChanged: () -> Unit) {
     val context = LocalContext.current
     var enabled by remember { mutableStateOf(session.automaticLocationSharing) }
     var background by remember { mutableStateOf(LocationSharing.hasBackgroundPermission(context)) }
@@ -250,6 +248,7 @@ private fun LocationSharingSettings(session: SessionStore) {
         enabled = true
         permissionDenied = false
         SyncWorker.kick(context)
+        onChanged()
     }
 
     val locationPermission =
@@ -272,6 +271,7 @@ private fun LocationSharingSettings(session: SessionStore) {
             !on -> {
                 session.automaticLocationSharing = false
                 enabled = false
+                onChanged()
             }
             LocationSharing.hasLocationPermission(context) -> enable()
             else -> locationPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION)

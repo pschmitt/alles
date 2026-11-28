@@ -158,12 +158,17 @@ let liveConnected = false;
 let firstToday = true;
 let composingChat = false;
 let selectedRecipient;
-const views = {"/": "today", "/home": "home", "/tasks": "tasks", "/chat": "chat", "/admin": "admin"};
+let managedUser;
+let editingHome = false;
+const views = {"/": "today", "/home": "home", "/tasks": "tasks", "/chat": "chat", "/admin": "admin", "/settings": "settings"};
 const conversationPath = /^\/chat\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i;
+const managePath = /^\/manage\/([^/]+)$/;
 
 function readRoute(path) {
   const chat = typeof path === "string" && path.match(conversationPath);
   if (chat) return {path, view: "chat", conversation: chat[1]};
+  const manage = typeof path === "string" && path.match(managePath);
+  if (manage) return {path, view: "manage", managed: decodeURIComponent(manage[1])};
   return Object.hasOwn(views, path) ? {path, view: views[path]} : {path: "/", view: "today"};
 }
 
@@ -174,6 +179,7 @@ function setRoute(path, replace = false) {
   }
   view = route.view;
   conversation = route.conversation;
+  managedUser = route.managed;
 }
 
 if (location.pathname === "/" && location.hash === "#admin") setRoute("/admin", true);
@@ -285,22 +291,20 @@ function updateAccount() {
     account.classList.remove("has-photo");
     face(account, name, user?.avatar);
   }
+  $("#menu-admin").hidden = !user?.admin;
   $("#account-name").textContent = name;
   $("#account-user").textContent = user ? `@${user.username}` : "";
-}
-function setNotificationLabel(enabled) {
-  const item = $("#notifications");
-  item.replaceChildren(icon(enabled ? "bellOff" : "bell"), document.createTextNode(enabled ? "Turn off notifications" : "Turn on notifications"));
 }
 
 async function refresh(redraw = true) {
   snapshot = await json("/snapshot");
   if (snapshot.user.username !== username) throw new Error("The signed-in account changed.");
   fetchedAt = Date.now();
+  if (snapshot.profileVersion) profileVersions.set(username, snapshot.profileVersion);
   write("snapshot", snapshot);
   updateAccount();
   updateSync();
-  if (redraw && view !== "chat" && view !== "admin") render();
+  if (redraw && !["chat", "admin", "settings", "manage"].includes(view) && !editingHome) render();
 }
 
 /* ---------- Outbox ---------- */
@@ -374,7 +378,7 @@ function placeIndicator(instant = false) {
 function markNav() {
   for (const tab of document.querySelectorAll(".nav a[data-view]")) {
     tab.hidden = tab.dataset.view === "admin" && !snapshot?.user.admin;
-    if (tab.dataset.view === view) tab.setAttribute("aria-current", "page");
+    if (tab.dataset.view === (view === "manage" ? "admin" : view)) tab.setAttribute("aria-current", "page");
     else tab.removeAttribute("aria-current");
   }
   placeIndicator();
@@ -420,6 +424,11 @@ function renderView(content) {
   if (view === "today") renderToday(content);
   else if (view === "home") renderHome(content);
   else if (view === "tasks") renderTasks(content);
+  else if (view === "settings") renderSettings(content);
+  else if (view === "manage") {
+    if (snapshot.user.admin) void run(() => renderManage(content));
+    else content.append(node("h1", "Manage", "page-title"), empty("shield", "Only admins can manage other people's apps."));
+  }
   else if (view === "chat") {
     if (!snapshot.user.connectors.hermes) {
       content.append(node("h1", "Chat", "page-title"), empty("chat", "Hermes is not connected.", "Ask the server operator to add a Hermes connector for your account."));
@@ -549,9 +558,23 @@ function tile(tag, iconName, value, label, slot, href) {
 
 const onStates = new Set(["on", "open", "playing", "home", "unlocked", "heat", "cool", "auto"]);
 function renderHome(content) {
-  content.append(node("h1", "Home", "page-title"));
+  const head = node("div", null, "page-head");
+  head.append(node("h1", "Home", "page-title"));
+  if (snapshot.user.connectors.homeAssistant) {
+    head.append(button(editingHome ? "Done" : "Edit", () => {
+      editingHome = !editingHome;
+      if (!editingHome) void refresh().catch(() => {});
+      render();
+    }, editingHome ? "button primary" : "button", editingHome ? "check" : "bulb"));
+  }
+  content.append(head);
+  if (editingHome) {
+    content.append(node("p", "Tap a tile to change it. Your changes reach your other devices right away.", "muted"),
+      homeEditor({user: username, tiles: snapshot.shortcuts, admin: snapshot.user.admin}));
+    return;
+  }
   if (!snapshot.shortcuts.length) {
-    content.append(empty("home", "No shortcuts yet.", "Add [[shortcuts]] to the server configuration to control your home from here."));
+    content.append(empty("home", "No tiles yet.", "Choose Edit to add lights, scripts and scenes from Home Assistant."));
     return;
   }
   const grid = node("div", null, "shortcuts");
@@ -943,8 +966,22 @@ function renderAdmin() {
   list.id = "sent-requests";
   locate.append(list);
 
+  const manage = node("section", null, "panel");
+  manage.dataset.slot = "lime";
+  const manageTitle = node("h2");
+  manageTitle.append(icon("users"), document.createTextNode("Manage apps"));
+  manage.append(manageTitle, node("p", "Edit someone's Home tiles and phone settings. They see the changes right away."));
+  const people = node("div", null, "manage-list");
+  for (const recipient of recipients) {
+    const link = node("a", null, "manage-link");
+    link.href = `/manage/${encodeURIComponent(recipient.username)}`;
+    link.dataset.route = "";
+    link.append(face(node("span", null, "face"), recipient.displayName, recipient.avatar), node("span", recipient.displayName), icon("back"));
+    people.append(link);
+  }
+  manage.append(people);
   const panels = node("div", null, "panels");
-  panels.append(notify, locate);
+  panels.append(notify, locate, manage);
   panel.append(picker, panels);
   renderSent();
 }
@@ -1052,6 +1089,505 @@ function renderSent() {
   }
 }
 
+/* ---------- Profiles: Home tiles and settings, for yourself or (admins) anyone ---------- */
+const tileIcons = ["bulb", "moon", "sun", "home", "thermometer", "snow", "lock", "music", "coffee", "cart", "bolt"];
+const tileColors = ["lime", "coral", "sky", "sun", "surface"];
+const toggleDomains = ["light", "switch", "fan", "input_boolean", "cover", "media_player", "climate", "humidifier", "siren", "valve", "vacuum", "automation"];
+const actionKinds = [
+  {kind: "toggle", label: "Toggle", hint: "Turn a light, switch or device on and off.", domains: toggleDomains},
+  {kind: "script", label: "Script", hint: "Run a Home Assistant script.", domains: ["script"]},
+  {kind: "scene", label: "Scene", hint: "Activate a Home Assistant scene.", domains: ["scene"]},
+  {kind: "service", label: "Service", hint: "Call any Home Assistant service. Admins only.", admin: true},
+];
+const profilePath = user => `/users/${encodeURIComponent(user)}/profile`;
+// One version per profile, shared by every editor on the page.
+const profileVersions = new Map();
+async function loadProfile(user) {
+  const stored = await json(profilePath(user));
+  profileVersions.set(user, stored.version);
+  return stored;
+}
+async function saveProfile(user, changes) {
+  try {
+    const stored = await json(profilePath(user), {method: "PUT", body: {version: profileVersions.get(user), ...changes}});
+    profileVersions.set(user, stored.version);
+    return stored;
+  } catch (error) {
+    if (error.status === 409) error.message = "Someone changed this in the meantime. Reloaded the latest version.";
+    throw error;
+  }
+}
+const entityCache = new Map();
+async function loadEntities(user) {
+  const cached = entityCache.get(user);
+  if (cached && Date.now() - cached.at < 60000) return cached.list;
+  const list = await json(`/users/${encodeURIComponent(user)}/entities`);
+  entityCache.set(user, {at: Date.now(), list});
+  return list;
+}
+// The stored tile without view-only fields such as `state`.
+const bareTile = ({id, title, subtitle, icon: iconName, color, pinned, stateEntity, action}) =>
+  ({id, title, subtitle: subtitle || null, icon: iconName, color, pinned: !!pinned, stateEntity: stateEntity || null, action});
+const slug = text => text.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48) || "tile";
+const actionEntity = action => action?.entity_id ?? null;
+const describeAction = action => {
+  if (!action) return "";
+  if (action.kind === "service") return `${action.domain}.${action.service}`;
+  if (action.kind === "todoist_quick_add") return `Todoist: ${action.text}`;
+  return action.entity_id;
+};
+
+/** Tiles in edit mode: tap to edit, arrows to reorder, a tile to add more. */
+function homeEditor({user, tiles, admin, onSaved}) {
+  let current = tiles.map(bareTile);
+  const wrap = node("div", null, "home-editor");
+  const grid = node("div", null, "shortcuts editing");
+  wrap.append(grid);
+
+  async function commit(next, message) {
+    const previous = current;
+    current = next;
+    draw();
+    try {
+      const stored = await saveProfile(user, {shortcuts: next});
+      current = stored.shortcuts.map(bareTile);
+      draw();
+      if (message) toast(message);
+      onSaved?.(stored);
+    } catch (error) {
+      current = previous;
+      if (error.status === 409) {
+        const fresh = await loadProfile(user).catch(() => null);
+        if (fresh) current = fresh.shortcuts.map(bareTile);
+      }
+      draw();
+      throw error;
+    }
+  }
+  const move = (index, delta) => {
+    const next = [...current];
+    const [item] = next.splice(index, 1);
+    next.splice(index + delta, 0, item);
+    return run(() => commit(next));
+  };
+
+  function draw() {
+    grid.replaceChildren();
+    current.forEach((item, index) => {
+      const card = node("div", null, "shortcut edit-tile");
+      card.dataset.slot = item.color;
+      const open = node("button", null, "edit-open");
+      open.type = "button";
+      open.setAttribute("aria-label", `Edit ${item.title}`);
+      const glyph = node("span", null, "glyph");
+      glyph.append(icon(item.icon));
+      const text = node("span");
+      text.append(node("span", item.title, "title"), node("span", describeAction(item.action), "subtitle"));
+      open.append(glyph, text);
+      open.onclick = () => editTile({user, tile: item, admin, onSave: tile => commit(current.map(t => t.id === item.id ? tile : t), "Tile saved"),
+        onDelete: () => commit(current.filter(t => t.id !== item.id), "Tile removed")});
+      const tools = node("div", null, "edit-tools");
+      const earlier = iconButton("back", "Move earlier", () => move(index, -1), "icon-button small");
+      const later = iconButton("back", "Move later", () => move(index, 1), "icon-button small flip");
+      earlier.disabled = index === 0;
+      later.disabled = index === current.length - 1;
+      tools.append(earlier, later);
+      card.append(open, tools);
+      grid.append(card);
+    });
+    const add = node("button", null, "shortcut add-tile");
+    add.type = "button";
+    const glyph = node("span", null, "glyph");
+    glyph.append(icon("plus"));
+    add.append(glyph, node("span", "Add tile", "title"));
+    add.onclick = () => editTile({user, admin, onSave: tile => commit([...current, tile], "Tile added")});
+    grid.append(add);
+  }
+  draw();
+  return wrap;
+}
+
+/** The tile editor sheet. */
+function editTile({user, tile, admin, onSave, onDelete}) {
+  const dialog = node("dialog", null, "sheet");
+  const form = node("form", null, "sheet-body");
+  form.method = "dialog";
+  const draft = tile ? structuredClone(tile) : {id: "", title: "", subtitle: null, icon: "bulb", color: "lime", pinned: false, stateEntity: null, action: {kind: "toggle", entity_id: ""}};
+  const locked = !!tile && ((tile.action.kind === "service" && !admin) || tile.action.kind === "todoist_quick_add");
+
+  const head = node("div", null, "sheet-head");
+  head.append(node("h2", tile ? "Edit tile" : "New tile"), iconButton("plus", "Close", () => dialog.close(), "icon-button close"));
+  const preview = node("div", null, "shortcut preview");
+  const field = (label, input, hint) => {
+    const wrap = node("label", null, "field");
+    wrap.append(node("span", label), input);
+    if (hint) wrap.append(node("small", hint, "muted"));
+    return wrap;
+  };
+  const title = node("input");
+  title.value = draft.title;
+  title.maxLength = 80;
+  title.required = true;
+  title.placeholder = "Living room";
+  const subtitle = node("input");
+  subtitle.value = draft.subtitle ?? "";
+  subtitle.maxLength = 120;
+  subtitle.placeholder = "Optional, e.g. Ceiling light";
+
+  // What the tile does
+  const kinds = node("div", null, "segmented");
+  kinds.setAttribute("role", "radiogroup");
+  kinds.setAttribute("aria-label", "What it does");
+  const kindHint = node("small", null, "muted");
+  const target = node("div", null, "target");
+  function drawKinds() {
+    kinds.replaceChildren();
+    for (const option of actionKinds) {
+      if (option.admin && !admin) continue;
+      const choice = node("button", option.label);
+      choice.type = "button";
+      choice.setAttribute("role", "radio");
+      choice.setAttribute("aria-checked", String(draft.action.kind === option.kind));
+      choice.disabled = locked;
+      choice.onclick = () => {
+        if (draft.action.kind === option.kind) return;
+        draft.action = option.kind === "service" ? {kind: "service", domain: "", service: "", data: {}} : {kind: option.kind, entity_id: ""};
+        drawKinds();
+        drawTarget();
+      };
+      kinds.append(choice);
+    }
+    kindHint.textContent = actionKinds.find(option => option.kind === draft.action.kind)?.hint ?? "";
+  }
+  function drawTarget() {
+    target.replaceChildren();
+    if (locked) {
+      target.append(node("p", draft.action.kind === "todoist_quick_add"
+        ? `Adds "${draft.action.text}" to Todoist.`
+        : `Calls ${describeAction(draft.action)}. Only an admin can change this.`, "muted"));
+      return;
+    }
+    if (draft.action.kind === "service") {
+      const domain = node("input");
+      domain.value = draft.action.domain;
+      domain.placeholder = "light";
+      domain.oninput = () => { draft.action.domain = domain.value.trim(); };
+      const service = node("input");
+      service.value = draft.action.service;
+      service.placeholder = "turn_on";
+      service.oninput = () => { draft.action.service = service.value.trim(); };
+      const data = node("textarea");
+      data.value = JSON.stringify(draft.action.data ?? {}, null, 2);
+      data.spellcheck = false;
+      data.className = "code";
+      data.oninput = () => {
+        try { draft.action.data = JSON.parse(data.value || "{}"); data.setCustomValidity(""); }
+        catch { data.setCustomValidity("Enter valid JSON."); }
+      };
+      const row = node("div", null, "field-row");
+      row.append(field("Domain", domain), field("Service", service));
+      target.append(row, field("Data", data, "JSON passed to the service."));
+      return;
+    }
+    const domains = actionKinds.find(option => option.kind === draft.action.kind).domains;
+    const search = node("input");
+    search.type = "search";
+    search.placeholder = "Search entities";
+    search.setAttribute("aria-label", "Search entities");
+    const list = node("div", null, "entity-list");
+    list.setAttribute("role", "listbox");
+    const chosen = node("p", null, "chosen");
+    const showChosen = () => {
+      chosen.replaceChildren();
+      if (draft.action.entity_id) chosen.append(icon("check"), document.createTextNode(draft.action.entity_id));
+      else chosen.append(document.createTextNode("Pick an entity below."));
+    };
+    showChosen();
+    let entities = [];
+    const drawList = () => {
+      const query = search.value.trim().toLowerCase();
+      const matches = entities.filter(entity => domains.includes(entity.entityId.split(".")[0])
+        && (!query || entity.entityId.includes(query) || entity.name?.toLowerCase().includes(query))).slice(0, 60);
+      list.replaceChildren();
+      for (const entity of matches) {
+        const option = node("button", null, "entity");
+        option.type = "button";
+        option.setAttribute("role", "option");
+        option.setAttribute("aria-selected", String(entity.entityId === draft.action.entity_id));
+        const label = node("span");
+        label.append(node("strong", entity.name || entity.entityId), node("small", entity.entityId));
+        option.append(label, node("span", entity.state, "badge"));
+        option.onclick = () => {
+          draft.action.entity_id = entity.entityId;
+          if (!title.value.trim()) { title.value = entity.name || entity.entityId; title.dispatchEvent(new Event("input")); }
+          showChosen();
+          drawList();
+        };
+        list.append(option);
+      }
+      if (!matches.length) list.append(node("p", entities.length ? "No matching entities." : "Loading entities…", "muted"));
+    };
+    search.oninput = drawList;
+    target.append(chosen, search, list);
+    drawList();
+    loadEntities(user).then(result => { entities = result; drawList(); })
+      .catch(error => { list.replaceChildren(node("p", error.status === 501 ? "Home Assistant is not connected for this user." : error.message, "muted")); });
+  }
+  drawKinds();
+  drawTarget();
+
+  // Look
+  const icons = node("div", null, "icon-grid");
+  icons.setAttribute("role", "radiogroup");
+  icons.setAttribute("aria-label", "Icon");
+  const colors = node("div", null, "swatches");
+  colors.setAttribute("role", "radiogroup");
+  colors.setAttribute("aria-label", "Color");
+  const drawLook = () => {
+    icons.replaceChildren(...tileIcons.map(name => {
+      const choice = node("button", null, "icon-choice");
+      choice.type = "button";
+      choice.setAttribute("role", "radio");
+      choice.setAttribute("aria-label", name);
+      choice.setAttribute("aria-checked", String(draft.icon === name));
+      choice.append(icon(name));
+      choice.onclick = () => { draft.icon = name; drawLook(); };
+      return choice;
+    }));
+    colors.replaceChildren(...tileColors.map(name => {
+      const choice = node("button", null, "swatch");
+      choice.type = "button";
+      choice.dataset.slot = name;
+      choice.setAttribute("role", "radio");
+      choice.setAttribute("aria-label", name);
+      choice.setAttribute("aria-checked", String(draft.color === name));
+      choice.onclick = () => { draft.color = name; drawLook(); };
+      return choice;
+    }));
+    drawPreview();
+  };
+  const drawPreview = () => {
+    preview.dataset.slot = draft.color;
+    const glyph = node("span", null, "glyph");
+    glyph.append(icon(draft.icon));
+    const text = node("span");
+    text.append(node("span", title.value.trim() || "New tile", "title"));
+    if (subtitle.value.trim()) text.append(node("span", subtitle.value.trim(), "subtitle"));
+    preview.replaceChildren(glyph, text);
+  };
+  title.oninput = drawPreview;
+  subtitle.oninput = drawPreview;
+  drawLook();
+
+  const pinned = node("label", null, "switch-row");
+  const pin = node("input");
+  pin.type = "checkbox";
+  pin.className = "switch";
+  pin.checked = draft.pinned;
+  pinned.append(node("span", "Show in Quick actions on Today"), pin);
+
+  const actions = node("div", null, "sheet-actions");
+  if (onDelete) {
+    actions.append(button("Delete", async () => {
+      if (!await confirmDialog("Delete this tile?", `${tile.title} disappears from Home on every device.`, "Delete")) return;
+      await onDelete();
+      dialog.close();
+    }, "button ghost danger-text", "trash"));
+  }
+  const save = node("button", null, "button primary");
+  save.type = "submit";
+  save.append(icon("check"), document.createTextNode(tile ? "Save" : "Add tile"));
+  actions.append(node("span", null, "spacer"), save);
+
+  form.append(head, preview, field("Title", title), field("Subtitle", subtitle),
+    node("h3", "What it does"), kinds, kindHint, target,
+    node("h3", "Look"), icons, colors, pinned, actions);
+  form.onsubmit = event => {
+    event.preventDefault();
+    if (!form.reportValidity()) return;
+    const action = draft.action;
+    if (!locked && action.kind !== "service" && !action.entity_id) { toast("Pick an entity for this tile.", "error"); return; }
+    if (!locked && action.kind === "service" && (!action.domain || !action.service)) { toast("Enter the service's domain and name.", "error"); return; }
+    const result = {
+      ...draft,
+      id: draft.id || `${slug(title.value)}-${Math.random().toString(36).slice(2, 6)}`,
+      title: title.value.trim(),
+      subtitle: subtitle.value.trim() || null,
+      pinned: pin.checked,
+    };
+    void run(async () => { await onSave(bareTile(result)); dialog.close(); }, save);
+  };
+  dialog.append(form);
+  dialog.addEventListener("close", () => dialog.remove());
+  title.autofocus = true;
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
+/** Settings that live in the profile and apply on the user's phones. */
+function phoneSettings({user, stored, self, displayName: name, onSaved}) {
+  let current = stored;
+  const card = node("section", null, "panel");
+  const titleRow = node("h2");
+  titleRow.append(icon("home"), document.createTextNode(self ? "On your phones" : `On ${name}'s phones`));
+  card.append(titleRow, node("p", self
+    ? "Alles for Android applies these on every phone you sign in on."
+    : `Alles for Android applies these on ${name}'s phones the next time they sync.`));
+
+  const save = async settings => {
+    const next = await saveProfile(user, {settings});
+    current = next;
+    onSaved?.(next);
+    draw();
+    toast("Settings saved");
+  };
+  const body = node("div");
+  card.append(body);
+  function draw() {
+    body.replaceChildren();
+    const settings = current.settings ?? {};
+    body.append(node("h3", "Notification delivery"));
+    const modes = node("div", null, "choices");
+    for (const [mode, label, hint] of [
+      ["direct", "Always-on delivery", "Connects directly to Alles. Android shows a small status notification while it runs."],
+      ["unifiedpush", "UnifiedPush", "Delivers through a distributor app such as ntfy."],
+    ]) {
+      const choice = node("button", null, "choice");
+      choice.type = "button";
+      choice.setAttribute("aria-pressed", String(settings.notificationMode === mode));
+      const text = node("span");
+      text.append(node("strong", label), node("small", hint));
+      const mark = node("span", null, "choice-mark");
+      mark.append(icon("check"));
+      choice.append(text, mark);
+      choice.onclick = () => run(() => save({...settings, notificationMode: mode}), choice);
+      modes.append(choice);
+    }
+    body.append(modes);
+    if (!settings.notificationMode) body.append(node("p", "Not chosen yet: each phone asks after sign-in.", "muted small"));
+
+    const sharing = node("label", null, "switch-row");
+    const toggle = node("input");
+    toggle.type = "checkbox";
+    toggle.className = "switch";
+    toggle.checked = !!settings.locationSharing;
+    toggle.disabled = !self && !settings.locationSharing;
+    const text = node("span");
+    text.append(node("strong", "Answer location requests"), node("small", self
+      ? "Sends your approximate location to the Alles administrator when they ask."
+      : settings.locationSharing ? `${name} shares their location on request. You can turn this off.` : `Only ${name} can turn this on.`));
+    sharing.append(text, toggle);
+    toggle.onchange = () => run(async () => {
+      try { await save({...settings, locationSharing: toggle.checked}); }
+      catch (error) { toggle.checked = !toggle.checked; throw error; }
+    });
+    body.append(node("h3", "Location"), sharing);
+    const when = new Date(current.updatedAt).toLocaleString([], {dateStyle: "medium", timeStyle: "short"});
+    body.append(node("p", `Last changed ${when} by ${current.updatedBy === "config" ? "the server configuration" : displayName(current.updatedBy)}.`, "muted small"));
+  }
+  draw();
+  return card;
+}
+
+function renderSettings(content) {
+  const user = snapshot.user;
+  content.append(node("h1", "Settings", "page-title"));
+  const account = node("section", null, "account-card");
+  const avatar = face(node("span", null, "face large"), user.displayName, user.avatar);
+  const who = node("div");
+  who.append(node("strong", user.displayName), node("span", `@${user.username}`, "muted"));
+  account.append(avatar, who);
+  content.append(account);
+
+  const grid = node("div", null, "panels");
+  const browser = node("section", null, "panel");
+  const browserTitle = node("h2");
+  browserTitle.append(icon("bell"), document.createTextNode("This browser"));
+  browser.append(browserTitle, node("p", "Show notifications from Alles here, also while this tab is closed."));
+  const pushOn = session.getItem("alles.push") === "enabled";
+  const pushRow = node("label", null, "switch-row");
+  const pushToggle = node("input");
+  pushToggle.type = "checkbox";
+  pushToggle.className = "switch";
+  pushToggle.checked = pushOn;
+  const pushText = node("span");
+  pushText.append(node("strong", "Notifications"), node("small", "Uses your browser's push service."));
+  pushRow.append(pushText, pushToggle);
+  pushToggle.onchange = () => run(async () => {
+    try { await toggleNotifications(); } finally { pushToggle.checked = session.getItem("alles.push") === "enabled"; }
+  });
+  const railRow = node("label", null, "switch-row");
+  const railToggle = node("input");
+  railToggle.type = "checkbox";
+  railToggle.className = "switch";
+  railToggle.checked = $("#app").classList.contains("rail-collapsed");
+  const railText = node("span");
+  railText.append(node("strong", "Compact sidebar"), node("small", "Show only icons in the sidebar on wide screens. Shortcut: [."));
+  railRow.append(railText, railToggle);
+  railToggle.onchange = () => setRail(railToggle.checked);
+  browser.append(pushRow, railRow);
+  grid.append(browser);
+
+  const phones = node("div");
+  phones.append(loading());
+  grid.append(phones);
+  content.append(grid);
+
+  const more = node("section", null, "panel");
+  if (user.admin) {
+    const admin = node("a", null, "button");
+    admin.href = "/admin";
+    admin.dataset.route = "";
+    admin.append(icon("shield"), document.createTextNode("Admin"));
+    more.append(admin);
+  }
+  more.append(button("Sign out", signOut, "button ghost danger-text", "logout"));
+  more.classList.add("row-actions");
+  content.append(more);
+
+  void loadProfile(user.username).then(stored => {
+    if (!phones.isConnected) return;
+    phones.replaceChildren(phoneSettings({user: user.username, stored, self: true, displayName: user.displayName}));
+  }).catch(error => { phones.replaceChildren(node("p", error.message, "muted")); });
+}
+
+/** /manage/<user>: an admin edits someone's Home tiles and phone settings. */
+async function renderManage(content) {
+  const target = managedUser;
+  content.replaceChildren(loading());
+  if (!recipients.length) recipients = await json("/admin/users");
+  const stored = await loadProfile(target);
+  if (view !== "manage" || managedUser !== target) return;
+  const person = recipients.find(item => item.username === target);
+  const name = person?.displayName ?? target;
+  const self = target === username;
+  content.replaceChildren();
+  const banner = node("div", null, "manage-banner");
+  const who = node("div");
+  who.append(node("small", "Managing the app of"), node("strong", name));
+  const back = node("a", null, "button");
+  back.href = "/admin";
+  back.dataset.route = "";
+  back.append(icon("back"), document.createTextNode("Admin"));
+  banner.append(face(node("span", null, "face large"), name, person?.avatar), who, back);
+  content.append(banner);
+
+  const homeTitle = sectionTitle(`${self ? "Your" : `${name}'s`} Home`, stored.shortcuts.length);
+  content.append(homeTitle, node("p", "Changes appear on their phones and browsers right away.", "muted"));
+  content.append(homeEditor({
+    user: target, tiles: stored.shortcuts, admin: true,
+    onSaved: next => {
+      homeTitle.querySelector(".count").textContent = String(next.shortcuts.length);
+      if (self) void refresh().catch(() => {});
+      settingsSlot.replaceChildren(phoneSettings({user: target, stored: next, self, displayName: name}));
+    },
+  }));
+  content.append(sectionTitle("Settings"));
+  const settingsSlot = node("div");
+  settingsSlot.append(phoneSettings({user: target, stored, self, displayName: name}));
+  content.append(settingsSlot);
+}
+
 /* ---------- Push notifications ---------- */
 async function toggleNotifications() {
   if (!worker || !window.PushManager || !window.Notification) throw new Error("This browser does not support Web Push.");
@@ -1063,7 +1599,6 @@ async function toggleNotifications() {
     await api("/push/subscriptions", {method: "DELETE"});
     await existing.unsubscribe();
     session.removeItem("alles.push");
-    setNotificationLabel(false);
     toast("Notifications turned off", "info");
     return;
   }
@@ -1074,7 +1609,6 @@ async function toggleNotifications() {
   const {endpoint, keys} = subscription.toJSON();
   await api("/push/subscriptions", {method: "POST", body: {endpoint, ...keys}});
   session.setItem("alles.push", "enabled");
-  setNotificationLabel(true);
   toast("Notifications turned on");
 }
 
@@ -1106,8 +1640,7 @@ async function live() {
 
 /* ---------- Wiring ---------- */
 $("#sign-in").onclick = () => run(signIn, $("#sign-in"));
-$("#logout").replaceChildren(icon("logout"), document.createTextNode("Sign out"));
-$("#logout").onclick = () => run(async () => {
+async function signOut() {
   await api("/auth/logout", {method: "POST"});
   if (session.getItem("alles.push") === "enabled") {
     void worker?.then(registration => registration?.pushManager.getSubscription())
@@ -1115,12 +1648,12 @@ $("#logout").onclick = () => run(async () => {
   }
   session.removeItem("alles.push");
   forgetAccount();
-}, $("#logout"));
-$("#notifications").onclick = () => run(async () => {
-  $("#account-menu").hidePopover?.();
-  await toggleNotifications();
-}, $("#notifications"));
-setNotificationLabel(false);
+}
+$("#logout").replaceChildren(icon("logout"), document.createTextNode("Sign out"));
+$("#logout").onclick = () => run(signOut, $("#logout"));
+$("#menu-settings").prepend(icon("sun"));
+$("#menu-admin").prepend(icon("shield"));
+for (const item of document.querySelectorAll("#account-menu a")) item.addEventListener("click", () => $("#account-menu").hidePopover?.());
 decorateNav();
 
 /* ---------- Collapsible sidebar (wide screens) ---------- */
@@ -1180,6 +1713,7 @@ document.addEventListener("click", event => {
   const path = new URL(link.href).pathname;
   if (path === location.pathname && view !== "chat") return;
   composingChat = false;
+  editingHome = false;
   setRoute(path);
   void run(renderRoute);
 });
@@ -1187,6 +1721,7 @@ window.addEventListener("popstate", () => {
   const route = readRoute(location.pathname);
   view = route.view;
   conversation = route.conversation;
+  managedUser = route.managed;
   composingChat = false;
   void run(renderRoute);
 });
@@ -1203,7 +1738,6 @@ void run(async () => {
   showAccount(true);
   updateAccount();
   updateSync();
-  setNotificationLabel(session.getItem("alles.push") === "enabled");
   const cached = JSON.stringify(snapshot ?? null);
   render();
   try { await refresh(false); }

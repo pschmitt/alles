@@ -11,7 +11,10 @@ All `/api/v1` routes except `/auth/token` need `Authorization: Bearer
 | `POST` | `/api/v1/auth/token` | `{code, codeVerifier, deviceName}` → `{token, user}` |
 | `POST` | `/api/v1/auth/logout` | Forget this device |
 | `GET` | `/api/v1/me` | User, which connectors are set up, and a Gravatar `avatar` URL once the user has signed in with an email |
-| `GET` | `/api/v1/snapshot` | Briefing, shortcuts, tasks, health; honours `If-None-Match` |
+| `GET` | `/api/v1/snapshot` | Briefing, shortcuts, tasks, health, profile `settings` and `profileVersion`; honours `If-None-Match` |
+| `GET` | `/api/v1/users/{username}/profile` | That user or an admin: `{username, version, updatedAt, updatedBy, shortcuts, settings}` |
+| `PUT` | `/api/v1/users/{username}/profile` | That user or an admin: `{version, shortcuts?, settings?}` replaces the given sections; a stale `version` answers 409 |
+| `GET` | `/api/v1/users/{username}/entities` | That user or an admin: `[{entityId, name, state}]` from their Home Assistant, for tile editors |
 | `POST` | `/api/v1/actions` | One outbox entry, see [sync.md](sync.md) |
 | `GET` | `/api/v1/events` | Server-sent events, see [push.md](push.md) |
 | `GET` | `/api/v1/chat/conversations` | Recent conversations |

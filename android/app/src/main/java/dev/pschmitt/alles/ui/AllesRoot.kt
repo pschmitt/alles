@@ -32,6 +32,7 @@ import dev.pschmitt.alles.data.AppState
 import dev.pschmitt.alles.data.Repository
 import dev.pschmitt.alles.ui.components.PillNav
 import dev.pschmitt.alles.ui.components.Tab
+import dev.pschmitt.alles.ui.screens.AdminScreen
 import dev.pschmitt.alles.ui.screens.ChatScreen
 import dev.pschmitt.alles.ui.screens.HomeScreen
 import dev.pschmitt.alles.ui.screens.SettingsScreen
@@ -73,6 +74,11 @@ private fun Main(
                 AppState(snapshot = null, fetchedAt = null, pending = emptyList(), online = true)
         )
     var tab by rememberSaveable { mutableStateOf(Tab.Today) }
+    val isAdmin = state.snapshot?.user?.admin == true
+    // Admin rights can be revoked while the tab is open.
+    LaunchedEffect(isAdmin, state.snapshot != null) {
+        if (tab == Tab.Admin && state.snapshot != null && !isAdmin) tab = Tab.Today
+    }
     var openConversation by rememberSaveable { mutableStateOf<String?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -93,6 +99,7 @@ private fun Main(
             }
             "tasks" -> tab = Tab.Tasks
             "home" -> tab = Tab.Home
+            "admin" -> tab = Tab.Admin
             "location",
             "settings" -> showSettings = true
         }
@@ -112,15 +119,23 @@ private fun Main(
                         onSignOut = { scope.launch { repository.signOut() } },
                         onOpenTasks = { tab = Tab.Tasks },
                         onSettings = { showSettings = true },
-                        adminUrl =
-                            repository.session.serverUrl.takeIf {
-                                state.snapshot?.user?.admin == true
-                            },
+                        onAdmin = { tab = Tab.Admin }.takeIf { isAdmin },
                     )
                 Tab.Home ->
                     HomeScreen(
                         state = state,
+                        api = repository.api,
                         onShortcut = { scope.launch { repository.runShortcut(it) } },
+                        onMessage = { scope.launch { snackbar.showSnackbar(it) } },
+                        onProfileChanged = { scope.launch { repository.refresh() } },
+                    )
+                Tab.Admin ->
+                    AdminScreen(
+                        api = repository.api,
+                        session = repository.session,
+                        me = state.snapshot?.user?.username.orEmpty(),
+                        onMessage = { scope.launch { snackbar.showSnackbar(it) } },
+                        onOwnProfileChanged = { scope.launch { repository.refresh() } },
                     )
                 Tab.Chat ->
                     ChatScreen(
@@ -140,6 +155,7 @@ private fun Main(
         PillNav(
             current = tab,
             onSelect = { tab = it },
+            admin = isAdmin,
             modifier =
                 Modifier.align(Alignment.BottomCenter)
                     .navigationBarsPadding()
@@ -154,9 +170,16 @@ private fun Main(
             SettingsScreen(
                 user = state.snapshot?.user,
                 session = repository.session,
-                adminUrl =
-                    repository.session.serverUrl.takeIf { state.snapshot?.user?.admin == true },
+                onAdmin =
+                    {
+                            showSettings = false
+                            tab = Tab.Admin
+                        }
+                        .takeIf { isAdmin },
                 onNotificationMode = onNotificationMode,
+                onLocationSharingChanged = {
+                    scope.launch { repository.pushSettings(Repository.LOCATION_SHARING) }
+                },
                 onSignOut = {
                     showSettings = false
                     scope.launch { repository.signOut() }

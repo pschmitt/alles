@@ -17,8 +17,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import dev.pschmitt.alles.auth.SignIn
+import dev.pschmitt.alles.data.Repository
 import dev.pschmitt.alles.push.DirectNotificationService
 import dev.pschmitt.alles.push.Push
 import dev.pschmitt.alles.ui.AllesRoot
@@ -54,8 +57,9 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun applyNotificationMode(direct: Boolean) {
-        val session = AllesApplication.from(this).repository.session
+    private fun applyNotificationMode(direct: Boolean, fromServer: Boolean = false) {
+        val repository = AllesApplication.from(this).repository
+        val session = repository.session
         if (session.token.value == null) return
         session.directNotifications = direct
         if (direct) {
@@ -63,6 +67,9 @@ class MainActivity : ComponentActivity() {
         } else {
             DirectNotificationService.stop(this)
             Push.setUp(this)
+        }
+        if (!fromServer) {
+            lifecycleScope.launch { repository.pushSettings(Repository.NOTIFICATION_MODE) }
         }
     }
 
@@ -79,6 +86,14 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val repository = AllesApplication.from(this).repository
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                repository.notificationModeChanges.collect { direct ->
+                    if (canPostNotifications()) applyNotificationMode(direct, fromServer = true)
+                    else repository.session.directNotifications = direct
+                }
+            }
+        }
         setContent {
             AllesTheme {
                 AllesRoot(
