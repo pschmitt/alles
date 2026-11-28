@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">alles</string>
+    <string name="tile_label">alles</string>
+    <string name="channel_notifications">Notifications</string>
+    <string name="channel_notifications_description">Messages from Hermes and your home</string>
+</resources>

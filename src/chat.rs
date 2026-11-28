@@ -1,0 +1,329 @@
+//! Chat with Hermes. History lives on the server (both devices see it, the
+//! app caches it for offline reading). A reply keeps generating when the app
+//! disconnects; it is stored, and the user is pushed if no device is live.
+
+use std::convert::Infallible;
+use std::time::Duration;
+
+use axum::Json;
+use axum::extract::{Path, State};
+use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
+use futures_util::{Stream, StreamExt};
+use serde::{Deserialize, Serialize};
+use tokio::sync::mpsc;
+use tokio_stream::wrappers::ReceiverStream;
+
+use crate::auth::CurrentUser;
+use crate::connectors::hermes::ChatMessage;
+use crate::error::{ApiError, ApiResult};
+use crate::events::Event;
+use crate::push::Payload;
+use crate::state::AppState;
+use crate::util::now_ms;
+
+const HISTORY: i64 = 40;
+const MAX_MESSAGE: usize = 8000;
+
+#[derive(Serialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct Conversation {
+    pub id: String,
+    pub title: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Serialize, Clone, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct Message {
+    pub id: String,
+    pub conversation_id: String,
+    pub role: String,
+    pub content: String,
+    pub created_at: i64,
+}
+
+pub async fn conversations(
+    State(state): State<AppState>,
+    user: CurrentUser,
+) -> ApiResult<Json<Vec<Conversation>>> {
+    let rows = sqlx::query_as::<_, Conversation>(
+        "SELECT id, title, created_at, updated_at FROM conversations WHERE username = ? ORDER BY updated_at DESC LIMIT 100",
+    )
+    .bind(&user.username)
+    .fetch_all(&state.db)
+    .await?;
+    Ok(Json(rows))
+}
+
+pub async fn messages(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Path(id): Path<uuid::Uuid>,
+) -> ApiResult<Json<Vec<Message>>> {
+    owned(&state, &user.username, &id.to_string()).await?;
+    let rows = sqlx::query_as::<_, Message>(
+        "SELECT id, conversation_id, role, content, created_at FROM messages WHERE conversation_id = ? ORDER BY created_at",
+    )
+    .bind(id.to_string())
+    .fetch_all(&state.db)
+    .await?;
+    Ok(Json(rows))
+}
+
+pub async fn delete_conversation(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Path(id): Path<uuid::Uuid>,
+) -> ApiResult<axum::http::StatusCode> {
+    owned(&state, &user.username, &id.to_string()).await?;
+    sqlx::query("DELETE FROM conversations WHERE id = ?")
+        .bind(id.to_string())
+        .execute(&state.db)
+        .await?;
+    Ok(axum::http::StatusCode::NO_CONTENT)
+}
+
+async fn owned(state: &AppState, username: &str, id: &str) -> ApiResult<()> {
+    let owner: Option<String> =
+        sqlx::query_scalar("SELECT username FROM conversations WHERE id = ?")
+            .bind(id)
+            .fetch_optional(&state.db)
+            .await?;
+    match owner {
+        Some(owner) if owner == username => Ok(()),
+        Some(_) => Err(ApiError::Forbidden),
+        None => Err(ApiError::NotFound),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SendRequest {
+    pub id: uuid::Uuid,
+    pub conversation_id: uuid::Uuid,
+    pub content: String,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum StreamEvent {
+    Delta { text: String },
+    Done { message: Message },
+    Error { error: String },
+}
+
+/// `POST /api/v1/chat/messages`: store the user's message and stream the
+/// reply as SSE (`delta` events, then `done` with the stored message).
+pub async fn send(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Json(req): Json<SendRequest>,
+) -> ApiResult<Sse<impl Stream<Item = Result<SseEvent, Infallible>>>> {
+    let hermes = state
+        .hermes
+        .clone()
+        .ok_or(ApiError::NotConfigured("hermes"))?;
+    let content = req.content.trim().to_owned();
+    if content.is_empty() || content.len() > MAX_MESSAGE {
+        return Err(ApiError::BadRequest(
+            "message must be 1-8000 characters".into(),
+        ));
+    }
+    let conversation_id = req.conversation_id.to_string();
+    let message_id = req.id.to_string();
+    let now = now_ms();
+
+    let exists: Option<String> =
+        sqlx::query_scalar("SELECT username FROM conversations WHERE id = ?")
+            .bind(&conversation_id)
+            .fetch_optional(&state.db)
+            .await?;
+    match exists {
+        Some(owner) if owner != user.username => return Err(ApiError::Forbidden),
+        Some(_) => {}
+        None => {
+            let title: String = content.chars().take(60).collect();
+            sqlx::query(
+                "INSERT INTO conversations (id, username, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+            )
+            .bind(&conversation_id)
+            .bind(&user.username)
+            .bind(title)
+            .bind(now)
+            .bind(now)
+            .execute(&state.db)
+            .await?;
+        }
+    }
+
+    let inserted = sqlx::query(
+        "INSERT INTO messages (id, conversation_id, role, content, created_at) VALUES (?, ?, 'user', ?, ?) \
+         ON CONFLICT(id) DO NOTHING",
+    )
+    .bind(&message_id)
+    .bind(&conversation_id)
+    .bind(&content)
+    .bind(now)
+    .execute(&state.db)
+    .await?
+    .rows_affected();
+
+    let (tx, rx) = mpsc::channel::<StreamEvent>(256);
+    if inserted == 0 {
+        // A retry of a message already sent: hand back the latest reply.
+        let latest = sqlx::query_as::<_, Message>(
+            "SELECT id, conversation_id, role, content, created_at FROM messages \
+             WHERE conversation_id = ? AND role = 'assistant' ORDER BY created_at DESC LIMIT 1",
+        )
+        .bind(&conversation_id)
+        .fetch_optional(&state.db)
+        .await?;
+        let event = match latest {
+            Some(message) => StreamEvent::Done { message },
+            None => StreamEvent::Error {
+                error: "the reply is still being written".into(),
+            },
+        };
+        let _ = tx.send(event).await;
+    } else {
+        let history = sqlx::query_as::<_, Message>(
+            "SELECT * FROM (SELECT id, conversation_id, role, content, created_at FROM messages \
+             WHERE conversation_id = ? ORDER BY created_at DESC LIMIT ?) ORDER BY created_at",
+        )
+        .bind(&conversation_id)
+        .bind(HISTORY)
+        .fetch_all(&state.db)
+        .await?;
+        let display_name = state
+            .config
+            .users
+            .get(&user.username)
+            .map(|u| u.display_name.clone())
+            .unwrap_or_default();
+        let mut prompt = vec![ChatMessage {
+            role: "system",
+            content: format!(
+                "You are Hermes, answering inside the alles app on {display_name}'s phone. \
+                 Keep replies short and mobile friendly; use Markdown sparingly."
+            ),
+        }];
+        prompt.extend(history.into_iter().map(|m| ChatMessage {
+            role: if m.role == "assistant" {
+                "assistant"
+            } else {
+                "user"
+            },
+            content: m.content,
+        }));
+        tokio::spawn(generate(
+            state.clone(),
+            hermes,
+            user.username.clone(),
+            conversation_id,
+            prompt,
+            tx,
+        ));
+    }
+
+    let stream = ReceiverStream::new(rx).map(|event| {
+        let name = match &event {
+            StreamEvent::Delta { .. } => "delta",
+            StreamEvent::Done { .. } => "done",
+            StreamEvent::Error { .. } => "error",
+        };
+        Ok(SseEvent::default()
+            .event(name)
+            .json_data(&event)
+            .unwrap_or_else(|_| SseEvent::default().event("error")))
+    });
+    Ok(Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(15))))
+}
+
+async fn generate(
+    state: AppState,
+    hermes: std::sync::Arc<crate::connectors::hermes::Hermes>,
+    username: String,
+    conversation_id: String,
+    prompt: Vec<ChatMessage>,
+    tx: mpsc::Sender<StreamEvent>,
+) {
+    let mut text = String::new();
+    let result = async {
+        let mut stream = std::pin::pin!(hermes.stream(prompt, &username).await?);
+        while let Some(delta) = stream.next().await {
+            let delta = delta?;
+            text.push_str(&delta);
+            // The app may have gone away; the reply is still finished and stored.
+            let _ = tx.try_send(StreamEvent::Delta { text: delta });
+        }
+        anyhow::Ok(())
+    }
+    .await;
+
+    if let Err(error) = result {
+        tracing::warn!(error = %format!("{error:#}"), "Hermes reply failed");
+        if text.is_empty() {
+            let _ = tx
+                .send(StreamEvent::Error {
+                    error: "Hermes is unavailable right now.".into(),
+                })
+                .await;
+            return;
+        }
+    }
+
+    let message = Message {
+        id: uuid::Uuid::now_v7().to_string(),
+        conversation_id: conversation_id.clone(),
+        role: "assistant".into(),
+        content: text,
+        created_at: now_ms(),
+    };
+    let stored = sqlx::query(
+        "INSERT INTO messages (id, conversation_id, role, content, created_at) VALUES (?, ?, 'assistant', ?, ?)",
+    )
+    .bind(&message.id)
+    .bind(&message.conversation_id)
+    .bind(&message.content)
+    .bind(message.created_at)
+    .execute(&state.db)
+    .await;
+    let _ = sqlx::query("UPDATE conversations SET updated_at = ? WHERE id = ?")
+        .bind(message.created_at)
+        .bind(&conversation_id)
+        .execute(&state.db)
+        .await;
+    if let Err(error) = stored {
+        tracing::error!(%error, "storing Hermes reply failed");
+    }
+
+    state.hub.to_user(
+        &username,
+        Event::ChatMessage {
+            conversation_id: conversation_id.clone(),
+            message_id: message.id.clone(),
+        },
+    );
+    let delivered = tx
+        .send(StreamEvent::Done {
+            message: message.clone(),
+        })
+        .await
+        .is_ok();
+    if !delivered && !state.hub.is_live(&username) {
+        let preview: String = message.content.chars().take(140).collect();
+        state
+            .push
+            .send_to_user(
+                &username,
+                &Payload::notification(
+                    "Hermes".into(),
+                    preview,
+                    Some(format!("chat-{conversation_id}")),
+                    Some(format!("alles://chat/{conversation_id}")),
+                ),
+            )
+            .await;
+    }
+}

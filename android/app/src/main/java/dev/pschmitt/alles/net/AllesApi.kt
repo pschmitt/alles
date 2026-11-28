@@ -1,0 +1,234 @@
+package dev.pschmitt.alles.net
+
+import dev.pschmitt.alles.data.SessionStore
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import okhttp3.sse.EventSource
+import okhttp3.sse.EventSourceListener
+import okhttp3.sse.EventSources
+
+class ApiException(val code: Int, message: String) : IOException(message) {
+    val unauthorized: Boolean
+        get() = code == 401 || code == 403
+
+    /** Retrying cannot help (validation errors and the like). */
+    val permanent: Boolean
+        get() = code in 400..499 && code != 408 && code != 429
+}
+
+/** Result of a conditional snapshot fetch. */
+sealed interface SnapshotFetch {
+    data class Fresh(val json: String, val etag: String?) : SnapshotFetch
+
+    data object NotModified : SnapshotFetch
+}
+
+class AllesApi(private val session: SessionStore) {
+    val json = Json {
+        ignoreUnknownKeys = true
+        explicitNulls = false
+        encodeDefaults = true
+    }
+
+    private val client =
+        OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .addInterceptor { chain ->
+                val request = chain.request()
+                val token = session.token.value
+                chain.proceed(
+                    if (token != null && request.header("Authorization") == null)
+                        request.newBuilder().header("Authorization", "Bearer $token").build()
+                    else request
+                )
+            }
+            .build()
+
+    /** No read timeout: live events and chat replies stay open for a long time. */
+    private val streamingClient = client.newBuilder().readTimeout(0, TimeUnit.SECONDS).build()
+
+    private val jsonType = "application/json".toMediaType()
+
+    private fun url(path: String) = session.serverUrl + path
+
+    private suspend fun execute(request: Request): Response = suspendCancellableCoroutine { cont ->
+        val call = client.newCall(request)
+        cont.invokeOnCancellation { call.cancel() }
+        call.enqueue(
+            object : Callback {
+                override fun onFailure(call: Call, e: IOException) =
+                    cont.resumeWith(Result.failure(e))
+
+                override fun onResponse(call: Call, response: Response) =
+                    cont.resumeWith(Result.success(response))
+            }
+        )
+    }
+
+    private suspend fun body(request: Request): String =
+        execute(request).use { response ->
+            val text = withContext(Dispatchers.IO) { response.body.string() }
+            if (!response.isSuccessful) throw ApiException(response.code, text.take(300))
+            text
+        }
+
+    private suspend inline fun <reified T> get(path: String): T =
+        json.decodeFromString(body(Request.Builder().url(url(path)).build()))
+
+    private suspend inline fun <reified B, reified T> post(path: String, payload: B): T =
+        json.decodeFromString(
+            body(
+                Request.Builder()
+                    .url(url(path))
+                    .post(json.encodeToString(payload).toRequestBody(jsonType))
+                    .build()
+            )
+        )
+
+    fun loginUrl(challenge: String, state: String): String =
+        "${session.serverUrl}/auth/login?redirect_uri=alles://auth&state=$state" +
+            "&code_challenge=$challenge&code_challenge_method=S256"
+
+    suspend fun redeem(code: String, verifier: String, deviceName: String): TokenResponse =
+        post("/api/v1/auth/token", TokenRequest(code, verifier, deviceName))
+
+    suspend fun logout() {
+        execute(
+                Request.Builder()
+                    .url(url("/api/v1/auth/logout"))
+                    .post(ByteArray(0).toRequestBody())
+                    .build()
+            )
+            .close()
+    }
+
+    suspend fun snapshot(etag: String?): SnapshotFetch {
+        val request =
+            Request.Builder()
+                .url(url("/api/v1/snapshot"))
+                .apply { if (etag != null) header("If-None-Match", etag) }
+                .build()
+        return execute(request).use { response ->
+            when {
+                response.code == 304 -> SnapshotFetch.NotModified
+                response.isSuccessful ->
+                    SnapshotFetch.Fresh(
+                        withContext(Dispatchers.IO) { response.body.string() },
+                        response.header("ETag"),
+                    )
+                else -> throw ApiException(response.code, "snapshot failed")
+            }
+        }
+    }
+
+    /** Upload one outbox entry. */
+    suspend fun action(
+        id: String,
+        kind: String,
+        params: JsonObject,
+        createdAt: Long,
+    ): ActionResult {
+        val payload = buildJsonObject {
+            put("id", id)
+            put("kind", kind)
+            put("params", params)
+            put("createdAt", createdAt)
+        }
+        return post("/api/v1/actions", payload)
+    }
+
+    suspend fun conversations(): List<Conversation> = get("/api/v1/chat/conversations")
+
+    suspend fun messages(conversationId: String): List<ChatMessage> =
+        get("/api/v1/chat/conversations/$conversationId/messages")
+
+    suspend fun vapid(): Vapid = get("/api/v1/push/vapid")
+
+    suspend fun subscribePush(subscription: PushSubscription) {
+        execute(
+                Request.Builder()
+                    .url(url("/api/v1/push/subscriptions"))
+                    .post(json.encodeToString(subscription).toRequestBody(jsonType))
+                    .build()
+            )
+            .use { if (!it.isSuccessful) throw ApiException(it.code, "push registration failed") }
+    }
+
+    suspend fun unsubscribePush() {
+        execute(Request.Builder().url(url("/api/v1/push/subscriptions")).delete().build()).close()
+    }
+
+    /** Send a chat message; emits the reply stream until `done` or `error`. */
+    fun sendMessage(message: SendMessage): Flow<StreamEvent> =
+        sse(
+            Request.Builder()
+                .url(url("/api/v1/chat/messages"))
+                .post(json.encodeToString(message).toRequestBody(jsonType))
+                .build()
+        ) { _, data ->
+            json.decodeFromString<StreamEvent>(data)
+        }
+
+    /** Live events while the app is in the foreground. */
+    fun events(): Flow<LiveEvent> =
+        sse(Request.Builder().url(url("/api/v1/events")).build()) { type, data ->
+            if (type == "hello") null else json.decodeFromString<LiveEvent>(data)
+        }
+
+    private fun <T : Any> sse(request: Request, parse: (String?, String) -> T?): Flow<T> =
+        callbackFlow {
+            val source =
+                EventSources.createFactory(streamingClient)
+                    .newEventSource(
+                        request,
+                        object : EventSourceListener() {
+                            override fun onEvent(
+                                eventSource: EventSource,
+                                id: String?,
+                                type: String?,
+                                data: String,
+                            ) {
+                                runCatching { parse(type, data) }.getOrNull()?.let { trySend(it) }
+                                if (type == "done" || type == "error") channel.close()
+                            }
+
+                            override fun onClosed(eventSource: EventSource) {
+                                channel.close()
+                            }
+
+                            override fun onFailure(
+                                eventSource: EventSource,
+                                t: Throwable?,
+                                response: Response?,
+                            ) {
+                                val error =
+                                    when {
+                                        response != null && !response.isSuccessful ->
+                                            ApiException(response.code, "stream failed")
+                                        else -> t ?: IOException("stream failed")
+                                    }
+                                channel.close(error)
+                            }
+                        },
+                    )
+            awaitClose { source.cancel() }
+        }
+}

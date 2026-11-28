@@ -1,0 +1,52 @@
+[package]
+name = "alles-server"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+license = "GPL-3.0-only"
+description = "Server for the alles app: briefing, shortcuts, Home Assistant, Todoist and Hermes"
+repository = "https://github.com/pschmitt/alles"
+publish = false
+
+[[bin]]
+name = "alles-server"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+async-stream = "0.3"
+axum = { version = "0.8", features = ["macros"] }
+base64 = "0.22"
+clap = { version = "4", features = ["derive", "env"] }
+futures-util = "0.3"
+http = "1"
+jiff = { version = "0.2", features = ["serde", "tzdb-bundle-always"] }
+openidconnect = { version = "4.1", default-features = false }
+p256 = { version = "0.13", default-features = false, features = ["ecdsa", "std"] }
+rand = "0.10"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "query", "stream", "http2"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
+subtle = "2"
+thiserror = "2"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time", "fs"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
+toml = "1"
+tower-http = { version = "0.7", features = ["trace", "timeout", "compression-gzip"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+url = "2"
+uuid = { version = "1", features = ["v7", "serde"] }
+web-push-native = { version = "0.5", default-features = false }
+
+[dev-dependencies]
+http-body-util = "0.1"
+tower = { version = "0.5", features = ["util"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true

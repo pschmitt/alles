@@ -1,0 +1,27 @@
+name: Release
+
+# A push to main moves the rolling "latest" prerelease (signed debug and
+# release APKs); a semantic-version tag publishes a permanent release. The
+# private F-Droid repository follows "latest".
+on:
+  push:
+    branches: [main]
+    tags: ['v*', '*.*.*']
+  workflow_dispatch:
+
+jobs:
+  release:
+    uses: pschmitt/ci-workflows/.github/workflows/release.yaml@main
+    with:
+      app-display-name: alles
+      application-id: dev.pschmitt.alles
+      artifact-label: alles
+      project-directory: android
+      compute-version-name: true
+      trigger-screenshots: false
+    secrets: inherit
+    permissions:
+      contents: write
+      actions: write
+      id-token: write
+      attestations: write

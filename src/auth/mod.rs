@@ -1,0 +1,241 @@
+//! Sign-in for the native app.
+//!
+//! 1. The app opens `GET /auth/login` in a Custom Tab with its own PKCE
+//!    challenge, its state and the `alles://auth` redirect.
+//! 2. The server runs the confidential code flow against the OIDC provider
+//!    and checks the user against the configured allow list.
+//! 3. It redirects to `alles://auth?code=…&state=…` with a one-time code
+//!    bound to the app's challenge (an intercepted redirect is useless
+//!    without the verifier).
+//! 4. The app trades code + verifier for a device bearer token at
+//!    `POST /api/v1/auth/token`. Only the token's SHA-256 is stored.
+
+pub mod oidc;
+pub mod routes;
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use axum::extract::FromRequestParts;
+use axum::http::request::Parts;
+use sqlx::SqlitePool;
+
+use crate::error::ApiError;
+use crate::state::AppState;
+use crate::util::{now_ms, sha256};
+
+const FLOW_TTL: Duration = Duration::from_secs(10 * 60);
+const HANDOFF_TTL: Duration = Duration::from_secs(120);
+const MAX_PENDING: usize = 1024;
+const SESSION_IDLE_DAYS: i64 = 180;
+
+/// A login waiting for the provider's callback.
+pub struct PendingLogin {
+    pub nonce: String,
+    pub verifier: String,
+    pub app_redirect: String,
+    pub app_state: String,
+    pub app_challenge: String,
+    created: Instant,
+}
+
+/// A signed-in user waiting for the app to redeem its one-time code.
+pub struct Handoff {
+    pub username: String,
+    pub app_challenge: String,
+    created: Instant,
+}
+
+/// Short-lived sign-in state. Kept in memory: a restart only aborts logins
+/// that are in flight.
+#[derive(Clone, Default)]
+pub struct HandoffStore {
+    logins: Arc<Mutex<HashMap<[u8; 32], PendingLogin>>>,
+    handoffs: Arc<Mutex<HashMap<[u8; 32], Handoff>>>,
+}
+
+impl HandoffStore {
+    pub fn insert_login(
+        &self,
+        state: &str,
+        nonce: String,
+        verifier: String,
+        app_redirect: String,
+        app_state: String,
+        app_challenge: String,
+    ) -> Result<(), ApiError> {
+        let mut logins = self.logins.lock().expect("login lock");
+        logins.retain(|_, l| l.created.elapsed() < FLOW_TTL);
+        if logins.len() >= MAX_PENDING {
+            return Err(ApiError::BadRequest("too many pending logins".into()));
+        }
+        logins.insert(
+            sha256(state.as_bytes()),
+            PendingLogin {
+                nonce,
+                verifier,
+                app_redirect,
+                app_state,
+                app_challenge,
+                created: Instant::now(),
+            },
+        );
+        Ok(())
+    }
+
+    /// Single use: the entry is gone whether or not the callback succeeds.
+    pub fn take_login(&self, state: &str) -> Option<PendingLogin> {
+        let login = self
+            .logins
+            .lock()
+            .expect("login lock")
+            .remove(&sha256(state.as_bytes()))?;
+        (login.created.elapsed() < FLOW_TTL).then_some(login)
+    }
+
+    pub fn insert_handoff(&self, code: &str, username: String, app_challenge: String) {
+        let mut handoffs = self.handoffs.lock().expect("handoff lock");
+        handoffs.retain(|_, h| h.created.elapsed() < HANDOFF_TTL);
+        handoffs.insert(
+            sha256(code.as_bytes()),
+            Handoff {
+                username,
+                app_challenge,
+                created: Instant::now(),
+            },
+        );
+    }
+
+    pub fn take_handoff(&self, code: &str) -> Option<Handoff> {
+        let handoff = self
+            .handoffs
+            .lock()
+            .expect("handoff lock")
+            .remove(&sha256(code.as_bytes()))?;
+        (handoff.created.elapsed() < HANDOFF_TTL).then_some(handoff)
+    }
+}
+
+/// The authenticated caller of an `/api/v1` route.
+#[derive(Debug, Clone)]
+pub struct CurrentUser {
+    pub username: String,
+    pub session_id: i64,
+}
+
+impl FromRequestParts<AppState> for CurrentUser {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let token = bearer(parts).ok_or(ApiError::Unauthorized)?;
+        let hash = sha256(token.as_bytes()).to_vec();
+        let row: Option<(i64, String)> =
+            sqlx::query_as("SELECT id, username FROM sessions WHERE token_hash = ?")
+                .bind(&hash)
+                .fetch_optional(&state.db)
+                .await?;
+        let (session_id, username) = row.ok_or(ApiError::Unauthorized)?;
+        // A user removed from the config loses access immediately.
+        if !state.config.users.contains_key(&username) {
+            return Err(ApiError::Forbidden);
+        }
+        let now = now_ms();
+        sqlx::query("UPDATE sessions SET last_seen_at = ? WHERE id = ? AND last_seen_at < ?")
+            .bind(now)
+            .bind(session_id)
+            .bind(now - 5 * 60 * 1000)
+            .execute(&state.db)
+            .await?;
+        Ok(Self {
+            username,
+            session_id,
+        })
+    }
+}
+
+/// Automations (Home Assistant `rest_command`, Hermes) authenticated by the
+/// configured service token.
+pub struct ServiceCaller;
+
+impl FromRequestParts<AppState> for ServiceCaller {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        use subtle::ConstantTimeEq;
+        let expected = state
+            .service_token
+            .as_deref()
+            .ok_or(ApiError::NotConfigured("push.service_token_file"))?;
+        let given = bearer(parts).ok_or(ApiError::Unauthorized)?;
+        if sha256(given.as_bytes())
+            .ct_eq(&sha256(expected.as_bytes()))
+            .into()
+        {
+            Ok(Self)
+        } else {
+            Err(ApiError::Unauthorized)
+        }
+    }
+}
+
+fn bearer(parts: &Parts) -> Option<String> {
+    let value = parts
+        .headers
+        .get(http::header::AUTHORIZATION)?
+        .to_str()
+        .ok()?;
+    let token = value.strip_prefix("Bearer ")?.trim();
+    (!token.is_empty() && token.len() <= 512).then(|| token.to_owned())
+}
+
+/// Daily: forget devices that have not been seen for half a year.
+pub async fn prune_sessions(db: SqlitePool) {
+    let mut interval = tokio::time::interval(Duration::from_secs(24 * 60 * 60));
+    loop {
+        interval.tick().await;
+        let cutoff = now_ms() - SESSION_IDLE_DAYS * 24 * 60 * 60 * 1000;
+        match sqlx::query("DELETE FROM sessions WHERE last_seen_at < ?")
+            .bind(cutoff)
+            .execute(&db)
+            .await
+        {
+            Ok(result) if result.rows_affected() > 0 => {
+                tracing::info!(removed = result.rows_affected(), "pruned idle sessions");
+            }
+            Ok(_) => {}
+            Err(error) => tracing::warn!(%error, "pruning sessions failed"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn logins_and_handoffs_are_single_use() {
+        let store = HandoffStore::default();
+        store
+            .insert_login(
+                "s",
+                "n".into(),
+                "v".into(),
+                "alles://auth".into(),
+                "a".into(),
+                "c".into(),
+            )
+            .unwrap();
+        assert!(store.take_login("s").is_some());
+        assert!(store.take_login("s").is_none());
+        store.insert_handoff("code", "pschmitt".into(), "c".into());
+        assert_eq!(store.take_handoff("code").unwrap().username, "pschmitt");
+        assert!(store.take_handoff("code").is_none());
+    }
+}

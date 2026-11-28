@@ -1,0 +1,87 @@
+<p align="center">
+  <img src="assets/icon.svg" width="128" height="128" alt="alles icon: a lime petal, a coral dot, a sky dot and a sun petal in a grid on near-black">
+</p>
+
+<p align="center">
+  <a href="https://github.com/pschmitt/alles/actions/workflows/build.yaml"><img src="https://github.com/pschmitt/alles/actions/workflows/build.yaml/badge.svg?branch=main" alt="Build"></a>
+</p>
+
+<h1 align="center">alles</h1>
+
+<p align="center">
+  One app for the house, the day's tasks and Hermes: a bold Android client
+  and the Rust server that ties Home Assistant, Todoist and Hermes together.
+</p>
+
+The app talks to one server only. The server holds the credentials for every
+upstream, signs people in through OpenID Connect, keeps a ready-made snapshot
+of what the app shows and pushes changes to the phones. The app keeps that
+snapshot and a queue of what you tapped, so it works offline and catches up
+when the network returns.
+
+## Features
+
+- **Welcome briefing**: a greeting, the weather, who is home and what is due,
+  phrased by Hermes when it is configured, built from facts when it is not.
+- **Shortcuts**: Home Assistant scripts, scenes, toggles and Todoist quick
+  adds as big tiles, launcher shortcuts and a Quick Settings tile.
+- **Tasks**: today's and overdue Todoist tasks per user; complete or add one
+  with natural language.
+- **Chat with Hermes**: streamed replies over SSE, history on the server,
+  cached on the device; a reply that finishes after you left arrives as a
+  notification.
+- **Offline first**: the app renders from its Room copy of the last snapshot
+  and queues actions in an outbox with client-generated ids, so a retried
+  upload never runs twice. See [docs/sync.md](docs/sync.md).
+- **Server pushes**: live events over SSE while the app is open, encrypted
+  Web Push (RFC 8291, VAPID) through UnifiedPush otherwise, and
+  `POST /api/v1/notify` for automations. See [docs/push.md](docs/push.md).
+- **Sign-in through Authelia**: confidential OIDC code flow with PKCE on the
+  server, a second PKCE pair bound to the app, and an allow list of users.
+
+## Install
+
+Server, on NixOS:
+
+```nix
+{
+  inputs.alles.url = "github:pschmitt/alles";
+  # in a NixOS module:
+  imports = [ inputs.alles.nixosModules.default ];
+  services.alles = {
+    enable = true;
+    settings = builtins.fromTOML (builtins.readFile ./alles.toml);
+  };
+}
+```
+
+App: signed APKs are attached to the
+[GitHub releases](https://github.com/pschmitt/alles/releases). Server options
+and other ways to run it are in [docs/server.md](docs/server.md).
+
+## Quick start
+
+```sh
+cp examples/config.toml alles.toml                    # users, OIDC client, connectors
+$EDITOR alles.toml                                    # point *_file at your secrets
+nix run github:pschmitt/alles -- -c alles.toml check-config
+nix run github:pschmitt/alles -- -c alles.toml        # listens on 127.0.0.1:7781
+curl -s localhost:7781/healthz                        # ok
+```
+
+Then install the app, sign in, and pick a UnifiedPush distributor when asked.
+
+## Documentation
+
+| Topic | |
+| --- | --- |
+| [Server](docs/server.md) | Configuration, NixOS module, OIDC client, deployment |
+| [API](docs/api.md) | The `/api/v1` endpoints the app uses |
+| [Sync](docs/sync.md) | Snapshot, outbox and how offline works |
+| [Push](docs/push.md) | Live events, Web Push via UnifiedPush, notifications from automations |
+| [Android app](docs/android.md) | Building, signing, releases, F-Droid |
+
+## License
+
+[GPL-3.0-only](LICENSE). The bundled fonts (Bricolage Grotesque, Inter) are
+under the SIL Open Font License 1.1.

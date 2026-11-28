@@ -1,0 +1,30 @@
+name: Build
+
+# The Rust server's packages and checks (fmt, Clippy, tests, the NixOS module
+# VM test) build on Circus for x86_64 and aarch64 (flake `hydraJobs`). This
+# workflow builds and unit-tests the Android app.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    uses: pschmitt/ci-workflows/.github/workflows/build.yaml@main
+    with:
+      project-directory: android
+      unit-test-task: :app:testDebugUnitTest
+      gradle-task: :app:assembleDebug
+      apk-dir: app/build/outputs/apk/debug
+      artifact-prefix: app
+    secrets: inherit
+    permissions:
+      contents: read

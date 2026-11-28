@@ -1,0 +1,234 @@
+//! `POST /api/v1/actions`: the app's offline outbox. Every action carries a
+//! client-generated UUID; a retry of an action the server already ran gets
+//! the stored outcome instead of running it twice.
+
+use axum::Json;
+use axum::extract::State;
+use serde::{Deserialize, Serialize};
+
+use crate::auth::CurrentUser;
+use crate::config::ShortcutAction;
+use crate::connectors::home_assistant::shortcut_call;
+use crate::error::{ApiError, ApiResult};
+use crate::state::AppState;
+use crate::util::now_ms;
+
+/// Actions older than this are dropped rather than run late (a "turn the
+/// lights on" queued last night should not fire this morning).
+const MAX_AGE_MS: i64 = 6 * 60 * 60 * 1000;
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActionRequest {
+    pub id: uuid::Uuid,
+    #[serde(flatten)]
+    pub action: Action,
+    /// When the user tapped it (Unix ms, device clock).
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "params", rename_all = "snake_case")]
+pub enum Action {
+    RunShortcut {
+        #[serde(rename = "shortcutId")]
+        shortcut_id: String,
+    },
+    TaskClose {
+        #[serde(rename = "taskId")]
+        task_id: String,
+    },
+    TaskReopen {
+        #[serde(rename = "taskId")]
+        task_id: String,
+    },
+    TaskAdd {
+        text: String,
+    },
+    HomeToggle {
+        #[serde(rename = "entityId")]
+        entity_id: String,
+    },
+}
+
+impl Action {
+    fn kind(&self) -> &'static str {
+        match self {
+            Self::RunShortcut { .. } => "run_shortcut",
+            Self::TaskClose { .. } => "task_close",
+            Self::TaskReopen { .. } => "task_reopen",
+            Self::TaskAdd { .. } => "task_add",
+            Self::HomeToggle { .. } => "home_toggle",
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActionResult {
+    pub id: uuid::Uuid,
+    /// `done`, `failed` (permanent: do not retry) or `expired`.
+    pub status: &'static str,
+    pub error: Option<String>,
+    /// The action had already been processed; this is the stored outcome.
+    pub replayed: bool,
+}
+
+pub async fn handler(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Json(req): Json<ActionRequest>,
+) -> ApiResult<Json<ActionResult>> {
+    let stored: Option<(String, String, Option<String>)> =
+        sqlx::query_as("SELECT username, status, error FROM actions WHERE id = ?")
+            .bind(req.id.to_string())
+            .fetch_optional(&state.db)
+            .await?;
+    if let Some((owner, status, error)) = stored {
+        if owner != user.username {
+            return Err(ApiError::Forbidden);
+        }
+        return Ok(Json(ActionResult {
+            id: req.id,
+            status: if status == "done" { "done" } else { "failed" },
+            error,
+            replayed: true,
+        }));
+    }
+
+    if now_ms() - req.created_at > MAX_AGE_MS {
+        return Ok(Json(ActionResult {
+            id: req.id,
+            status: "expired",
+            error: Some("queued too long ago".into()),
+            replayed: false,
+        }));
+    }
+
+    let outcome = run(&state, &user.username, &req.action).await;
+    // Upstream outages are transient: report them as errors so the app keeps
+    // the action queued, and do not store them.
+    let (status, error) = match &outcome {
+        Ok(()) => ("done", None),
+        Err(ApiError::Upstream(..)) => return Err(outcome.unwrap_err()),
+        Err(other) => ("failed", Some(other.to_string())),
+    };
+    sqlx::query(
+        "INSERT INTO actions (id, username, kind, params, status, error, created_at, processed_at) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING",
+    )
+    .bind(req.id.to_string())
+    .bind(&user.username)
+    .bind(req.action.kind())
+    .bind(serde_json::to_string(&req.action).unwrap_or_default())
+    .bind(status)
+    .bind(&error)
+    .bind(req.created_at)
+    .bind(now_ms())
+    .execute(&state.db)
+    .await?;
+
+    if status == "done" {
+        tracing::info!(kind = req.action.kind(), "action done");
+        state
+            .snapshot_changed(&user.username, req.action.kind())
+            .await;
+    }
+    Ok(Json(ActionResult {
+        id: req.id,
+        status,
+        error,
+        replayed: false,
+    }))
+}
+
+async fn run(state: &AppState, username: &str, action: &Action) -> Result<(), ApiError> {
+    match action {
+        Action::RunShortcut { shortcut_id } => {
+            let shortcut = state
+                .config
+                .shortcuts_for(username)
+                .into_iter()
+                .find(|s| &s.id == shortcut_id)
+                .ok_or(ApiError::NotFound)?;
+            match &shortcut.action {
+                ShortcutAction::TodoistQuickAdd { text } => todoist(state, username)?
+                    .quick_add(text)
+                    .await
+                    .map_err(|e| ApiError::Upstream("todoist", e)),
+                other => {
+                    let (domain, service, data) = shortcut_call(other).ok_or(ApiError::NotFound)?;
+                    home_assistant(state)?
+                        .call_service(&domain, &service, &data)
+                        .await
+                        .map_err(|e| ApiError::Upstream("home_assistant", e))
+                }
+            }
+        }
+        Action::HomeToggle { entity_id } => {
+            // Only entities the app shows may be toggled directly.
+            if !crate::snapshot::watched_entities(&state.config).contains(entity_id) {
+                return Err(ApiError::Forbidden);
+            }
+            home_assistant(state)?
+                .call_service(
+                    "homeassistant",
+                    "toggle",
+                    &serde_json::json!({ "entity_id": entity_id }),
+                )
+                .await
+                .map_err(|e| ApiError::Upstream("home_assistant", e))
+        }
+        Action::TaskClose { task_id } => todoist(state, username)?
+            .close(task_id)
+            .await
+            .map_err(|e| ApiError::Upstream("todoist", e)),
+        Action::TaskReopen { task_id } => todoist(state, username)?
+            .reopen(task_id)
+            .await
+            .map_err(|e| ApiError::Upstream("todoist", e)),
+        Action::TaskAdd { text } => todoist(state, username)?
+            .quick_add(text)
+            .await
+            .map_err(|e| ApiError::Upstream("todoist", e)),
+    }
+}
+
+fn todoist<'a>(
+    state: &'a AppState,
+    username: &str,
+) -> Result<&'a crate::connectors::todoist::Todoist, ApiError> {
+    state
+        .todoist
+        .get(username)
+        .map(AsRef::as_ref)
+        .ok_or(ApiError::NotConfigured("todoist"))
+}
+
+fn home_assistant(
+    state: &AppState,
+) -> Result<&crate::connectors::home_assistant::HomeAssistant, ApiError> {
+    state
+        .home_assistant
+        .as_deref()
+        .ok_or(ApiError::NotConfigured("home_assistant"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_outbox_entries() {
+        let req: ActionRequest = serde_json::from_str(
+            r#"{"id":"0192f0c4-7c1e-7b4a-9d43-2b8e4f6a1c00","kind":"task_close","params":{"taskId":"abc"},"createdAt":1}"#,
+        )
+        .unwrap();
+        assert!(matches!(req.action, Action::TaskClose { ref task_id } if task_id == "abc"));
+        let req: ActionRequest = serde_json::from_str(
+            r#"{"id":"0192f0c4-7c1e-7b4a-9d43-2b8e4f6a1c01","kind":"run_shortcut","params":{"shortcutId":"good-night"},"createdAt":1}"#,
+        )
+        .unwrap();
+        assert_eq!(req.action.kind(), "run_shortcut");
+    }
+}

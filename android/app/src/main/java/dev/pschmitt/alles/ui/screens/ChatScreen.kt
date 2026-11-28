@@ -1,0 +1,294 @@
+package dev.pschmitt.alles.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mikepenz.markdown.m3.Markdown
+import dev.pschmitt.alles.data.Repository
+import dev.pschmitt.alles.data.db.MessageEntity
+import dev.pschmitt.alles.ui.components.pressable
+import dev.pschmitt.alles.ui.theme.Alles
+import java.util.UUID
+import kotlinx.coroutines.launch
+
+@Composable
+fun ChatScreen(repository: Repository, conversationId: String?, onConversation: (String) -> Unit) {
+    val conversations by
+        repository.conversations().collectAsStateWithLifecycle(initialValue = emptyList())
+    // No conversation picked: continue the latest, or start a fresh one.
+    var current by rememberSaveable(conversationId) { mutableStateOf(conversationId) }
+    LaunchedEffect(conversations, conversationId) {
+        if (current == null)
+            current = conversations.firstOrNull()?.id ?: UUID.randomUUID().toString()
+    }
+    val id = current ?: return
+    val messages by
+        repository.conversation(id).collectAsStateWithLifecycle(initialValue = emptyList())
+    val drafts by repository.drafts.collectAsStateWithLifecycle()
+    val failed by repository.failedMessages.collectAsStateWithLifecycle()
+    val draft = drafts[id]
+    val scope = rememberCoroutineScope()
+    val list = rememberLazyListState()
+    LaunchedEffect(id) { repository.syncChat(id) }
+    LaunchedEffect(messages.size, draft?.length) {
+        val count = messages.size + if (draft != null) 1 else 0
+        if (count > 0) list.animateScrollToItem(count - 1)
+    }
+
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier =
+                Modifier.fillMaxWidth()
+                    .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 12.dp),
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier =
+                    Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(Alles.Sky),
+            ) {
+                Text("H", style = MaterialTheme.typography.headlineSmall, color = Alles.Ink)
+            }
+            Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                Text("Hermes", style = MaterialTheme.typography.headlineSmall, color = Alles.Text)
+                Text(
+                    "Knows your home and your tasks",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Alles.Muted,
+                )
+            }
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier =
+                    Modifier.size(44.dp)
+                        .clip(CircleShape)
+                        .border(BorderStroke(1.5.dp, Alles.Outline), CircleShape)
+                        .pressable(
+                            onClick = {
+                                val fresh = UUID.randomUUID().toString()
+                                current = fresh
+                                onConversation(fresh)
+                            },
+                            label = "New chat",
+                        ),
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = "New chat", tint = Alles.Text)
+            }
+        }
+        if (conversations.size > 1) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(bottom = 8.dp),
+            ) {
+                items(conversations.take(8), key = { it.id }) { conversation ->
+                    val selected = conversation.id == id
+                    Text(
+                        conversation.title,
+                        maxLines = 1,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (selected) Alles.Ink else Alles.TextSoft,
+                        modifier =
+                            Modifier.widthIn(max = 180.dp)
+                                .clip(CircleShape)
+                                .background(if (selected) Alles.Text else Alles.Surface)
+                                .pressable(
+                                    onClick = {
+                                        current = conversation.id
+                                        onConversation(conversation.id)
+                                    }
+                                )
+                                .padding(horizontal = 14.dp, vertical = 9.dp),
+                    )
+                }
+            }
+        }
+
+        LazyColumn(
+            state = list,
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.weight(1f),
+        ) {
+            if (messages.isEmpty() && draft == null) {
+                item {
+                    Text(
+                        "Ask about the house,\nyour day, anything.",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = Alles.Faint,
+                        modifier = Modifier.padding(top = 32.dp),
+                    )
+                }
+            }
+            items(messages, key = { it.id }) { message ->
+                Bubble(
+                    message,
+                    failed = message.id in failed,
+                    onRetry = { scope.launch { repository.retry(message) } },
+                )
+            }
+            if (draft != null) {
+                item(key = "draft") {
+                    if (draft.isEmpty()) Typing()
+                    else
+                        Bubble(
+                            MessageEntity("draft", id, "assistant", draft, 0),
+                            failed = false,
+                            onRetry = {},
+                        )
+                }
+            }
+        }
+
+        Composer(
+            enabled = draft == null,
+            onSend = { text -> scope.launch { repository.send(id, text) } },
+            modifier =
+                Modifier.navigationBarsPadding()
+                    .imePadding()
+                    .padding(start = 20.dp, end = 20.dp, bottom = 96.dp, top = 8.dp),
+        )
+    }
+}
+
+@Composable
+private fun Bubble(message: MessageEntity, failed: Boolean, onRetry: () -> Unit) {
+    val mine = message.role == "user"
+    Column(
+        Modifier.fillMaxWidth(),
+        horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
+    ) {
+        Box(
+            modifier =
+                Modifier.widthIn(max = 300.dp)
+                    .clip(
+                        if (mine) RoundedCornerShape(24.dp, 24.dp, 6.dp, 24.dp)
+                        else RoundedCornerShape(24.dp, 24.dp, 24.dp, 6.dp)
+                    )
+                    .background(if (mine) Alles.Lime else Alles.Surface)
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+        ) {
+            if (mine) {
+                Text(message.content, style = MaterialTheme.typography.bodyLarge, color = Alles.Ink)
+            } else {
+                Markdown(message.content)
+            }
+        }
+        if (failed) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier =
+                    Modifier.padding(top = 6.dp).pressable(onClick = onRetry, label = "Retry"),
+            ) {
+                Icon(
+                    Icons.Rounded.Refresh,
+                    contentDescription = null,
+                    tint = Alles.Coral,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    " Not sent · tap to retry",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Alles.Coral,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Typing() {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(8.dp)) {
+        listOf(Alles.Muted, Alles.Faint, Alles.Outline).forEach {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(it))
+        }
+    }
+}
+
+@Composable
+private fun Composer(enabled: Boolean, onSend: (String) -> Unit, modifier: Modifier = Modifier) {
+    var text by rememberSaveable { mutableStateOf("") }
+    val send = {
+        if (text.isNotBlank() && enabled) {
+            onSend(text.trim())
+            text = ""
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier.fillMaxWidth()) {
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it },
+            placeholder = { Text("Ask Hermes anything") },
+            shape = RoundedCornerShape(28.dp),
+            maxLines = 5,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+            keyboardActions = KeyboardActions(onSend = { send() }),
+            colors =
+                OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = Alles.Surface,
+                    unfocusedContainerColor = Alles.Surface,
+                    focusedBorderColor = Alles.Lime,
+                    unfocusedBorderColor = Alles.Outline,
+                ),
+            modifier = Modifier.weight(1f),
+        )
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier =
+                Modifier.padding(start = 8.dp)
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .background(if (enabled) Alles.Lime else Alles.Faint)
+                    .pressable(onClick = send, label = "Send", enabled = enabled),
+        ) {
+            Icon(
+                Icons.AutoMirrored.Rounded.ArrowForward,
+                contentDescription = "Send",
+                tint = Alles.Ink,
+            )
+        }
+    }
+}

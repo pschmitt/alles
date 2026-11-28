@@ -1,0 +1,39 @@
+# Android app
+
+The app lives in [`android/`](../android): Kotlin, Jetpack Compose with
+Material 3, Room, WorkManager, OkHttp (SSE) and the UnifiedPush connector.
+`minSdk` is 29.
+
+## Building
+
+Gradle runs inside the Android dev shell of `android/flake.nix`, on a build
+host or in CI, not on a workstation:
+
+```sh
+cd android
+nix develop -c ./gradlew :app:assembleDebug :app:testDebugUnitTest
+```
+
+`-PallesServerUrl=https://alles.example.org` changes the default server the
+app talks to.
+
+## Signing and releases
+
+Every CI build is signed with the persistent alles keystore (repository
+secrets `CI_KEYSTORE_BASE64`, `CI_KEYSTORE_PASSWORD`, `CI_KEY_ALIAS`,
+`CI_KEY_PASSWORD`), so builds update each other in place. A push to `main`
+moves the rolling `latest` prerelease; a `v*` tag publishes a release. Both
+carry signed per-ABI APKs, checksums and an SLSA attestation
+(`pschmitt/ci-workflows` `release.yaml`).
+
+## F-Droid
+
+The private F-Droid repository picks up the APKs of the `latest` release.
+
+## Design
+
+The palette (near-black, lime, coral, sky, sun) and type (Bricolage
+Grotesque display, Inter text) are defined in
+[`ui/theme/Theme.kt`](../android/app/src/main/java/dev/pschmitt/alles/ui/theme/Theme.kt).
+The launcher icon is an adaptive icon with a monochrome layer for themed
+icons; [`assets/icon.svg`](../assets/icon.svg) is the same artwork as SVG.
