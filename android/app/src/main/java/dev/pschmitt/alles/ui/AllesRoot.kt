@@ -1,0 +1,133 @@
+package dev.pschmitt.alles.ui
+
+import android.net.Uri
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.pschmitt.alles.data.AppState
+import dev.pschmitt.alles.data.Repository
+import dev.pschmitt.alles.ui.components.PillNav
+import dev.pschmitt.alles.ui.components.Tab
+import dev.pschmitt.alles.ui.screens.ChatScreen
+import dev.pschmitt.alles.ui.screens.HomeScreen
+import dev.pschmitt.alles.ui.screens.SignInScreen
+import dev.pschmitt.alles.ui.screens.TasksScreen
+import dev.pschmitt.alles.ui.screens.TodayScreen
+import dev.pschmitt.alles.ui.theme.Alles
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+
+@Composable
+fun AllesRoot(
+    repository: Repository,
+    deepLink: MutableStateFlow<Uri?>,
+    signInError: MutableStateFlow<String?>,
+    onSignIn: () -> Unit,
+) {
+    val token by repository.session.token.collectAsStateWithLifecycle()
+    val error by signInError.collectAsStateWithLifecycle()
+    Box(Modifier.fillMaxSize().background(Alles.Ink)) {
+        if (token == null) {
+            SignInScreen(error = error, onSignIn = onSignIn)
+        } else {
+            Main(repository, deepLink)
+        }
+    }
+}
+
+@Composable
+private fun Main(repository: Repository, deepLink: MutableStateFlow<Uri?>) {
+    val state by
+        repository.state.collectAsStateWithLifecycle(
+            initialValue =
+                AppState(snapshot = null, fetchedAt = null, pending = emptyList(), online = true)
+        )
+    var tab by rememberSaveable { mutableStateOf(Tab.Today) }
+    var openConversation by rememberSaveable { mutableStateOf<String?>(null) }
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(Unit) { repository.messages.collect { snackbar.showSnackbar(it) } }
+    LaunchedEffect(Unit) {
+        repository.refresh()
+        repository.syncChat()
+    }
+    val link by deepLink.collectAsStateWithLifecycle()
+    LaunchedEffect(link) {
+        val uri = link ?: return@LaunchedEffect
+        when (uri.host) {
+            "chat" -> {
+                tab = Tab.Chat
+                openConversation = uri.pathSegments.firstOrNull()
+            }
+            "tasks" -> tab = Tab.Tasks
+            "home" -> tab = Tab.Home
+        }
+        deepLink.value = null
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        AnimatedContent(tab, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "tab") {
+            current ->
+            when (current) {
+                Tab.Today ->
+                    TodayScreen(
+                        state = state,
+                        onRefresh = { repository.refresh() },
+                        onShortcut = { scope.launch { repository.runShortcut(it) } },
+                        onCompleteTask = { scope.launch { repository.closeTask(it) } },
+                        onSignOut = { scope.launch { repository.signOut() } },
+                        onOpenTasks = { tab = Tab.Tasks },
+                    )
+                Tab.Home ->
+                    HomeScreen(
+                        state = state,
+                        onShortcut = { scope.launch { repository.runShortcut(it) } },
+                    )
+                Tab.Chat ->
+                    ChatScreen(
+                        repository = repository,
+                        conversationId = openConversation,
+                        onConversation = { openConversation = it },
+                    )
+                Tab.Tasks ->
+                    TasksScreen(
+                        state = state,
+                        onComplete = { scope.launch { repository.closeTask(it) } },
+                        onAdd = { scope.launch { repository.addTask(it) } },
+                    )
+            }
+        }
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 110.dp))
+        PillNav(
+            current = tab,
+            onSelect = { tab = it },
+            modifier =
+                Modifier.align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
+        )
+    }
+}

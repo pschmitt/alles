@@ -1,0 +1,15 @@
+name: Nix lint
+
+on:
+  push:
+    branches: [main]
+    paths: ['**.nix', 'flake.lock', '.github/workflows/nix-lint.yaml']
+  pull_request:
+    paths: ['**.nix', 'flake.lock', '.github/workflows/nix-lint.yaml']
+
+permissions:
+  contents: read
+
+jobs:
+  nix:
+    uses: pschmitt/ci-workflows/.github/workflows/nix-lint.yaml@main

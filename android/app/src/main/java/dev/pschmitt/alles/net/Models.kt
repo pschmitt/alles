@@ -1,0 +1,171 @@
+package dev.pschmitt.alles.net
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+
+// Wire models of alles-server's /api/v1. Unknown fields are ignored, so the
+// server can add fields without breaking installed apps.
+
+@Serializable
+data class Me(
+    val username: String,
+    val displayName: String,
+    val connectors: Connectors = Connectors(),
+)
+
+@Serializable
+data class Connectors(
+    val homeAssistant: Boolean = false,
+    val todoist: Boolean = false,
+    val hermes: Boolean = false,
+)
+
+@Serializable
+data class Snapshot(
+    val user: Me,
+    val briefing: Briefing,
+    val shortcuts: List<Shortcut> = emptyList(),
+    val tasks: List<Task> = emptyList(),
+    val health: HealthView = HealthView(),
+)
+
+@Serializable
+data class Briefing(
+    val greeting: String,
+    val dateLabel: String,
+    val summary: String,
+    val summarySource: String = "facts",
+    val weather: Weather? = null,
+    val tasksToday: Int = 0,
+    val tasksOverdue: Int = 0,
+    val nextTask: NextTask? = null,
+    val people: List<Person> = emptyList(),
+    val highlights: List<Highlight> = emptyList(),
+)
+
+@Serializable
+data class Weather(val condition: String, val temperature: Double? = null, val unit: String? = null)
+
+@Serializable data class NextTask(val id: String, val content: String, val time: String? = null)
+
+@Serializable data class Person(val name: String, val home: Boolean)
+
+@Serializable
+data class Highlight(
+    val entityId: String,
+    val label: String,
+    val value: String,
+    val icon: String? = null,
+)
+
+@Serializable
+data class Shortcut(
+    val id: String,
+    val title: String,
+    val subtitle: String? = null,
+    val icon: String = "bolt",
+    val color: String = "surface",
+    val pinned: Boolean = false,
+    val stateEntity: String? = null,
+    val action: JsonObject? = null,
+    val state: EntityState? = null,
+) {
+    val isOn: Boolean
+        get() = state?.state == "on"
+}
+
+@Serializable
+data class EntityState(
+    val entityId: String,
+    val state: String,
+    val friendlyName: String? = null,
+    val unit: String? = null,
+)
+
+@Serializable
+data class Task(
+    val id: String,
+    val content: String,
+    val description: String = "",
+    val priority: Int = 1,
+    val due: Due? = null,
+    val labels: List<String> = emptyList(),
+    val projectId: String = "",
+)
+
+@Serializable
+data class Due(val date: String, val string: String? = null, val isRecurring: Boolean = false)
+
+@Serializable
+data class HealthView(
+    val homeAssistant: String? = null,
+    val todoist: String? = null,
+    val hermes: Boolean = false,
+)
+
+@Serializable
+data class TokenRequest(val code: String, val codeVerifier: String, val deviceName: String)
+
+@Serializable data class TokenResponse(val token: String, val user: Me)
+
+@Serializable
+data class ActionResult(
+    val id: String,
+    val status: String,
+    val error: String? = null,
+    val replayed: Boolean = false,
+)
+
+@Serializable
+data class Conversation(val id: String, val title: String, val createdAt: Long, val updatedAt: Long)
+
+@Serializable
+data class ChatMessage(
+    val id: String,
+    val conversationId: String,
+    val role: String,
+    val content: String,
+    val createdAt: Long,
+)
+
+@Serializable
+data class SendMessage(val id: String, val conversationId: String, val content: String)
+
+@Serializable
+data class PushSubscription(val endpoint: String, val p256dh: String, val auth: String)
+
+@Serializable data class Vapid(val publicKey: String)
+
+/** Live events from GET /api/v1/events. */
+@Serializable
+data class LiveEvent(
+    val type: String,
+    val reason: String? = null,
+    val entityId: String? = null,
+    val state: String? = null,
+    val conversationId: String? = null,
+    val messageId: String? = null,
+    val title: String? = null,
+    val body: String? = null,
+)
+
+/** Chat reply stream events. */
+@Serializable
+data class StreamEvent(
+    val type: String,
+    val text: String? = null,
+    val message: ChatMessage? = null,
+    @SerialName("error") val errorText: String? = null,
+)
+
+/** A decrypted background push. */
+@Serializable
+data class PushPayload(
+    val type: String,
+    val title: String? = null,
+    val body: String? = null,
+    val tag: String? = null,
+    val url: String? = null,
+    val reason: String? = null,
+)

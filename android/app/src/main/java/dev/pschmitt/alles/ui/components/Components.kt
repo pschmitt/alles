@@ -1,0 +1,215 @@
+package dev.pschmitt.alles.ui.components
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AcUnit
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.ChatBubble
+import androidx.compose.material.icons.rounded.CheckBox
+import androidx.compose.material.icons.rounded.Coffee
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.ShoppingCart
+import androidx.compose.material.icons.rounded.Thermostat
+import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import dev.pschmitt.alles.ui.theme.Alles
+
+/** Server icon names to glyphs. */
+fun iconFor(name: String?): ImageVector =
+    when (name) {
+        "moon" -> Icons.Rounded.Bedtime
+        "bulb",
+        "light" -> Icons.Rounded.Lightbulb
+        "coffee" -> Icons.Rounded.Coffee
+        "cart" -> Icons.Rounded.ShoppingCart
+        "thermometer",
+        "heating" -> Icons.Rounded.Thermostat
+        "snow",
+        "ac" -> Icons.Rounded.AcUnit
+        "lock" -> Icons.Rounded.Lock
+        "music" -> Icons.Rounded.MusicNote
+        "home" -> Icons.Rounded.Home
+        "sun" -> Icons.Rounded.WbSunny
+        else -> Icons.Rounded.Bolt
+    }
+
+enum class Tab(val route: String, val label: String, val icon: ImageVector) {
+    Today("today", "Today", Icons.Rounded.WbSunny),
+    Home("home", "Home", Icons.Rounded.Home),
+    Chat("chat", "Chat", Icons.Rounded.ChatBubble),
+    Tasks("tasks", "Tasks", Icons.Rounded.CheckBox),
+}
+
+/** The floating pill navigation: the selected tab grows into a labelled lime pill. */
+@Composable
+fun PillNav(current: Tab, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier) {
+    Surface(
+        color = Alles.SurfaceHigh,
+        shape = RoundedCornerShape(34.dp),
+        shadowElevation = 12.dp,
+        modifier = modifier.fillMaxWidth().height(68.dp),
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.SpaceAround,
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 8.dp),
+        ) {
+            Tab.entries.forEach { tab ->
+                val selected = tab == current
+                val background by
+                    animateColorAsState(
+                        if (selected) Alles.Lime else Color.Transparent,
+                        label = "tab",
+                    )
+                val content by
+                    animateColorAsState(
+                        if (selected) Alles.Ink else Alles.TextSoft,
+                        label = "tabContent",
+                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier =
+                        Modifier.height(52.dp)
+                            .clip(RoundedCornerShape(26.dp))
+                            .background(background)
+                            .pressable(onClick = { onSelect(tab) }, label = tab.label)
+                            .padding(horizontal = if (selected) 18.dp else 14.dp),
+                ) {
+                    Icon(
+                        tab.icon,
+                        contentDescription = null,
+                        tint = content,
+                        modifier = Modifier.size(24.dp),
+                    )
+                    AnimatedContent(selected, label = "tabLabel") { show ->
+                        if (show) {
+                            Row {
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    tab.label,
+                                    color = content,
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Click with a springy press-in, the house interaction. */
+@Composable
+fun Modifier.pressable(
+    onClick: () -> Unit,
+    label: String? = null,
+    enabled: Boolean = true,
+): Modifier {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by
+        animateFloatAsState(
+            if (pressed) 0.94f else 1f,
+            spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMedium,
+            ),
+            label = "press",
+        )
+    return this.scale(scale)
+        .semantics { role = Role.Button }
+        .clickable(
+            interactionSource = interaction,
+            indication = ripple(),
+            enabled = enabled,
+            onClickLabel = label,
+            onClick = onClick,
+        )
+}
+
+/** "Synced 2 min ago" / "Offline · 1 queued". */
+@Composable
+fun SyncPill(online: Boolean, fetchedAt: Long?, pending: Int, modifier: Modifier = Modifier) {
+    val dot = if (online && pending == 0) Alles.Lime else Alles.Coral
+    val text =
+        when {
+            !online && pending > 0 -> "Offline · $pending queued"
+            !online -> "Offline · ${ago(fetchedAt)}"
+            pending > 0 -> "Syncing $pending…"
+            else -> "Synced ${ago(fetchedAt)}"
+        }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier =
+            modifier
+                .clip(CircleShape)
+                .background(Alles.Surface)
+                .padding(start = 10.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
+    ) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
+        Spacer(Modifier.width(8.dp))
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = Alles.TextSoft)
+    }
+}
+
+fun ago(timestamp: Long?): String {
+    if (timestamp == null) return "never"
+    val minutes = (System.currentTimeMillis() - timestamp) / 60_000
+    return when {
+        minutes < 1 -> "just now"
+        minutes < 60 -> "$minutes min ago"
+        minutes < 24 * 60 -> "${minutes / 60} h ago"
+        else -> "${minutes / (24 * 60)} d ago"
+    }
+}
+
+@Composable
+fun SectionLabel(text: String, color: Color = Alles.Muted, modifier: Modifier = Modifier) {
+    Text(
+        text.uppercase(),
+        style = MaterialTheme.typography.labelMedium,
+        color = color,
+        modifier = modifier,
+    )
+}

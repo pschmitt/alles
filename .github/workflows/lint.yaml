@@ -1,0 +1,23 @@
+name: Lint
+
+on:
+  push:
+    branches: [main]
+    paths: ['android/**', '.github/workflows/lint.yaml']
+  pull_request:
+    paths: ['android/**', '.github/workflows/lint.yaml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    uses: pschmitt/ci-workflows/.github/workflows/lint.yaml@main
+    with:
+      project-directory: android
+      ktfmt-flake-ref: ./android#ktfmt
+    secrets: inherit
+    permissions:
+      contents: write
+      pull-requests: write

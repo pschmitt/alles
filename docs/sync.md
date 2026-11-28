@@ -1,0 +1,38 @@
+# Sync
+
+The app never waits for the network to draw a screen.
+
+## Snapshot
+
+`GET /api/v1/snapshot` returns everything the four screens show. The app
+stores the raw JSON and its ETag in Room and renders from that copy. A refresh
+sends `If-None-Match`; an unchanged snapshot costs a 304. The server builds it
+from in-memory caches: Home Assistant entity states (kept live over the
+WebSocket API), Todoist tasks (refreshed every two minutes and after every
+change) and the briefing.
+
+## Outbox
+
+Every tap that changes something (run a shortcut, complete or add a task) is a
+row in the `pending_actions` table first:
+
+1. The screens apply it at once (a completed task shows as done, a queued
+   shortcut is marked "Queued").
+2. `SyncWorker` uploads rows in order with WorkManager once there is a network,
+   with exponential backoff.
+3. Each row has a client-generated UUID. The server stores the outcome under
+   that id, so an upload retried after a lost response returns the stored
+   result instead of running the action again.
+4. A row is dropped when the server reports `done`, a permanent failure or
+   `expired`. Actions queued more than six hours ago expire rather than run
+   late.
+
+Upstream outages (Home Assistant or Todoist unreachable) answer 502, are not
+stored, and the row stays queued.
+
+## When the app refreshes
+
+- On start and whenever it comes to the foreground.
+- On every live event while it is open (see [push.md](push.md)).
+- On a background push of type `sync`.
+- Every 30 minutes through WorkManager, for phones without a push distributor.

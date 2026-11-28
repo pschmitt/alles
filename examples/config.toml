@@ -1,0 +1,63 @@
+# Example alles-server configuration. Every credential is a file path.
+listen = "127.0.0.1:7781"
+public_url = "https://alles.example.org"
+database = "/var/lib/alles/alles.sqlite3"
+timezone = "Europe/Berlin"
+
+[oidc]
+issuer = "https://auth.example.org"
+client_id = "alles"
+client_secret_file = "/run/secrets/alles/oidc-client-secret"
+native_redirect_uris = ["alles://auth"]
+
+[users.alice]
+display_name = "Alice"
+todoist_token_file = "/run/secrets/alles/todoist/pschmitt"
+
+[users.bob]
+display_name = "Bob"
+
+[push]
+subject = "https://github.com/pschmitt/alles"
+allowed_hosts = ["ntfy.sh", "fcm.googleapis.com"]
+service_token_file = "/run/secrets/alles/service-token"
+
+[home_assistant]
+url = "https://ha.example.org"
+token_file = "/run/secrets/alles/home-assistant-token"
+weather_entity = "weather.home"
+people = ["person.alice", "person.bob"]
+highlights = [
+  { entity_id = "sensor.living_room_temperature", label = "Living room", icon = "thermometer" },
+]
+
+[hermes]
+base_url = "http://127.0.0.1:8642/v1"
+api_key_file = "/run/secrets/alles/hermes-api-key"
+model = "hermes-agent"
+briefing = true
+
+[[shortcuts]]
+id = "good-night"
+title = "Good night"
+subtitle = "Everything off, doors locked"
+icon = "moon"
+color = "coral"
+pinned = true
+action = { kind = "script", entity_id = "script.good_night" }
+
+[[shortcuts]]
+id = "living-room"
+title = "Living room"
+icon = "bulb"
+color = "lime"
+state_entity = "light.living_room"
+action = { kind = "toggle", entity_id = "light.living_room" }
+
+[[shortcuts]]
+id = "buy-milk"
+title = "Buy milk"
+icon = "cart"
+color = "sun"
+users = ["alice"]
+action = { kind = "todoist_quick_add", text = "Buy milk today" }

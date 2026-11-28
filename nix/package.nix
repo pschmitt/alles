@@ -1,0 +1,64 @@
+# alles-server, built with crane: the dependency crates are their own
+# derivation (`cargoArtifacts`), so a change to our sources recompiles only
+# this crate. fmt, Clippy and tests are separate checks on the same artifacts.
+{
+  lib,
+  craneLib,
+}:
+
+let
+  src = lib.fileset.toSource {
+    root = ../.;
+    fileset = lib.fileset.unions [
+      ../Cargo.toml
+      ../Cargo.lock
+      ../src
+      ../migrations
+      ../examples
+    ];
+  };
+
+  commonArgs = {
+    inherit src;
+    pname = "alles-server";
+    version = (lib.importTOML ../Cargo.toml).package.version;
+    strictDeps = true;
+  };
+
+  cargoArtifacts = craneLib.buildDepsOnly commonArgs;
+
+  package = craneLib.buildPackage (
+    commonArgs
+    // {
+      inherit cargoArtifacts;
+      doCheck = false;
+      meta = {
+        description = "Server for the alles app";
+        homepage = "https://github.com/pschmitt/alles";
+        license = lib.licenses.gpl3Only;
+        mainProgram = "alles-server";
+        platforms = lib.platforms.linux;
+      };
+    }
+  );
+in
+{
+  inherit package cargoArtifacts;
+
+  checks = {
+    rust-fmt = craneLib.cargoFmt { inherit src; };
+    rust-clippy = craneLib.cargoClippy (
+      commonArgs
+      // {
+        inherit cargoArtifacts;
+        cargoClippyExtraArgs = "--all-targets -- -D warnings";
+      }
+    );
+    rust-test = craneLib.cargoTest (
+      commonArgs
+      // {
+        inherit cargoArtifacts;
+      }
+    );
+  };
+}
