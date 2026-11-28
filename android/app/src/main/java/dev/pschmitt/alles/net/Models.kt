@@ -447,4 +447,45 @@ data class TvSearchResult(
     val availability: String? = null,
 )
 
+/** `POST /api/v1/tv/play`. */
+@Serializable
+data class TvPlayRequest(
+    val itemId: String,
+    val audioIndex: Int? = null,
+    val subtitleIndex: Int? = null,
+    val burn: Boolean = false,
+    val startMs: Long? = null,
+)
+
+@Serializable
+data class TvTrack(
+    val index: Int,
+    val label: String,
+    val language: String? = null,
+    val default: Boolean = false,
+    /** Subtitles only: a WebVTT file. None means an image subtitle, burned in when chosen. */
+    val url: String? = null,
+)
+
+/** How to play an item: a stream token and URL (relative to the server) and its tracks. */
+@Serializable
+data class TvPlayback(
+    val token: String,
+    val url: String,
+    val kind: String = "hls",
+    val startMs: Long = 0,
+    val durationMs: Long? = null,
+    val title: String = "",
+    val subtitle: String? = null,
+    val backdrop: String? = null,
+    val audio: List<TvTrack> = emptyList(),
+    val subtitles: List<TvTrack> = emptyList(),
+    val audioIndex: Int? = null,
+    val subtitleIndex: Int? = null,
+    val next: TvItem? = null,
+    val jellyfinUrl: String = "",
+)
+
+@Serializable data class TvProgress(val positionMs: Long, val stopped: Boolean)
+
 @Serializable data class TvRequestBody(val mediaType: String, val tmdbId: Long)

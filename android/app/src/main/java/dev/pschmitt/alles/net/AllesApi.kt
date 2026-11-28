@@ -225,6 +225,21 @@ class AllesApi(private val session: SessionStore) {
         )
     }
 
+    /** A server-relative path (stream and subtitle URLs) as a full URL. */
+    fun absoluteUrl(path: String) = if (path.startsWith("http")) path else url(path)
+
+    suspend fun tvPlay(request: TvPlayRequest): TvPlayback = post("/api/v1/tv/play", request)
+
+    /** Save the position in Jellyfin; `stopped` also frees the stream and ends the token. */
+    suspend fun tvProgress(token: String, positionMs: Long, stopped: Boolean) {
+        body(
+            Request.Builder()
+                .url(url("/api/v1/tv/play/${java.net.URLEncoder.encode(token, "UTF-8")}/progress"))
+                .post(json.encodeToString(TvProgress(positionMs, stopped)).toRequestBody(jsonType))
+                .build()
+        )
+    }
+
     // --- Admin ---------------------------------------------------------------
 
     suspend fun recipients(): List<Recipient> = get("/api/v1/admin/users")

@@ -52,6 +52,14 @@ A server that is restarting or down counts as offline: the app keeps showing
 its saved copy, the pill on Today says **Reconnecting**, and it catches up on
 its own.
 
+## Player
+
+Movies and episodes from the TV tab play in a full-screen Media3 player with
+the same controls as the web app: double-tap the left or right half to skip
+10 seconds, menus for subtitles, audio tracks and speed, picture-in-picture
+when you leave the app, and Up next at the end of an episode. See
+[tv.md](tv.md#playing) for how streams and subtitles work.
+
 ## Palette and menus
 
 Flick up on the tab bar, or tap the search button on Today, for the same

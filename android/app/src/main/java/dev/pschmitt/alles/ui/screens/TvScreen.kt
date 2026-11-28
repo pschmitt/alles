@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -73,6 +74,7 @@ import dev.pschmitt.alles.ui.components.ItemMenu
 import dev.pschmitt.alles.ui.components.MenuEntry
 import dev.pschmitt.alles.ui.components.SectionLabel
 import dev.pschmitt.alles.ui.components.pressable
+import dev.pschmitt.alles.ui.player.PlayerActivity
 import dev.pschmitt.alles.ui.theme.Alles
 import java.time.Instant
 import java.time.LocalDate
@@ -422,7 +424,7 @@ fun TvScreen(
             item { Heading(title, list.size) }
             item {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(list) { MediaCard(it, wide) }
+                    items(list) { MediaCard(it, wide, state.online, onMessage) }
                 }
             }
         }
@@ -596,17 +598,45 @@ private fun SearchCard(
 }
 
 @Composable
-private fun MediaCard(item: TvItem, wide: Boolean) {
+private fun MediaCard(item: TvItem, wide: Boolean, online: Boolean, onMessage: (String) -> Unit) {
     val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
+    val playable = item.kind == "movie" || item.kind == "episode"
+    val resumable = item.progress?.let { it > 0 } == true
+
+    // Movies and episodes play in the app; everything else opens in Jellyfin.
+    fun play(fromStart: Boolean = false) {
+        if (!online) {
+            onMessage("Playing needs a connection.")
+            return
+        }
+        context.startActivity(
+            PlayerActivity.intent(
+                context,
+                item.id,
+                item.title,
+                item.subtitle,
+                item.url,
+                fromStart = fromStart,
+            )
+        )
+    }
     ItemMenu(
         menu,
         { menu = false },
         item.title,
-        listOf(
+        listOfNotNull(
+            if (playable)
+                MenuEntry(if (resumable) "Resume" else "Play", Icons.Rounded.PlayArrow) {
+                    play()
+                }
+            else null,
+            if (playable && resumable)
+                MenuEntry("Play from the start", Icons.Rounded.Replay) { play(fromStart = true) }
+            else null,
             MenuEntry("Open in Jellyfin", Icons.AutoMirrored.Rounded.OpenInNew) {
                 openUrl(context, item.url)
-            }
+            },
         ),
     )
     val art = if (wide) item.thumb ?: item.poster else item.poster ?: item.thumb
@@ -616,7 +646,7 @@ private fun MediaCard(item: TvItem, wide: Boolean) {
             Modifier.width(if (wide) 220.dp else 120.dp)
                 .clip(RoundedCornerShape(14.dp))
                 .pressable(
-                    onClick = { openUrl(context, item.url) },
+                    onClick = { if (playable) play() else openUrl(context, item.url) },
                     label = item.title,
                     onLongClick = { menu = true },
                 ),
@@ -629,6 +659,23 @@ private fun MediaCard(item: TvItem, wide: Boolean) {
                     .clip(RoundedCornerShape(14.dp)),
                 item.title,
             )
+            if (playable) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier =
+                        Modifier.align(Alignment.Center)
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(Alles.Ink.copy(alpha = 0.72f)),
+                ) {
+                    Icon(
+                        Icons.Rounded.PlayArrow,
+                        null,
+                        tint = Alles.Lime,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+            }
             item.progress
                 ?.takeIf { it > 0 }
                 ?.let {

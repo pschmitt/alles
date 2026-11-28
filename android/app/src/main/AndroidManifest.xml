@@ -63,6 +63,15 @@
             </intent-filter>
         </activity>
 
+        <!-- The TV tab's video player: full screen, any orientation, picture-in-picture. -->
+        <activity
+            android:name=".ui.player.PlayerActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density"
+            android:supportsPictureInPicture="true"
+            android:resizeableActivity="true"
+            android:theme="@style/Theme.Alles" />
+
         <!-- Launcher shortcuts run here without opening the app. -->
         <activity
             android:name=".shortcuts.ShortcutActivity"
