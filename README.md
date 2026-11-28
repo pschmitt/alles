@@ -36,11 +36,13 @@ when the network returns.
 - **Server pushes**: live events over SSE while the app is open, encrypted
   Web Push through UnifiedPush or opt-in direct Android delivery in the
   background, plus `POST /api/v1/notify` for automations. [Push](docs/push.md)
-- **Web app**: briefing, shortcuts, tasks, and chat at the server URL, with an
-  offline dashboard and browser notifications. [Web and admin](docs/web.md)
+- **Web app**: briefing, shortcuts, tasks, and chat at the server URL, styled
+  like the Android app: a collapsible side rail on wide screens, a floating
+  bar on phones, Gravatar avatars, an offline dashboard and browser
+  notifications. [Web and admin](docs/web.md)
 - **Admin tools**: send a push to selected users and request their approximate
   location from Android devices with automatic sharing enabled, then view the
-  result on a map. [Web and admin](docs/web.md)
+  result on a map; the last recipient is remembered. [Web and admin](docs/web.md)
 - **Android self-updates**: check for signed GitHub APKs and install them
   through Shizuku. [Android app](docs/android.md)
 - **Sign-in through Authelia**: confidential OIDC code flow with PKCE on the
