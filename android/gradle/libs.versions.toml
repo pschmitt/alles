@@ -16,7 +16,7 @@ kotlin = "2.4.21"
 kotlinx-coroutines = "1.11.0"
 kotlinx-serialization = "1.13.0"
 ksp = "2.3.14"
-markdown-renderer = "0.43.0"
+markdown-renderer = "0.46.0"
 okhttp = "5.4.0"
 unifiedpush-connector = "3.3.6"
 
