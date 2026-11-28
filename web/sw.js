@@ -2,13 +2,13 @@
 // network-first (fresh when online, cached copy within 4 s when not); fonts,
 // icons and the map library are cache-first; avatars are served from cache
 // and refreshed in the background. API data is cached by the app itself.
-const cacheName = "alles-shell-v13";
+const cacheName = "alles-shell-v14";
 const avatarCache = "alles-avatars-v1";
 const code = ["/", "/app.js", "/app.css", "/manifest.webmanifest"];
 const assets = [
   "/brand.ttf", "/inter.ttf", "/icon.svg",
   "/icons/icon-192.png", "/icons/icon-512.png", "/icons/maskable-512.png", "/icons/apple-touch-icon.png",
-  "/vendor/leaflet/leaflet.js", "/vendor/leaflet/leaflet.css",
+  "/vendor/leaflet/leaflet.js", "/vendor/leaflet/leaflet.css", "/vendor/hls/hls.min.js",
 ];
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(cacheName).then(cache => cache.addAll([...code, ...assets])));

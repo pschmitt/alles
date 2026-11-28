@@ -33,6 +33,9 @@ All `/api/v1` routes except `/auth/token` need `Authorization: Bearer
 | `GET` | `/api/v1/tv/search?q=` | TV read access: Seerr search, `[{mediaType, tmdbId, title, year, overview, poster, availability}]` |
 | `POST` | `/api/v1/tv/requests` | TV write access: `{mediaType, tmdbId}` requests it as the user; Seerr's refusals answer 409 with its message |
 | `POST` | `/api/v1/tv/downloads/{id}/start` | TV write access: resume a torrent (`/stop` pauses it) |
+| `POST` | `/api/v1/tv/play` | TV read access: `{itemId, audioIndex?, subtitleIndex?, burn?, startMs?}` → `{token, url, kind, startMs, durationMs, title, subtitle, audio, subtitles, audioIndex, subtitleIndex, next, jellyfinUrl}`, see [tv.md](tv.md#playing) |
+| `POST` | `/api/v1/tv/play/{token}/progress` | `{positionMs, stopped}`: save the position in Jellyfin; `stopped` ends the stream |
+| `GET` | `/tv/stream/{token}/...` | No bearer token: the stream's video, playlists, segments and subtitles, with range requests |
 | `DELETE` | `/api/v1/tv/downloads/{id}` | TV write access: remove a torrent; `?deleteData=true` deletes its files too |
 | `GET` | `/api/v1/push/vapid` | The VAPID public key |
 | `POST` | `/api/v1/push/subscriptions` | `{endpoint, p256dh, auth}` for this device |

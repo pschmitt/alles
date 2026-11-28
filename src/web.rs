@@ -39,7 +39,7 @@ fn policy(config: &crate::config::Config) -> String {
         }
     }
     format!(
-        "default-src 'self'; img-src {}; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+        "default-src 'self'; img-src {}; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
         images.join(" ")
     )
 }
@@ -65,6 +65,24 @@ pub fn routes() -> Router<AppState> {
                 asset(
                     "text/css; charset=utf-8",
                     include_bytes!("../web/vendor/leaflet/leaflet.css"),
+                )
+            }),
+        )
+        .route(
+            "/vendor/hls/hls.min.js",
+            get(|| async {
+                asset(
+                    "text/javascript; charset=utf-8",
+                    include_bytes!("../web/vendor/hls/hls.min.js"),
+                )
+            }),
+        )
+        .route(
+            "/vendor/hls/LICENSE",
+            get(|| async {
+                asset(
+                    "text/plain; charset=utf-8",
+                    include_bytes!("../web/vendor/hls/LICENSE"),
                 )
             }),
         )

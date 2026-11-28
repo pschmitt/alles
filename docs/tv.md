@@ -20,6 +20,33 @@ out; one that fails is skipped, and the app names it ("Couldn't reach
 Seerr"). The web app refreshes the tab every 15 seconds while it is open and
 keeps the last answer for offline use.
 
+## Playing
+
+Movies and episodes play inside Alles, in the browser and on Android, with
+custom controls: a seek bar showing what is buffered, ±10 seconds, volume,
+subtitles, audio tracks, speed, picture-in-picture and full screen, and an
+Up next card for the next episode during the credits. In the browser:
+Space or K plays and pauses, ←/→ (J/L) skip 10 seconds, ↑/↓ change the
+volume, F is full screen, M mutes, C cycles through subtitles, Esc closes.
+
+The server asks Jellyfin, as the user, how a device can play the item: the
+file itself when it is MP4 (H.264, AAC) or WebM, otherwise an HLS stream
+that Jellyfin transcodes to H.264 and AAC. The app gets a random stream
+token, and every request under `/tv/stream/<token>/` is forwarded to that
+one item's video, playlists, segments and subtitles on Jellyfin with the
+server's key. No Jellyfin credential reaches a device; a token is useless
+for any other item and expires six hours after its last use.
+
+Text subtitles (SRT, ASS, WebVTT, embedded text) arrive as WebVTT tracks and
+switch instantly; the language you pick is remembered. Image subtitles (PGS,
+DVD) are drawn into the picture by Jellyfin, so picking one restarts the
+stream at the same position, as does picking another audio track.
+
+Playback starts where you left off. The position is saved to your Jellyfin
+account every 15 seconds, on pause and when you close the player; near the
+end the item is marked as watched, so Continue watching and Next up stay in
+step with Jellyfin's own apps.
+
 ## Configuration
 
 A media stack is a named set, like the other connectors:

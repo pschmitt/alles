@@ -24,6 +24,14 @@ pub fn routes() -> Router<AppState> {
         .route("/tv/downloads/{id}/start", post(start))
         .route("/tv/downloads/{id}/stop", post(stop))
         .route("/tv/downloads/{id}", delete(remove))
+        .route("/tv/play", post(play))
+        .route("/tv/play/{token}/progress", post(progress))
+}
+
+/// Outside `/api/v1`: players can't send a bearer token, the stream token
+/// in the path is the permission.
+pub fn stream_routes() -> Router<AppState> {
+    Router::new().route("/tv/stream/{token}/{*path}", get(stream))
 }
 
 async fn media(state: &AppState, user: &CurrentUser, need: Access) -> ApiResult<Arc<Media>> {
@@ -174,4 +182,134 @@ async fn remove(
         },
     )
     .await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PlayRequest {
+    item_id: String,
+    #[serde(default)]
+    audio_index: Option<i64>,
+    #[serde(default)]
+    subtitle_index: Option<i64>,
+    /// Burn the chosen subtitle into the picture (image subtitles).
+    #[serde(default)]
+    burn: bool,
+    #[serde(default)]
+    start_ms: Option<i64>,
+}
+
+/// `POST /api/v1/tv/play`: how to play a movie or episode, and a stream
+/// token for it. Watching needs only read access.
+async fn play(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Json(req): Json<PlayRequest>,
+) -> ApiResult<Json<crate::connectors::media::play::Playback>> {
+    if !crate::connectors::media::play::valid_item(&req.item_id) {
+        return Err(ApiError::BadRequest("Invalid item id.".into()));
+    }
+    let media = media(&state, &user, Access::Read).await?;
+    let playback = media
+        .start(
+            &user.username,
+            state.jellyfin_user(&user.username),
+            crate::connectors::media::play::Request {
+                item: req.item_id,
+                audio_index: req.audio_index,
+                subtitle_index: req.subtitle_index,
+                burn: req.burn,
+                start_ms: req.start_ms,
+            },
+        )
+        .await
+        .map_err(|e| {
+            if e.to_string().contains("only movies and episodes") {
+                ApiError::BadRequest("Only movies and episodes play in Alles.".into())
+            } else {
+                ApiError::Upstream("jellyfin", e)
+            }
+        })?;
+    tracing::info!(user = %user.username, kind = playback.kind, "playback started");
+    Ok(Json(playback))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Progress {
+    position_ms: i64,
+    #[serde(default)]
+    stopped: bool,
+}
+
+/// `POST /api/v1/tv/play/{token}/progress`: save the position in Jellyfin;
+/// `stopped` also ends the stream.
+async fn progress(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Path(token): Path<String>,
+    Json(req): Json<Progress>,
+) -> ApiResult<StatusCode> {
+    let media = media(&state, &user, Access::Read).await?;
+    if media.stream_owner(&token).await.as_deref() != Some(user.username.as_str()) {
+        return Err(ApiError::NotFound);
+    }
+    media
+        .progress(&token, req.position_ms, req.stopped)
+        .await
+        .map_err(|e| ApiError::Upstream("jellyfin", e))?;
+    if req.stopped {
+        state.snapshot_changed(&user.username, "tv").await;
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `GET /tv/stream/{token}/{*path}`: the video, playlists, segments and
+/// subtitles of one playback, forwarded from Jellyfin with range support.
+async fn stream(
+    State(state): State<AppState>,
+    Path((token, path)): Path<(String, String)>,
+    axum::extract::RawQuery(query): axum::extract::RawQuery,
+    headers: axum::http::HeaderMap,
+) -> Result<axum::response::Response, StatusCode> {
+    use axum::http::header;
+    let mut media = None;
+    for candidate in state.medias.values() {
+        if candidate.stream_allows(&token, &path).await {
+            media = Some(candidate.clone());
+            break;
+        }
+    }
+    let media = media.ok_or(StatusCode::NOT_FOUND)?;
+    let range = headers
+        .get(header::RANGE)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
+    let upstream = media
+        .forward(&path, query.as_deref(), range.as_deref())
+        .await
+        .map_err(|e| {
+            tracing::warn!(error = %format!("{e:#}"), "stream failed");
+            StatusCode::BAD_GATEWAY
+        })?;
+    let status =
+        StatusCode::from_u16(upstream.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
+    let mut response = axum::response::Response::builder().status(status);
+    for name in [
+        header::CONTENT_TYPE,
+        header::CONTENT_LENGTH,
+        header::CONTENT_RANGE,
+        header::ACCEPT_RANGES,
+        header::LAST_MODIFIED,
+    ] {
+        if let Some(value) = upstream.headers().get(name.as_str())
+            && let Ok(value) = axum::http::HeaderValue::from_bytes(value.as_bytes())
+        {
+            response = response.header(name, value);
+        }
+    }
+    response = response.header(header::CACHE_CONTROL, "private, no-store");
+    response
+        .body(axum::body::Body::from_stream(upstream.bytes_stream()))
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }

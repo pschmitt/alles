@@ -58,6 +58,8 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/callback", get(auth::callback))
         .nest("/api/v1", api)
         .layer(CompressionLayer::new())
+        // Added after the compression layer, so video is never gzipped.
+        .merge(crate::tv::stream_routes())
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }

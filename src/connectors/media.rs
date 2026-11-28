@@ -18,6 +18,8 @@ use tokio::sync::RwLock;
 
 use crate::config::{MediaConfig, MediaService, read_secret};
 
+pub mod play;
+
 const TMDB_IMAGES: &str = "https://image.tmdb.org/t/p";
 
 /// Seerr declined (already requested, over quota, ...): the user's to read.
@@ -39,6 +41,10 @@ pub struct Media {
     /// Seerr request lists carry only TMDB ids; titles and posters are
     /// looked up once.
     titles: RwLock<HashMap<(String, i64), Title>>,
+    /// Playback sessions by stream token (see `play.rs`).
+    streams: RwLock<HashMap<String, play::Stream>>,
+    /// For video: no overall timeout, a stream can run for hours.
+    stream_http: reqwest::Client,
 }
 
 struct Service {
@@ -222,6 +228,14 @@ impl Media {
             jellyfin_users: RwLock::default(),
             seerr_users: RwLock::default(),
             titles: RwLock::default(),
+            streams: RwLock::default(),
+            stream_http: crate::util::http_client(|| {
+                reqwest::Client::builder()
+                    .connect_timeout(Duration::from_secs(5))
+                    .read_timeout(Duration::from_secs(60))
+                    .user_agent(concat!("alles-server/", env!("CARGO_PKG_VERSION")))
+                    .default_headers(headers.clone())
+            }),
         })
     }
 
@@ -1029,6 +1043,8 @@ mod tests {
             jellyfin_users: RwLock::default(),
             seerr_users: RwLock::default(),
             titles: RwLock::default(),
+            streams: RwLock::default(),
+            stream_http: reqwest::Client::new(),
         }
     }
 

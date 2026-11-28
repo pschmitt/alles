@@ -51,7 +51,8 @@ when the network returns.
 - **Editable Home**: add, reorder and edit Home Assistant tiles from either
   app; every user's tiles and settings live in a server-side profile that
   admins can manage. [Server](docs/server.md#profiles)
-- **TV**: what you are watching in Jellyfin, your Seerr requests (search and
+- **TV**: what you are watching in Jellyfin, played right in the app with
+  subtitles, audio tracks and Up next; your Seerr requests (search and
   request from the app), Transmission downloads with pause, resume and
   remove, and what Sonarr and Radarr expect next. [TV](docs/tv.md)
 - **Tabs and access**: an admin decides per user which tabs they get and
