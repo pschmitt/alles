@@ -12,7 +12,7 @@ are never inline: each one is a `*_file` path, read at start.
 | --- | --- |
 | top level | `listen`, `public_url`, `database`, `timezone` |
 | `[oidc]` | Issuer, client id, `client_secret_file`, allowed native redirect URIs |
-| `[users.<name>]` | Who may sign in (matched on `preferred_username`), display name, personal `todoist_token_file` |
+| `[users.<name>]` | Who may sign in (matched on `preferred_username`), display name, personal `todoist_token_file`, `person` entity for presence |
 | `users_file` | The same `[<name>]` tables from a separate file read at start, for user lists you keep out of the main config |
 | `[push]` | VAPID subject, `allowed_hosts` for push endpoints, `service_token_file` for `/notify` |
 | `[home_assistant]` | URL, long-lived `token_file`, weather and person entities, briefing highlights |

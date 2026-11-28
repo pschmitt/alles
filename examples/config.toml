@@ -13,9 +13,11 @@ native_redirect_uris = ["alles://auth"]
 [users.pschmitt]
 display_name = "Philipp"
 todoist_token_file = "/run/secrets/alles/todoist/pschmitt"
+person = "person.philipp"
 
 [users.anika]
 display_name = "Anika"
+person = "person.anika"
 
 [push]
 subject = "https://github.com/pschmitt/alles"
@@ -26,7 +28,6 @@ service_token_file = "/run/secrets/alles/service-token"
 url = "https://ha.example.org"
 token_file = "/run/secrets/alles/home-assistant-token"
 weather_entity = "weather.home"
-people = ["person.philipp", "person.anika"]
 highlights = [
   { entity_id = "sensor.living_room_temperature", label = "Living room", icon = "thermometer" },
 ]

@@ -175,16 +175,31 @@ pub async fn build(state: &AppState, username: &str, tasks: &[Task]) -> Briefing
                     .map(str::to_owned),
             });
         }
+        // Users' own person entities (named by their display name), then any
+        // further `people` from the Home Assistant section.
+        let mut entities: Vec<(String, Option<String>)> = state
+            .config
+            .users
+            .values()
+            .filter_map(|u| u.person.clone().map(|p| (p, Some(u.display_name.clone()))))
+            .collect();
         for person in &config.people {
-            if let Some(p) = ha.state(person).await {
-                people.push(Person {
-                    // First names read better ("Anika is out").
-                    name: p
-                        .friendly_name
+            if !entities.iter().any(|(e, _)| e == person) {
+                entities.push((person.clone(), None));
+            }
+        }
+        for (person, display_name) in entities {
+            if let Some(p) = ha.state(&person).await {
+                // First names read better ("Anika is out").
+                let name = display_name.unwrap_or_else(|| {
+                    p.friendly_name
                         .as_deref()
                         .and_then(|n| n.split_whitespace().next())
                         .map(str::to_owned)
-                        .unwrap_or_else(|| person.trim_start_matches("person.").to_owned()),
+                        .unwrap_or_else(|| person.trim_start_matches("person.").to_owned())
+                });
+                people.push(Person {
+                    name,
                     home: p.state == "home",
                 });
             }
