@@ -364,10 +364,7 @@ impl Media {
         if stream.last_used.elapsed() >= IDLE {
             return false;
         }
-        let lower = path.to_lowercase();
-        let allowed = lower.starts_with(&format!("videos/{}/", stream.item))
-            && !lower.contains("..")
-            && !lower.contains("//");
+        let allowed = path_matches(&stream.item, path);
         if allowed {
             stream.last_used = Instant::now();
         }
@@ -471,6 +468,19 @@ impl Media {
     }
 }
 
+/// `path` is under `videos/<item>/`. Jellyfin writes the id with or without
+/// dashes (`ab427c18-b78f-...` in transcoding URLs).
+fn path_matches(item: &str, path: &str) -> bool {
+    let lower = path.to_lowercase();
+    if lower.contains("..") || lower.contains("//") || lower.contains('\\') {
+        return false;
+    }
+    let mut parts = lower.splitn(3, '/');
+    parts.next() == Some("videos")
+        && parts.next().map(|id| id.replace('-', "")).as_deref() == Some(item)
+        && parts.next().is_some_and(|rest| !rest.is_empty())
+}
+
 /// Jellyfin's transcoding URL without the leading slash and without any key.
 fn clean_path(url: &str) -> String {
     let url = url.trim_start_matches('/');
@@ -545,6 +555,33 @@ mod tests {
             clean_path("/videos/abc/master.m3u8?ApiKey=S"),
             "videos/abc/master.m3u8"
         );
+    }
+
+    #[test]
+    fn streams_reach_only_their_item() {
+        let item = "ab427c18b78fa5f4c4c9f024274eb2ea";
+        assert!(path_matches(
+            item,
+            "videos/ab427c18-b78f-a5f4-c4c9-f024274eb2ea/master.m3u8"
+        ));
+        assert!(path_matches(
+            item,
+            "Videos/AB427C18B78FA5F4C4C9F024274EB2EA/hls1/main/0.ts"
+        ));
+        assert!(path_matches(
+            item,
+            &format!("videos/{item}/src/Subtitles/3/0/Stream.vtt")
+        ));
+        assert!(!path_matches(
+            item,
+            "videos/0000000000000000000000000000000a/master.m3u8"
+        ));
+        assert!(!path_matches(
+            item,
+            &format!("videos/{item}/../../System/Info")
+        ));
+        assert!(!path_matches(item, &format!("videos/{item}/")));
+        assert!(!path_matches(item, "System/Info"));
     }
 
     #[test]
