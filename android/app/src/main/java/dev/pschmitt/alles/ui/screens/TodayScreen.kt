@@ -47,6 +47,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.pschmitt.alles.BuildConfig
 import dev.pschmitt.alles.data.AppState
 import dev.pschmitt.alles.net.Snapshot
 import dev.pschmitt.alles.ui.components.SectionLabel
@@ -295,6 +296,17 @@ private fun ProfileButton(name: String, onSignOut: () -> Unit) {
             )
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = {
+                    Column {
+                        Text("alles ${BuildConfig.VERSION_NAME}", color = Alles.Muted)
+                        // The bare constant: release CI checks the APK carries it.
+                        Text(BuildConfig.GIT_REVISION, color = Alles.Faint, fontSize = 11.sp)
+                    }
+                },
+                onClick = {},
+                enabled = false,
+            )
             DropdownMenuItem(
                 text = { Text("Sign out") },
                 onClick = {
