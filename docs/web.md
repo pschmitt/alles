@@ -7,7 +7,13 @@ keeps the last dashboard and chat history locally and replays queued shortcuts
 and task actions when connected. Signing out clears those caches. Home,
 Tasks, Chat, individual conversations, and Admin have bookmarkable URLs.
 
-Use **Enable notifications** to subscribe through your browser's Web Push
+On wide screens the sections sit in a side rail; on phones they move to a
+floating bar at the bottom. The pill next to your initials shows whether the
+dashboard is live, offline, or still sending queued actions. In Chat, Enter
+sends and Shift+Enter starts a new line on a keyboard.
+
+Open the menu behind your initials and choose **Turn on notifications** to
+subscribe through your browser's Web Push
 service. The server operator must allow that service's endpoint hostname in
 `push.allowed_hosts`. Firefox and Safari can deliver through their own push
 services. Android can use an ntfy UnifiedPush distributor without Google Play.

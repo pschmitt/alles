@@ -84,6 +84,15 @@ pub fn routes() -> Router<AppState> {
                 )
             }),
         )
+        .route(
+            "/inter.ttf",
+            get(|| async {
+                asset(
+                    "font/ttf",
+                    include_bytes!("../android/app/src/main/res/font/inter.ttf"),
+                )
+            }),
+        )
 }
 
 async fn index() -> impl IntoResponse {

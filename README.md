@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/icon.svg" width="128" height="128" alt="alles icon: a lime petal, a coral dot, a sky dot and a sun petal in a grid on near-black">
+  <img src="assets/icon.svg" width="128" height="128" alt="alles icon: a white lowercase a and a lime full stop on near-black">
 </p>
 
 <p align="center">

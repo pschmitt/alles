@@ -2,33 +2,68 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#161814">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#0C0C0F">
+  <meta name="color-scheme" content="dark">
   <title>Alles</title>
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="preload" href="/brand.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="preload" href="/inter.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="/app.css">
   <script defer src="/vendor/leaflet/leaflet.js"></script>
   <script type="module" src="/app.js"></script>
 </head>
 <body>
-  <header><a class="brand" href="/">alles<span>.</span></a><div id="account" hidden>
-      <button id="notifications">Enable notifications</button><button id="logout">Sign out</button>
-  </div></header>
-  <main>
-    <p id="status" role="status" aria-live="polite"></p>
-    <section id="login" hidden><h1>Everything in one place.</h1>
-      <button class="primary" id="sign-in">Sign in</button>
-    </section>
-    <div id="dashboard" hidden>
-      <nav aria-label="Alles" id="navigation">
-        <a href="/" data-view="today">Today</a><a href="/home" data-view="home">Home</a>
-        <a href="/tasks" data-view="tasks">Tasks</a><a href="/chat" data-view="chat">Chat</a>
-        <a href="/admin" data-view="admin" hidden>Admin</a>
-      </nav>
-      <section id="view" aria-label="Current view"></section>
+  <section id="login" class="login" hidden>
+    <div class="login-inner">
+      <p class="wordmark login-mark" aria-label="alles.">alles<span>.</span></p>
+      <p class="login-copy">Your day, your home, your tasks and Hermes. One place, on every screen.</p>
+      <button class="button primary large" id="sign-in" type="button">Sign in</button>
     </div>
-  </main>
+  </section>
+
+  <div id="app" class="app" hidden>
+    <aside class="rail">
+      <a class="wordmark rail-mark" href="/" data-view="today" aria-label="alles. Today">alles<span>.</span></a>
+      <nav class="nav" id="navigation" aria-label="Alles">
+        <span class="nav-indicator" aria-hidden="true"></span>
+        <a href="/" data-view="today" data-icon="sun">Today</a>
+        <a href="/home" data-view="home" data-icon="home">Home</a>
+        <a href="/tasks" data-view="tasks" data-icon="tasks">Tasks</a>
+        <a href="/chat" data-view="chat" data-icon="chat">Chat</a>
+        <a href="/admin" data-view="admin" data-icon="shield" hidden>Admin</a>
+      </nav>
+    </aside>
+
+    <header class="topbar">
+      <a class="wordmark topbar-mark" href="/" data-view="today" aria-label="alles. Today">alles<span>.</span></a>
+      <div class="sync" id="sync" role="status" aria-live="polite"><span class="sync-dot"></span><span class="sync-text">Connecting…</span></div>
+      <button class="avatar" id="account" type="button" popovertarget="account-menu" aria-label="Account"></button>
+      <div class="menu" id="account-menu" popover>
+        <p class="menu-name" id="account-name"></p>
+        <p class="menu-user" id="account-user"></p>
+        <button class="menu-item" id="notifications" type="button"></button>
+        <button class="menu-item" id="logout" type="button"></button>
+      </div>
+    </header>
+
+    <main class="main">
+      <section id="view" class="view" aria-label="Current view"></section>
+    </main>
+  </div>
+
+  <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+  <dialog class="confirm" id="confirm">
+    <form method="dialog">
+      <p class="confirm-title"></p>
+      <p class="confirm-body"></p>
+      <div class="confirm-actions">
+        <button class="button" value="cancel">Cancel</button>
+        <button class="button danger" value="ok"></button>
+      </div>
+    </form>
+  </dialog>
 </body>
 </html>
