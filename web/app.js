@@ -26,8 +26,26 @@ const store = window.localStorage;
 const session = window.sessionStorage;
 const authKey = "alles.session";
 let token = session.getItem(authKey);
-let snapshot, username, view = "today", conversation, eventController;
-if (location.hash === "#admin") session.setItem("alles.startView", "admin");
+let snapshot, username, view, conversation, eventController;
+const views = {"/": "today", "/home": "home", "/tasks": "tasks", "/chat": "chat", "/admin": "admin"};
+const conversationPath = /^\/chat\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i;
+
+function readRoute(path) {
+  const chat = typeof path === "string" && path.match(conversationPath);
+  if (chat) return {path, view: "chat", conversation: chat[1]};
+  return Object.hasOwn(views, path) ? {path, view: views[path]} : {path: "/", view: "today"};
+}
+
+function setRoute(path, replace = false) {
+  const route = readRoute(path);
+  if (location.pathname !== route.path || location.hash) {
+    history[replace ? "replaceState" : "pushState"](null, "", route.path);
+  }
+  view = route.view;
+  conversation = route.conversation;
+}
+
+if (location.pathname === "/" && location.hash === "#admin") setRoute("/admin", true);
 let flushing = false;
 let chatActive = false;
 let recipients = [];
@@ -57,7 +75,7 @@ const base64url = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-
 async function signIn() {
   const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
   const state = crypto.randomUUID();
-  session.setItem("alles.pkce", JSON.stringify({verifier, state}));
+  session.setItem("alles.pkce", JSON.stringify({verifier, state, returnPath: readRoute(location.pathname).path}));
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
   location.assign(`/auth/login?${new URLSearchParams({
     redirect_uri: location.origin + "/", state, code_challenge: base64url(new Uint8Array(digest)),
@@ -67,9 +85,9 @@ async function signIn() {
 async function finishSignIn() {
   const query = new URLSearchParams(location.hash.slice(1));
   if (!query.has("code") && !query.has("error")) return;
-  history.replaceState(null, "", "/");
   const saved = JSON.parse(session.getItem("alles.pkce") ?? "null");
   session.removeItem("alles.pkce");
+  setRoute(saved?.state === query.get("state") ? saved.returnPath : "/", true);
   if (!saved || query.get("state") !== saved.state || query.has("error")) {
     status("Sign-in failed. Try signing in again.");
     return;
@@ -152,7 +170,7 @@ function shortcutGrid(items) {
 }
 function render() {
   const content = $("#view");
-  for (const tab of document.querySelectorAll("nav button")) {
+  for (const tab of document.querySelectorAll("nav a[data-view]")) {
     tab.hidden = tab.dataset.view === "admin" && !snapshot?.user.admin;
     if (tab.dataset.view === view) tab.setAttribute("aria-current", "page");
     else tab.removeAttribute("aria-current");
@@ -215,6 +233,8 @@ function render() {
     else void run(renderChat);
   } else if (user.admin) {
     renderAdmin();
+  } else {
+    content.append(node("h1", "Admin"), node("p", "Admin access is unavailable for this account."));
   }
 }
 function inputForm(label, action, callback) {
@@ -266,10 +286,10 @@ async function renderChat() {
     write("conversations", items); return items;
   }).catch(() => read(key("conversations"), []));
   if (view !== "chat" || active !== conversation || !panel.isConnected) return;
-  sidebar.append(button("New chat", () => { conversation = undefined; return renderChat(); }));
+  sidebar.append(button("New chat", () => { setRoute("/chat"); return renderChat(); }));
   for (const item of conversations) {
     const row = node("div", null, "row");
-    const open = button(item.title, () => { conversation = item.id; return renderChat(); });
+    const open = button(item.title, () => { setRoute(`/chat/${item.id}`); return renderChat(); });
     if (item.id === active) open.setAttribute("aria-current", "true");
     row.append(open);
     sidebar.append(row);
@@ -279,7 +299,7 @@ async function renderChat() {
       if (!confirm("Delete this conversation?")) return;
       await api(`/chat/conversations/${encodeURIComponent(active)}`, {method: "DELETE"});
       store.removeItem(key(`chat.${active}`));
-      conversation = undefined;
+      setRoute("/chat", true);
       await renderChat();
     }));
     const items = await json(`/chat/conversations/${encodeURIComponent(active)}/messages`).then(result => {
@@ -291,7 +311,7 @@ async function renderChat() {
     if (chatActive) throw new Error("Wait for the current reply.");
     chatActive = true;
     const current = conversation ?? crypto.randomUUID();
-    conversation = current;
+    setRoute(`/chat/${current}`);
     messages.append(chatMessage(content, "user"));
     const reply = chatMessage("", "assistant");
     messages.append(reply);
@@ -371,13 +391,15 @@ function locationMap(request) {
   const radians = request.latitude * Math.PI / 180;
   const latitudeMeters = equatorMeters * Math.cos(radians);
   const details = node("details", null, "location-map");
-  const summary = node("summary", "Show map");
+  details.open = true;
+  const summary = node("summary", "Hide map");
   const controls = node("div", null, "location-map-controls");
   const canvas = node("canvas");
   canvas.width = 640;
   canvas.height = 320;
+  canvas.tabIndex = 0;
   canvas.setAttribute("role", "img");
-  canvas.setAttribute("aria-label", "Map of the reported location and its accuracy radius");
+  canvas.setAttribute("aria-label", "Location map. Drag or use the arrow keys to pan. Use plus and minus to zoom.");
   const message = node("span", null, "muted");
   message.setAttribute("role", "status");
   const credit = node("a", "© OpenStreetMap contributors");
@@ -386,22 +408,103 @@ function locationMap(request) {
   credit.rel = "noopener noreferrer";
 
   const minimumZoom = 1;
-  let zoom = Math.max(minimumZoom, Math.min(maxMapZoom,
+  const initialZoom = Math.max(minimumZoom, Math.min(maxMapZoom,
     Math.floor(Math.log2((latitudeMeters * 100) / (tileSize * Math.max(1, accuracy))))
   ));
+  let zoom = initialZoom;
+  const point = {
+    x: (request.longitude + 180) / 360,
+    y: (1 - Math.asinh(Math.tan(radians)) / Math.PI) / 2,
+  };
+  let center = { ...point };
   let generation = 0;
+  let drag;
+  const preview = node("canvas");
+  preview.width = canvas.width;
+  preview.height = canvas.height;
   const zoomOut = node("button", "Zoom out");
   const zoomIn = node("button", "Zoom in");
   zoomOut.type = zoomIn.type = "button";
-  zoomOut.onclick = () => { zoom -= 1; draw(); };
-  zoomIn.onclick = () => { zoom += 1; draw(); };
-  controls.append(zoomOut, zoomIn, message, credit);
+  zoomOut.onclick = () => changeZoom(-1);
+  zoomIn.onclick = () => changeZoom(1);
+  const recenter = node("button", "Center on location");
+  recenter.type = "button";
+  recenter.onclick = () => {
+    center = { ...point };
+    zoom = initialZoom;
+    draw();
+  };
+  controls.append(zoomOut, zoomIn, recenter, message, credit);
   details.append(summary, canvas, controls);
   details.addEventListener("toggle", () => {
     summary.textContent = details.open ? "Hide map" : "Show map";
     if (details.open) draw();
     else generation += 1;
   });
+
+  function changeZoom(delta) {
+    const next = Math.max(minimumZoom, Math.min(maxMapZoom, zoom + delta));
+    if (next === zoom) return;
+    zoom = next;
+    draw();
+  }
+
+  function pan(dx, dy) {
+    const scale = (2 ** zoom) * tileSize;
+    center.x = (center.x + dx / scale + 1) % 1;
+    center.y = Math.max(0, Math.min(1, center.y + dy / scale));
+    draw();
+  }
+
+  canvas.addEventListener("keydown", event => {
+    const steps = {ArrowLeft: [-80, 0], ArrowRight: [80, 0], ArrowUp: [0, -80], ArrowDown: [0, 80]};
+    if (steps[event.key]) {
+      event.preventDefault();
+      pan(...steps[event.key]);
+    } else if (event.key === "+" || event.key === "-" || event.key === "=") {
+      event.preventDefault();
+      changeZoom(event.key === "-" ? -1 : 1);
+    }
+  });
+  canvas.addEventListener("dblclick", () => changeZoom(1));
+  canvas.addEventListener("pointerdown", event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    const bounds = canvas.getBoundingClientRect();
+    if (!bounds.width || !bounds.height) return;
+    drag = {x: event.clientX, y: event.clientY, bounds};
+    const snapshot = preview.getContext("2d");
+    snapshot.clearRect(0, 0, preview.width, preview.height);
+    snapshot.drawImage(canvas, 0, 0);
+    canvas.setPointerCapture(event.pointerId);
+    canvas.classList.add("dragging");
+  });
+  canvas.addEventListener("pointermove", event => {
+    if (!event.isPrimary || !drag) return;
+    if (!drag.moved) {
+      if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 4) return;
+      drag.moved = true;
+      generation += 1;
+    }
+    drag.dx = (event.clientX - drag.x) * canvas.width / drag.bounds.width;
+    drag.dy = (event.clientY - drag.y) * canvas.height / drag.bounds.height;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#30352d";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(preview, drag.dx, drag.dy);
+  });
+  function endDrag(event, apply) {
+    if (!event.isPrimary || !drag) return;
+    const completed = drag;
+    drag = undefined;
+    canvas.classList.remove("dragging");
+    if (completed.moved) {
+      if (apply) pan(-completed.dx, -completed.dy);
+      else draw();
+    }
+  }
+  canvas.addEventListener("pointerup", event => endDrag(event, true));
+  canvas.addEventListener("pointercancel", event => endDrag(event, false));
+  canvas.addEventListener("lostpointercapture", event => endDrag(event, false));
 
   function draw() {
     zoomOut.disabled = zoom <= minimumZoom;
@@ -414,8 +517,10 @@ function locationMap(request) {
     }
     const count = 2 ** zoom;
     const scale = count * tileSize;
-    const x = ((request.longitude + 180) / 360) * scale;
-    const y = (1 - Math.asinh(Math.tan(radians)) / Math.PI) * scale / 2;
+    const x = center.x * scale;
+    const y = center.y * scale;
+    const markerX = (((point.x - center.x + 1.5) % 1) - .5) * scale + canvas.width / 2;
+    const markerY = point.y * scale - y + canvas.height / 2;
     const centerX = canvas.width / 2;
     const centerY = canvas.height / 2;
     const left = x - centerX;
@@ -435,14 +540,14 @@ function locationMap(request) {
 
     function marker() {
       ctx.beginPath();
-      ctx.arc(centerX, centerY, Math.max(1, accuracy * scale / latitudeMeters), 0, 2 * Math.PI);
+      ctx.arc(markerX, markerY, Math.max(1, Math.min(scale, accuracy * scale / latitudeMeters)), 0, 2 * Math.PI);
       ctx.fillStyle = "rgba(36, 101, 207, .21)";
       ctx.fill();
       ctx.strokeStyle = "#2465cf";
       ctx.lineWidth = 2;
       ctx.stroke();
       ctx.beginPath();
-      ctx.arc(centerX, centerY, 6, 0, 2 * Math.PI);
+      ctx.arc(markerX, markerY, 6, 0, 2 * Math.PI);
       ctx.fillStyle = "#123f88";
       ctx.fill();
       ctx.strokeStyle = "#fff";
@@ -562,15 +667,30 @@ $("#logout").onclick = () => run(async () => {
   forgetAccount();
 }, $("#logout"));
 $("#notifications").onclick = () => run(toggleNotifications, $("#notifications"));
-for (const tab of document.querySelectorAll("nav button")) {
-  tab.onclick = () => run(async () => {
-    view = tab.dataset.view;
-    if (view === "admin") {
-      [recipients, sentRequests] = await Promise.all([json("/admin/users"), json("/admin/location")]);
-    }
-    render();
+async function renderRoute() {
+  if (!token) return;
+  if (view === "admin" && snapshot?.user.admin) {
+    const data = await Promise.all([json("/admin/users"), json("/admin/location")]);
+    if (!token || view !== "admin") return;
+    [recipients, sentRequests] = data;
+  }
+  render();
+}
+
+for (const tab of document.querySelectorAll("nav a[data-view]")) {
+  tab.addEventListener("click", event => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    setRoute(new URL(tab.href).pathname);
+    void run(renderRoute);
   });
 }
+window.addEventListener("popstate", () => {
+  const route = readRoute(location.pathname);
+  view = route.view;
+  conversation = route.conversation;
+  void run(renderRoute);
+});
 window.addEventListener("online", () => { void flush(); void run(refreshRequests); });
 window.addEventListener("offline", () => status("Offline. Actions will sync when you reconnect."));
 void run(async () => {
@@ -580,6 +700,7 @@ void run(async () => {
   username = session.getItem("alles.user");
   if (!username) { forgetAccount(); return; }
   snapshot = read(key("snapshot"), undefined);
+  setRoute(location.pathname);
   showAccount(true);
   if (session.getItem("alles.push") === "enabled") $("#notifications").textContent = "Disable notifications";
   render();
@@ -588,10 +709,7 @@ void run(async () => {
     if (error.status === 401) { forgetAccount(); return; }
     status("Offline. Showing the last saved dashboard.");
   }
-  if (session.getItem("alles.startView") === "admin" && snapshot?.user.admin) {
-    session.removeItem("alles.startView");
-    document.querySelector('[data-view="admin"]').click();
-  }
+  void run(renderRoute);
   void live();
   void run(refreshRequests);
   void flush();

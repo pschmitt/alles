@@ -4,7 +4,8 @@ Open the configured HTTPS `public_url` to sign in. The browser uses the same
 OIDC client and account allow list as Android. It shows your briefing, Home
 Assistant shortcuts, Todoist tasks, and Hermes conversations. The browser
 keeps the last dashboard and chat history locally and replays queued shortcuts
-and task actions when connected. Signing out clears those caches.
+and task actions when connected. Signing out clears those caches. Home,
+Tasks, Chat, individual conversations, and Admin have bookmarkable URLs.
 
 Use **Enable notifications** to subscribe through your browser's Web Push
 service. The server operator must allow that service's endpoint hostname in
@@ -18,7 +19,8 @@ location from an Alles user. Android links to the same tab.
 
 Location requests are answered by Alles for Android after the recipient
 enables automatic sharing on their device. A request expires after 15 minutes.
-Open **Show map** on a shared result to view the reported position and its
-accuracy radius until the request expires. The browser fetches tiles for the
+Shared results display a map with the reported position and its accuracy radius
+until the request expires. Drag or use the arrow keys to pan, and use **Center
+on location** to return to the point. The browser fetches tiles for the
 surrounding area from OpenStreetMap. Alles draws the reported point locally.
 Location coordinates stay out of push payloads and live events.

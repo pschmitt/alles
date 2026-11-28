@@ -11,15 +11,12 @@ pub fn routes() -> Router<AppState> {
             "/icon.svg",
             get(|| async { asset("image/svg+xml", include_bytes!("../assets/icon.svg")) }),
         )
-        .route(
-            "/",
-            get(|| async {
-                asset(
-                    "text/html; charset=utf-8",
-                    include_bytes!("../web/index.html"),
-                )
-            }),
-        )
+        .route("/", get(index))
+        .route("/home", get(index))
+        .route("/tasks", get(index))
+        .route("/chat", get(index))
+        .route("/chat/{id}", get(index))
+        .route("/admin", get(index))
         .route(
             "/app.js",
             get(|| async {
@@ -60,6 +57,13 @@ pub fn routes() -> Router<AppState> {
                 )
             }),
         )
+}
+
+async fn index() -> impl IntoResponse {
+    asset(
+        "text/html; charset=utf-8",
+        include_bytes!("../web/index.html"),
+    )
 }
 
 fn asset(content_type: &'static str, body: &'static [u8]) -> impl IntoResponse {
