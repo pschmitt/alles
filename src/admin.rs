@@ -45,6 +45,8 @@ fn require_admin(state: &AppState, user: &CurrentUser) -> ApiResult<()> {
 struct Recipient {
     username: String,
     display_name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    avatar: Option<String>,
 }
 
 async fn users(
@@ -52,6 +54,13 @@ async fn users(
     user: CurrentUser,
 ) -> ApiResult<Json<Vec<Recipient>>> {
     require_admin(&state, &user)?;
+    let emails: std::collections::HashMap<String, String> = sqlx::query_as::<_, (String, String)>(
+        "SELECT username, email FROM users WHERE email IS NOT NULL",
+    )
+    .fetch_all(&state.db)
+    .await?
+    .into_iter()
+    .collect();
     Ok(Json(
         state
             .config
@@ -60,6 +69,9 @@ async fn users(
             .map(|(username, user)| Recipient {
                 username: username.clone(),
                 display_name: user.display_name.clone(),
+                avatar: emails
+                    .get(username)
+                    .map(|email| crate::util::gravatar_url(email)),
             })
             .collect(),
     ))

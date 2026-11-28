@@ -10,7 +10,7 @@ All `/api/v1` routes except `/auth/token` need `Authorization: Bearer
 | `GET` | `/auth/callback` | OIDC redirect; ends at `alles://auth?code=…&state=…` |
 | `POST` | `/api/v1/auth/token` | `{code, codeVerifier, deviceName}` → `{token, user}` |
 | `POST` | `/api/v1/auth/logout` | Forget this device |
-| `GET` | `/api/v1/me` | User and which connectors are set up |
+| `GET` | `/api/v1/me` | User, which connectors are set up, and a Gravatar `avatar` URL once the user has signed in with an email |
 | `GET` | `/api/v1/snapshot` | Briefing, shortcuts, tasks, health; honours `If-None-Match` |
 | `POST` | `/api/v1/actions` | One outbox entry, see [sync.md](sync.md) |
 | `GET` | `/api/v1/events` | Server-sent events, see [push.md](push.md) |
@@ -28,7 +28,7 @@ All `/api/v1` routes except `/auth/token` need `Authorization: Bearer
 
 | Method | Endpoint | Access and request |
 | --- | --- | --- |
-| GET | `/api/v1/admin/users` | Admin. Lists recipient usernames and display names. |
+| GET | `/api/v1/admin/users` | Admin. Lists recipient usernames, display names and Gravatar `avatar` URLs. |
 | POST | `/api/v1/admin/notify` | Admin. Takes nonempty `users`, `title`, and `body`. |
 | POST | `/api/v1/admin/location` | Admin. Takes `recipient` as a username. |
 | GET | `/api/v1/admin/location` | Admin. Lists the caller's unexpired requests and any shared coordinates. |

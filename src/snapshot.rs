@@ -117,7 +117,7 @@ pub async fn build(state: &AppState, username: &str) -> ApiResult<Snapshot> {
         hermes: state.hermes_for(username).is_some(),
     };
     Ok(Snapshot {
-        user: me_for(state, username)?,
+        user: me_for(state, username).await?,
         briefing,
         shortcuts,
         tasks,

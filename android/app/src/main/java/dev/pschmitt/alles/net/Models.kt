@@ -13,6 +13,7 @@ data class Me(
     val displayName: String,
     val connectors: Connectors = Connectors(),
     val admin: Boolean = false,
+    val avatar: String? = null,
 )
 
 @Serializable

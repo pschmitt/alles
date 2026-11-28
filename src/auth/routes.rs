@@ -215,7 +215,7 @@ pub async fn token(
     .bind(now)
     .execute(&state.db)
     .await?;
-    let user = me_for(&state, &handoff.username)?;
+    let user = me_for(&state, &handoff.username).await?;
     Ok(Json(TokenResponse { token, user }))
 }
 
@@ -238,6 +238,9 @@ pub struct Me {
     pub display_name: String,
     pub admin: bool,
     pub connectors: Connectors,
+    /// Gravatar URL derived from the sign-in email, if one is known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub avatar: Option<String>,
 }
 
 #[derive(Serialize, Clone)]
@@ -248,7 +251,7 @@ pub struct Connectors {
     pub hermes: bool,
 }
 
-pub fn me_for(state: &AppState, username: &str) -> ApiResult<Me> {
+pub async fn me_for(state: &AppState, username: &str) -> ApiResult<Me> {
     let user = state
         .config
         .users
@@ -263,12 +266,23 @@ pub fn me_for(state: &AppState, username: &str) -> ApiResult<Me> {
             todoist: state.todoist_for(username).is_some(),
             hermes: state.hermes_for(username).is_some(),
         },
+        avatar: avatar_for(state, username).await?,
     })
+}
+
+/// Gravatar URL for a user who has signed in with an email address.
+pub async fn avatar_for(state: &AppState, username: &str) -> ApiResult<Option<String>> {
+    let email: Option<Option<String>> =
+        sqlx::query_scalar("SELECT email FROM users WHERE username = ?")
+            .bind(username)
+            .fetch_optional(&state.db)
+            .await?;
+    Ok(email.flatten().as_deref().map(crate::util::gravatar_url))
 }
 
 /// `GET /api/v1/me`
 pub async fn me(State(state): State<AppState>, user: CurrentUser) -> ApiResult<Json<Me>> {
-    Ok(Json(me_for(&state, &user.username)?))
+    Ok(Json(me_for(&state, &user.username).await?))
 }
 
 fn valid_b64url(value: &str, min: usize, max: usize) -> bool {

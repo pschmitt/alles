@@ -16,6 +16,9 @@ alles is two programs in one repository:
 - Server JSON is camelCase; the TOML config is snake_case. Keep
   `android/app/src/main/java/dev/pschmitt/alles/net/Models.kt` in step with
   the server's response types.
+- Files the server embeds with `include_bytes!` (web assets, fonts, icons)
+  must also be listed in the `fileset` of `nix/package.nix`, or the Nix build
+  fails while `cargo build` in a checkout still works.
 - Credentials are file paths in the config (`*_file`), never inline values,
   never logged, never in this repository.
 - The outbox contract (client UUIDs, stored outcomes, `done`/`failed`/

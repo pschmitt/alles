@@ -38,6 +38,7 @@ const icons = {
   clock: "M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M12 7v5l3 2",
   repeat: "M17 2l3 3-3 3M4 11V9a4 4 0 0 1 4-4h12M7 22l-3-3 3-3M20 13v2a4 4 0 0 1-4 4H4",
   alert: "M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M12 8v5M12 16.5v.01",
+  collapse: "M11 17l-5-5 5-5M18 17l-5-5 5-5",
   sparkle: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.7 2.3L22 19l-2.3.7L19 22l-.7-2.3L16 19l2.3-.7z",
 };
 const iconAliases = {light: "bulb", heating: "thermometer", ac: "snow", temperature: "thermometer"};
@@ -83,6 +84,18 @@ const empty = (iconName, title, text) => {
   return box;
 };
 const initials = name => (name || "?").trim().split(/\s+/).slice(0, 2).map(part => part[0]).join("").toUpperCase();
+// Initials, swapped for the Gravatar photo once it loads (404 keeps the initials).
+function face(element, name, url) {
+  element.textContent = initials(name);
+  if (!url) return element;
+  const image = new Image();
+  image.alt = "";
+  image.decoding = "async";
+  image.referrerPolicy = "no-referrer";
+  image.onload = () => { element.replaceChildren(image); element.classList.add("has-photo"); };
+  image.src = url;
+  return element;
+}
 const ago = timestamp => {
   if (!timestamp) return "never";
   const minutes = Math.floor((Date.now() - timestamp) / 60000);
@@ -167,6 +180,8 @@ if (location.pathname === "/" && location.hash === "#admin") setRoute("/admin", 
 let flushing = false;
 let chatActive = false;
 let recipients = [];
+let recipientsLoaded = false;
+let renderedView;
 let sentRequests = [];
 const worker = navigator.serviceWorker?.register("/sw.js").catch(() => null);
 const read = (key, fallback) => {
@@ -229,13 +244,14 @@ function forgetAccount() {
   eventController?.abort();
   liveConnected = false;
   if (username) {
-    for (const name of ["snapshot", "outbox", "conversations"]) store.removeItem(key(name));
+    for (const name of ["snapshot", "outbox", "conversations", "recipient"]) store.removeItem(key(name));
     for (const name of Object.keys(store)) if (name.startsWith(key("chat."))) store.removeItem(name);
   }
   session.removeItem(authKey);
   session.removeItem("alles.user");
   token = username = snapshot = conversation = undefined;
   recipients = [];
+  recipientsLoaded = false;
   sentRequests = [];
   disposeLocationMaps($("#view"));
   $("#view").replaceChildren();
@@ -263,7 +279,12 @@ setInterval(updateSync, 30000);
 function updateAccount() {
   const user = snapshot?.user;
   const name = user?.displayName || username || "";
-  $("#account").textContent = initials(name);
+  const account = $("#account");
+  if (account.dataset.face !== `${name}|${user?.avatar ?? ""}`) {
+    account.dataset.face = `${name}|${user?.avatar ?? ""}`;
+    account.classList.remove("has-photo");
+    face(account, name, user?.avatar);
+  }
   $("#account-name").textContent = name;
   $("#account-user").textContent = user ? `@${user.username}` : "";
 }
@@ -360,7 +381,8 @@ function markNav() {
   // The pill nav on phones resizes the active tab; settle the indicator once it has.
   setTimeout(() => placeIndicator(), 320);
 }
-new ResizeObserver(() => placeIndicator(true)).observe($(".nav"));
+const navObserver = new ResizeObserver(() => placeIndicator(true));
+for (const link of document.querySelectorAll(".nav a[data-view]")) navObserver.observe(link);
 
 function withTransition(update) {
   if (!document.startViewTransition || reducedMotion.matches) return update();
@@ -386,6 +408,11 @@ function render() {
 }
 function renderView(content) {
   markNav();
+  renderedView = view;
+  if (view === "chat" && snapshot?.user.connectors.hermes && content.querySelector(".chat")) {
+    void run(renderChat);
+    return;
+  }
   disposeLocationMaps(content);
   content.replaceChildren();
   content.classList.remove("first-load");
@@ -677,21 +704,34 @@ async function readSse(response, signal, receive) {
   } finally { await reader.cancel().catch(() => {}); }
 }
 
-async function renderChat() {
-  const content = $("#view");
+// Load first, then swap the panel in one step: clearing the view while the
+// conversation is still loading is what made switching conversations flash.
+async function loadChat() {
   const active = conversation;
   const conversations = await json("/chat/conversations").then(items => {
     write("conversations", items); return items;
   }).catch(() => read(key("conversations"), []));
-  if (view !== "chat" || active !== conversation) return;
+  if (view !== "chat" || active !== conversation) return null;
   const items = active
     ? await json(`/chat/conversations/${encodeURIComponent(active)}/messages`).then(result => {
       write(`chat.${active}`, result); return result;
     }).catch(() => read(key(`chat.${active}`), []))
     : [];
-  if (view !== "chat" || active !== conversation) return;
-
+  if (view !== "chat" || active !== conversation) return null;
+  return {active, conversations, items};
+}
+async function renderChat() {
+  const data = await loadChat();
+  if (data) drawChat(data);
+}
+function drawChat({active, conversations, items}) {
+  const content = $("#view");
+  const previous = content.querySelector(".chat");
+  const listScroll = previous?.querySelector(".conversations")?.scrollTop ?? 0;
+  const switched = previous && previous.dataset.conversation !== (active ?? "");
   const panel = node("div", null, "chat");
+  panel.dataset.conversation = active ?? "";
+  renderedView = "chat";
   panel.dataset.pane = active || composingChat ? "thread" : "list";
 
   const sidebar = node("div", null, "chat-list");
@@ -744,8 +784,11 @@ async function renderChat() {
   thread.append(head, messages, chatComposer(messages, head));
   panel.append(sidebar, thread);
 
+  if (switched && !reducedMotion.matches) messages.classList.add("swap");
   disposeLocationMaps(content);
+  content.classList.remove("first-load");
   content.replaceChildren(panel);
+  list.scrollTop = listScroll;
   messages.scrollTop = messages.scrollHeight;
   if (panel.dataset.pane === "thread" && matchMedia("(min-width: 861px)").matches) thread.querySelector("textarea").focus({preventScroll: true});
 }
@@ -833,10 +876,12 @@ async function refreshRequests() {
 function renderAdmin() {
   const panel = $("#view");
   panel.append(node("h1", "Admin", "page-title"));
+  if (!recipientsLoaded) { panel.append(loading()); return; }
   if (!recipients.length) {
     panel.append(empty("users", "No recipients.", "Add users to the server's users file to message them."));
     return;
   }
+  selectedRecipient ??= read(key("recipient"), undefined);
   if (!recipients.some(item => item.username === selectedRecipient)) selectedRecipient = recipients[0].username;
 
   const picker = node("fieldset", null, "recipients");
@@ -848,10 +893,10 @@ function renderAdmin() {
     radio.name = "recipient";
     radio.value = recipient.username;
     radio.checked = recipient.username === selectedRecipient;
-    radio.onchange = () => { selectedRecipient = radio.value; };
-    const text = node("span", recipient.displayName);
-    text.dataset.initial = initials(recipient.displayName);
-    label.append(radio, text);
+    radio.onchange = () => { selectedRecipient = radio.value; write("recipient", selectedRecipient); };
+    const chip = node("span", null, "chip");
+    chip.append(face(node("span", null, "face"), recipient.displayName, recipient.avatar), node("span", recipient.displayName));
+    label.append(radio, chip);
     picker.append(label);
   }
 
@@ -1078,14 +1123,53 @@ $("#notifications").onclick = () => run(async () => {
 setNotificationLabel(false);
 decorateNav();
 
+/* ---------- Collapsible sidebar (wide screens) ---------- */
+const railKey = "alles.rail";
+function setRail(collapsed, animate = true) {
+  const app = $("#app");
+  const toggle = $("#rail-toggle");
+  app.classList.toggle("rail-instant", !animate || reducedMotion.matches);
+  app.classList.toggle("rail-collapsed", collapsed);
+  toggle.setAttribute("aria-expanded", String(!collapsed));
+  toggle.title = collapsed ? "Expand sidebar ([)" : "Collapse sidebar ([)";
+  toggle.querySelector(".label").textContent = collapsed ? "Expand" : "Collapse";
+  for (const link of document.querySelectorAll(".nav a[data-view]")) {
+    if (collapsed) link.title = link.textContent.trim();
+    else link.removeAttribute("title");
+  }
+  try { store.setItem(railKey, collapsed ? "collapsed" : "expanded"); } catch {}
+  requestAnimationFrame(() => requestAnimationFrame(() => app.classList.remove("rail-instant")));
+}
+$("#rail-toggle").prepend(icon("collapse"));
+$("#rail-toggle").onclick = () => setRail(!$("#app").classList.contains("rail-collapsed"));
+document.addEventListener("keydown", event => {
+  if (event.key !== "[" || event.metaKey || event.ctrlKey || event.altKey || $("#app").hidden) return;
+  if (event.target.closest("input, textarea, select, [contenteditable]")) return;
+  if (!matchMedia("(min-width: 861px)").matches) return;
+  setRail(!$("#app").classList.contains("rail-collapsed"));
+});
+let railSaved = null;
+try { railSaved = store.getItem(railKey); } catch {}
+setRail(railSaved === "collapsed", false);
+
 async function renderRoute() {
   if (!token) return;
   if (view === "admin" && snapshot?.user.admin) {
     const data = await Promise.all([json("/admin/users"), json("/admin/location")]);
     if (!token || view !== "admin") return;
     [recipients, sentRequests] = data;
+    recipientsLoaded = true;
   }
-  await withTransition(render);
+  if (view === "chat" && snapshot?.user.connectors.hermes) {
+    const data = await loadChat();
+    if (!data) return;
+    if ($("#view .chat")) { markNav(); drawChat(data); }
+    else await withTransition(() => { markNav(); drawChat(data); });
+    return;
+  }
+  // Fade only when the view changes, never when the same view gets fresh data.
+  if (renderedView === view) render();
+  else await withTransition(render);
 }
 
 // In-app links: anything marked with data-view or data-route navigates without a reload.

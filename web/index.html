@@ -18,7 +18,7 @@
 <body>
   <section id="login" class="login" hidden>
     <div class="login-inner">
-      <p class="wordmark login-mark" aria-label="alles.">alles<span>.</span></p>
+      <p class="wordmark login-mark" aria-label="alles.">alles<span class="dot">.</span></p>
       <p class="login-copy">Your day, your home, your tasks and Hermes. One place, on every screen.</p>
       <button class="button primary large" id="sign-in" type="button">Sign in</button>
     </div>
@@ -26,7 +26,7 @@
 
   <div id="app" class="app" hidden>
     <aside class="rail">
-      <a class="wordmark rail-mark" href="/" data-view="today" aria-label="alles. Today">alles<span>.</span></a>
+      <a class="wordmark rail-mark" href="/" data-view="today" aria-label="alles. Today">a<span class="rest">lles</span><span class="dot">.</span></a>
       <nav class="nav" id="navigation" aria-label="Alles">
         <span class="nav-indicator" aria-hidden="true"></span>
         <a href="/" data-view="today" data-icon="sun">Today</a>
@@ -35,10 +35,13 @@
         <a href="/chat" data-view="chat" data-icon="chat">Chat</a>
         <a href="/admin" data-view="admin" data-icon="shield" hidden>Admin</a>
       </nav>
+      <button class="rail-toggle" id="rail-toggle" type="button" aria-controls="navigation" aria-expanded="true" title="Collapse sidebar ([)">
+        <span class="label">Collapse</span>
+      </button>
     </aside>
 
     <header class="topbar">
-      <a class="wordmark topbar-mark" href="/" data-view="today" aria-label="alles. Today">alles<span>.</span></a>
+      <a class="wordmark topbar-mark" href="/" data-view="today" aria-label="alles. Today">alles<span class="dot">.</span></a>
       <div class="sync" id="sync" role="status" aria-live="polite"><span class="sync-dot"></span><span class="sync-text">Connecting…</span></div>
       <button class="avatar" id="account" type="button" popovertarget="account-menu" aria-label="Account"></button>
       <div class="menu" id="account-menu" popover>
