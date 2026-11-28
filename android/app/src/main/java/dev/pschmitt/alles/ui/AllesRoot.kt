@@ -89,6 +89,7 @@ private fun Main(
         repository.syncChat()
     }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var showUpdate by rememberSaveable { mutableStateOf(false) }
     val link by deepLink.collectAsStateWithLifecycle()
     LaunchedEffect(link) {
         val uri = link ?: return@LaunchedEffect
@@ -100,11 +101,14 @@ private fun Main(
             "tasks" -> tab = Tab.Tasks
             "home" -> tab = Tab.Home
             "admin" -> tab = Tab.Admin
+            "update" -> showUpdate = true
             "location",
             "settings" -> showSettings = true
         }
         deepLink.value = null
     }
+
+    if (showUpdate) dev.pschmitt.alles.update.UpdateDialog { showUpdate = false }
 
     Box(Modifier.fillMaxSize()) {
         AnimatedContent(tab, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "tab") {

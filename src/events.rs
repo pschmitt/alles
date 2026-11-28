@@ -33,6 +33,8 @@ pub enum Event {
         body: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         url: Option<String>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        actions: Vec<crate::push::NotificationAction>,
     },
     /// A background chat reply is available in the device inbox.
     NotificationQueued,

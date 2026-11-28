@@ -170,6 +170,9 @@ pub(crate) struct NotifyRequest {
     body: String,
     tag: Option<String>,
     url: Option<String>,
+    /// Up to three buttons, see [`crate::push::NotificationAction`].
+    #[serde(default)]
+    actions: Vec<crate::push::NotificationAction>,
 }
 
 /// `POST /api/v1/notify`: automations push a notification to the app
@@ -191,6 +194,7 @@ pub(crate) async fn deliver_notification(
             "title 1-200, body up to 2000 characters".into(),
         ));
     }
+    crate::push::validate_actions(&req.actions).map_err(ApiError::BadRequest)?;
     let mut users: Vec<String> = if req.users.is_empty() {
         state.config.users.keys().cloned().collect()
     } else {
@@ -208,7 +212,8 @@ pub(crate) async fn deliver_notification(
         req.body.clone(),
         req.tag,
         req.url.clone(),
-    );
+    )
+    .with_actions(req.actions.clone());
     let mut tx = state.db.begin().await?;
     for user in &users {
         crate::push::record(&mut *tx, user, &payload).await?;
@@ -221,6 +226,7 @@ pub(crate) async fn deliver_notification(
                 title: req.title.clone(),
                 body: req.body.clone(),
                 url: req.url.clone(),
+                actions: req.actions.clone(),
             },
         );
         state.push.send_to_user(user, &payload).await;

@@ -28,7 +28,7 @@ All `/api/v1` routes except `/auth/token` need `Authorization: Bearer
 | `GET` | `/api/v1/push/vapid` | The VAPID public key |
 | `POST` | `/api/v1/push/subscriptions` | `{endpoint, p256dh, auth}` for this device |
 | `DELETE` | `/api/v1/push/subscriptions` | Drop this device's subscription |
-| `POST` | `/api/v1/notify` | Service token: `{users?, title, body, tag?, url?}` |
+| `POST` | `/api/v1/notify` | Service token: `{users?, title, body, tag?, url?, actions?}`; buttons in [push.md](push.md#notification-buttons) |
 | `GET` | `/healthz` | `ok` |
 
 ## Admin and locations
@@ -36,7 +36,7 @@ All `/api/v1` routes except `/auth/token` need `Authorization: Bearer
 | Method | Endpoint | Access and request |
 | --- | --- | --- |
 | GET | `/api/v1/admin/users` | Admin. Lists recipient usernames, display names and `avatar` URLs. |
-| POST | `/api/v1/admin/notify` | Admin. Takes nonempty `users`, `title`, and `body`. |
+| POST | `/api/v1/admin/notify` | Admin. Takes nonempty `users`, `title`, `body`, and optional `tag` and `actions`. |
 | POST | `/api/v1/admin/location` | Admin. Takes `recipient` as a username. |
 | GET | `/api/v1/admin/location` | Admin. Lists the caller's unexpired requests and any shared coordinates. |
 | GET | `/api/v1/location/requests` | Recipient. Lists the caller's pending, unexpired requests. |

@@ -40,6 +40,85 @@ pub struct Payload {
     pub url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// Buttons on the notification; the apps run their `command`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub actions: Vec<NotificationAction>,
+}
+
+/// A button on a notification. The apps only run the commands they know:
+///
+/// - `update_app`: Android installs the latest release (through Shizuku), the
+///   web app reloads onto its newest version.
+/// - `open_url` (`url`): an `https://` page or an `alles://` destination.
+/// - `run_shortcut` (`shortcutId`): run one of the recipient's Home tiles.
+/// - `complete_task` (`taskId`): complete a Todoist task.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NotificationAction {
+    pub id: String,
+    pub title: String,
+    pub command: String,
+    #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub args: serde_json::Map<String, serde_json::Value>,
+}
+
+pub const ACTION_COMMANDS: &[&str] = &["update_app", "open_url", "run_shortcut", "complete_task"];
+
+/// At most three buttons (what Android shows), each with a known command and
+/// the arguments it needs.
+pub fn validate_actions(actions: &[NotificationAction]) -> Result<(), String> {
+    if actions.len() > 3 {
+        return Err("A notification can have at most three buttons.".into());
+    }
+    let mut ids = std::collections::HashSet::new();
+    for action in actions {
+        let valid_id = !action.id.is_empty()
+            && action.id.len() <= 32
+            && action
+                .id
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_');
+        if !valid_id || !ids.insert(action.id.as_str()) {
+            return Err(format!(
+                "Button id {:?} must be unique and match [a-z0-9_-]{{1,32}}.",
+                action.id
+            ));
+        }
+        let title = action.title.trim();
+        if title.is_empty() || title.chars().count() > 40 {
+            return Err("A button needs a label of up to 40 characters.".into());
+        }
+        let arg = |name: &str| action.args.get(name).and_then(serde_json::Value::as_str);
+        match action.command.as_str() {
+            "update_app" => {}
+            "open_url" => {
+                let url = arg("url").unwrap_or_default();
+                if !(url.starts_with("https://") || url.starts_with("alles://")) || url.len() > 2000
+                {
+                    return Err("open_url needs an https:// or alles:// url.".into());
+                }
+            }
+            "run_shortcut" => {
+                if !arg("shortcutId").is_some_and(crate::config::valid_id) {
+                    return Err("run_shortcut needs a shortcutId.".into());
+                }
+            }
+            "complete_task" => {
+                let id = arg("taskId").unwrap_or_default();
+                if id.is_empty() || id.len() > 64 || !id.bytes().all(|b| b.is_ascii_alphanumeric())
+                {
+                    return Err("complete_task needs a taskId.".into());
+                }
+            }
+            other => {
+                return Err(format!(
+                    "Unknown button command {other}; use one of {}.",
+                    ACTION_COMMANDS.join(", ")
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 impl Payload {
@@ -51,6 +130,7 @@ impl Payload {
             tag: None,
             url: None,
             reason: Some(reason.to_owned()),
+            actions: Vec::new(),
         }
     }
 
@@ -67,7 +147,13 @@ impl Payload {
             tag,
             url,
             reason: None,
+            actions: Vec::new(),
         }
+    }
+
+    pub fn with_actions(mut self, actions: Vec<NotificationAction>) -> Self {
+        self.actions = actions;
+        self
     }
 }
 
@@ -366,6 +452,43 @@ fn vapid_authorization(key: &SigningKey, endpoint: &reqwest::Url, subject: &str)
 
 #[cfg(test)]
 mod tests {
+
+    fn action(command: &str, args: serde_json::Value) -> NotificationAction {
+        NotificationAction {
+            id: "go".into(),
+            title: "Go".into(),
+            command: command.into(),
+            args: args.as_object().cloned().unwrap_or_default(),
+        }
+    }
+
+    #[test]
+    fn notification_actions_are_allowlisted() {
+        use serde_json::json;
+        assert!(validate_actions(&[action("update_app", json!({}))]).is_ok());
+        assert!(validate_actions(&[action("open_url", json!({"url": "alles://tasks"}))]).is_ok());
+        assert!(
+            validate_actions(&[action("open_url", json!({"url": "javascript:alert(1)"}))]).is_err()
+        );
+        assert!(
+            validate_actions(&[action("run_shortcut", json!({"shortcutId": "bedtime"}))]).is_ok()
+        );
+        assert!(validate_actions(&[action("run_shortcut", json!({}))]).is_err());
+        assert!(validate_actions(&[action("rm_rf", json!({}))]).is_err());
+        let four: Vec<_> = (0..4)
+            .map(|i| NotificationAction {
+                id: format!("a{i}"),
+                ..action("update_app", json!({}))
+            })
+            .collect();
+        assert!(validate_actions(&four).is_err());
+        let twins = [
+            action("update_app", json!({})),
+            action("update_app", json!({})),
+        ];
+        assert!(validate_actions(&twins).is_err());
+    }
+
     use super::*;
 
     #[tokio::test]

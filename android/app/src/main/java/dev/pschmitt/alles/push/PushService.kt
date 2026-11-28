@@ -139,6 +139,14 @@ object Notifications {
                 .setStyle(NotificationCompat.BigTextStyle().bigText(payload.body))
                 .setAutoCancel(true)
                 .setContentIntent(pending)
+                .apply {
+                    val tag = payload.tag ?: payload.title ?: "alles"
+                    payload.actions.take(3).forEachIndexed { index, action ->
+                        NotificationActions.pendingIntent(context, tag, index, action)?.let {
+                            addAction(0, action.title, it)
+                        }
+                    }
+                }
                 .build()
         NotificationManagerCompat.from(context)
             .notify(payload.tag ?: payload.title ?: "alles", 0, notification)

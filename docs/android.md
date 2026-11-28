@@ -58,12 +58,13 @@ manage anyone's Home tiles and phone settings.
 
 ## Self-updates and notifications
 
-In **Settings**, select **Check for updates**. Start Shizuku or Sui and
-authorize Alles when prompted. The app downloads the rolling GitHub APK for
-its ABI and build channel, checks the package, current signer, release checksum
-when available, and version code, then submits the update to Android's package
-installer through Shizuku. A locally signed build can update only from a release
-signed by the same key.
+In **Settings**, select **Check for updates**, or tap **Update now** on an
+"Update Alles" notification (an admin can send one from the Admin tab). Start
+Shizuku or Sui and authorize Alles when prompted. The app downloads the
+rolling GitHub APK for its ABI and build channel, checks the package, current
+signer, release checksum when available, and version code, then submits the
+update to Android's package installer through Shizuku. A locally signed build
+can update only from a release signed by the same key.
 
 To receive notifications without Google Play, install a UnifiedPush distributor
 such as ntfy and select **UnifiedPush** under Notifications in Settings.

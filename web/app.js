@@ -112,19 +112,25 @@ const shortDate = timestamp => {
 };
 
 /* ---------- Toasts ---------- */
-function toast(message, tone = "success") {
+function toast(message, tone = "success", actions = []) {
   if (!message) return;
   const region = $("#toasts");
   const item = node("div", null, "toast");
   item.dataset.tone = tone;
   item.append(icon(tone === "error" ? "alert" : tone === "info" ? "bell" : "check"), node("span", message));
+  for (const action of (actions ?? []).slice(0, 3)) {
+    const choice = node("button", action.title, "toast-action");
+    choice.type = "button";
+    choice.onclick = () => { item.remove(); void run(() => runCommand(action.command, action.args ?? {})); };
+    item.append(choice);
+  }
   region.append(item);
   while (region.children.length > 3) region.firstElementChild.remove();
   setTimeout(() => {
     item.classList.add("leaving");
     item.addEventListener("animationend", () => item.remove(), {once: true});
     setTimeout(() => item.remove(), 600);
-  }, tone === "error" ? 6000 : 3200);
+  }, tone === "error" || actions?.length ? 8000 : 3200);
 }
 const run = async (action, control) => {
   if (control) control.disabled = true;
@@ -939,13 +945,27 @@ function renderAdmin() {
     form.append(wrap);
   }
   title.required = true;
+  const withUpdate = node("label", null, "switch-row");
+  const withUpdateToggle = node("input");
+  withUpdateToggle.type = "checkbox";
+  withUpdateToggle.className = "switch";
+  const withUpdateText = node("span");
+  withUpdateText.append(node("strong", "Add an Update now button"), node("small", "Updates Alles for Android through Shizuku, or reloads the web app."));
+  withUpdate.append(withUpdateText, withUpdateToggle);
   const send = node("button", null, "button primary");
   send.append(icon("send"), document.createTextNode("Send notification"));
-  form.append(send);
+  const askUpdate = button("Ask to update the app", async () => {
+    await api("/admin/notify", {method: "POST", body: updateRequest(selectedRecipient)});
+    toast(`Asked ${displayName(selectedRecipient)} to update`);
+  }, "button", "repeat");
+  const sendRow = node("div", null, "row-actions");
+  sendRow.append(send, askUpdate);
+  form.append(withUpdate, sendRow);
   form.onsubmit = event => {
     event.preventDefault();
     void run(async () => {
-      await api("/admin/notify", {method: "POST", body: {users: [selectedRecipient], title: title.value, body: body.value}});
+      await api("/admin/notify", {method: "POST", body: {users: [selectedRecipient], title: title.value, body: body.value,
+        actions: withUpdateToggle.checked ? [updateAction] : []}});
       form.reset();
       toast(`Notification sent to ${displayName(selectedRecipient)}`);
     }, send);
@@ -1645,6 +1665,43 @@ async function renderManage(content) {
   content.append(settingsSlot);
 }
 
+/* ---------- Notification buttons ---------- */
+// The same commands as Alles for Android (push/NotificationActions.kt).
+const updateAction = {id: "update", title: "Update now", command: "update_app"};
+const updateRequest = user => ({
+  users: [user], title: "Update Alles", tag: "alles-update",
+  body: "A new version of Alles is ready. Tap Update now to install it.",
+  actions: [updateAction],
+});
+async function runCommand(command, args = {}) {
+  if (command === "update_app") {
+    const registration = await navigator.serviceWorker?.getRegistration();
+    await registration?.update().catch(() => {});
+    if (registration?.waiting) registration.waiting.postMessage("skip-waiting");
+    toast("Updating Alles…", "info");
+    setTimeout(() => location.reload(), 600);
+  } else if (command === "open_url") {
+    const url = args.url ?? "";
+    const path = url.startsWith("alles://") ? `/${url.slice("alles://".length)}` : null;
+    if (path) { setRoute(path.replace(/^\/location.*/, "/settings")); void run(renderRoute); }
+    else if (url.startsWith("https://")) window.open(url, "_blank", "noopener");
+  } else if (command === "run_shortcut" && args.shortcutId) {
+    enqueue("run_shortcut", {shortcutId: args.shortcutId});
+  } else if (command === "complete_task" && args.taskId) {
+    enqueue("task_close", {taskId: args.taskId});
+  }
+}
+/** A command from a notification button (sw.js opens `/?action=...`). */
+function runPendingCommand() {
+  const query = new URLSearchParams(location.search);
+  const command = query.get("action");
+  if (!command) return;
+  query.delete("action");
+  const args = Object.fromEntries(query);
+  history.replaceState(null, "", location.pathname);
+  void run(() => runCommand(command, args));
+}
+
 /* ---------- Push notifications ---------- */
 async function toggleNotifications() {
   if (!worker || !window.PushManager || !window.Notification) throw new Error("This browser does not support Web Push.");
@@ -1680,7 +1737,9 @@ async function live() {
       liveConnected = true;
       updateSync();
       await readSse(response, controller.signal, async event => {
-        if (event.type === "notification" && event.url !== "alles://location") toast(event.body ? `${event.title}: ${event.body}` : event.title, "info");
+        if (event.type === "notification" && event.url !== "alles://location") {
+          toast(event.body ? `${event.title}: ${event.body}` : event.title, "info", event.actions);
+        }
         if (event.type === "snapshot_changed" || event.type === "home_state") await refresh();
         if (!event.type || event.reason === "location_requests" || event.reason === "lagged") await refreshRequests();
         if (!event.type) void flush();
@@ -1804,6 +1863,7 @@ void run(async () => {
   }
   if (view === "admin" || view === "chat") void run(renderRoute);
   else if (JSON.stringify(snapshot ?? null) !== cached) render();
+  runPendingCommand();
   void live();
   void run(refreshRequests);
   void flush();

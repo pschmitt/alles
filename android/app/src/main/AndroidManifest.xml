@@ -25,6 +25,7 @@
         android:theme="@style/Theme.Alles.Starting">
 
         <receiver android:name=".update.InstallResultReceiver" android:exported="false" />
+        <receiver android:name=".push.NotificationActionReceiver" android:exported="false" />
 
         <provider
             android:name="rikka.shizuku.ShizukuProvider"

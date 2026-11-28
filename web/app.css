@@ -496,6 +496,8 @@ a.tile:active { transform: scale(.98); }
 .toast[data-tone="error"] { --accent: var(--coral); }
 .toast[data-tone="info"] { --accent: var(--sky); }
 .toast.leaving { animation: toast-out .3s var(--ease-out) forwards; }
+.toast-action { flex: none; min-height: 2rem; margin-left: .25rem; padding: 0 .8rem; border: 0; border-radius: 999px; background: var(--lime); color: var(--ink); font-weight: 700; font-size: .85rem; }
+.toast:has(.toast-action) { border-radius: var(--radius-m); }
 
 /* ---------- Confirm dialog ---------- */
 .confirm { width: min(100% - 2rem, 24rem); padding: 1.5rem; border: 1px solid var(--outline); border-radius: var(--radius-l); background: var(--surface-high); color: var(--text); opacity: 0; transform: scale(.95); transition: opacity .2s, transform .25s var(--ease-spring), overlay .25s allow-discrete, display .25s allow-discrete; }

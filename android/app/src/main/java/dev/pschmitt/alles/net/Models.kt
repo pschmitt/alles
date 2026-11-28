@@ -80,7 +80,14 @@ data class ProfileUpdate(
 @Serializable
 data class Recipient(val username: String, val displayName: String, val avatar: String? = null)
 
-@Serializable data class AdminNotify(val users: List<String>, val title: String, val body: String)
+@Serializable
+data class AdminNotify(
+    val users: List<String>,
+    val title: String,
+    val body: String,
+    val tag: String? = null,
+    val actions: List<PushAction> = emptyList(),
+)
 
 @Serializable data class AdminLocationRequest(val recipient: String)
 
@@ -242,6 +249,19 @@ data class PushPayload(
     val tag: String? = null,
     val url: String? = null,
     val reason: String? = null,
+    val actions: List<PushAction> = emptyList(),
+)
+
+/**
+ * A notification button (see the server's `NotificationAction`): `update_app`, `open_url`,
+ * `run_shortcut` or `complete_task`, with its arguments.
+ */
+@Serializable
+data class PushAction(
+    val id: String,
+    val title: String,
+    val command: String,
+    val args: Map<String, String> = emptyMap(),
 )
 
 @Serializable data class LocationRequest(val id: String, val requester: String, val expiresAt: Long)

@@ -118,10 +118,20 @@ fun UpdateDialog(dismiss: () -> Unit) {
     )
 }
 
-private class UpdateError(message: String) : IOException(message)
+internal class UpdateError(message: String) : IOException(message)
 
+/** Whether Shizuku (or Sui) runs and has allowed Alles, so updates install without prompts. */
+fun shizukuReady(): Boolean =
+    runCatching {
+            Shizuku.pingBinder() &&
+                !Shizuku.isPreV11() &&
+                Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+        }
+        .getOrDefault(false)
+
+/** Download, verify and install the latest release. False when already up to date. */
 @Suppress("DEPRECATION")
-private fun installLatest(context: Context): Boolean {
+internal fun installLatest(context: Context): Boolean {
     val release =
         releaseClient
             .newCall(

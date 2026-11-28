@@ -45,6 +45,8 @@ when the network returns.
 - **Editable Home**: add, reorder and edit Home Assistant tiles from either
   app; every user's tiles and settings live in a server-side profile that
   admins can manage. [Server](docs/server.md#profiles)
+- **Notification buttons**: notifications can update the app, open a page,
+  run a Home tile or complete a task. [Push](docs/push.md#notification-buttons)
 - **Admin tools**: send a push to selected users and request their approximate
   location from Android devices with automatic sharing enabled, then view the
   result on a map, in the web Admin page or the Android Admin tab.

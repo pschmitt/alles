@@ -125,6 +125,7 @@ async fn request(
             title,
             body,
             url: payload.url.clone(),
+            actions: Vec::new(),
         },
     );
     state.push.send_to_android(&req.recipient, &payload).await;

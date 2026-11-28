@@ -48,6 +48,28 @@ rest_command:
 
 Omit `users` to reach everyone; pass `"users": ["bob"]` to pick.
 
+## Notification buttons
+
+A notification can carry up to three buttons in `actions`, each with an `id`,
+a `title` (up to 40 characters), a `command` and its `args`. The server
+rejects unknown commands and missing arguments, and the apps only run these:
+
+| Command | Arguments | Android | Web |
+| --- | --- | --- | --- |
+| `update_app` | none | Installs the latest signed release through Shizuku in the background; without Shizuku it opens the update dialog | Reloads onto the newest version |
+| `open_url` | `url`: `https://…` or `alles://…` | Opens the page or app screen | Opens the page or app screen |
+| `run_shortcut` | `shortcutId` | Runs the Home tile (queued when offline) | Opens Alles and runs it |
+| `complete_task` | `taskId` | Completes the task (queued when offline) | Opens Alles and completes it |
+
+```json
+{"users": ["bob"], "title": "Update Alles", "body": "A new version is ready.",
+ "actions": [{"id": "update", "title": "Update now", "command": "update_app"}]}
+```
+
+While the app is open, the same buttons appear on the in-app message. In the
+Admin tab or page, **Ask to update the app** sends exactly this notification,
+and **Add an Update now button** adds the button to any notification.
+
 ## Direct delivery on Android
 
 In **Settings**, under Notifications, select **Always-on delivery** to connect
