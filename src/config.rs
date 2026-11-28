@@ -57,6 +57,8 @@ pub struct UserConfig {
     pub display_name: String,
     /// Personal Todoist API token; without it the user has no task connector.
     pub todoist_token_file: Option<PathBuf>,
+    /// The user's Home Assistant `person.*` entity, for presence in briefings.
+    pub person: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
