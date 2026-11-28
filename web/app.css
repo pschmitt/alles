@@ -210,6 +210,10 @@ a.tile:active { transform: scale(.98); }
 .person { display: inline-flex; align-items: center; gap: .6rem; min-height: 2.75rem; padding: 0 1rem 0 .35rem; border-radius: 999px; background: var(--surface); }
 .person .initial { display: grid; place-items: center; width: 2.1rem; height: 2.1rem; border-radius: 50%; background: var(--surface-top); color: var(--muted); font: 700 .9rem/1 var(--display); }
 .person.home .initial { background: var(--lime); color: var(--ink); }
+.person .initial { overflow: hidden; }
+.person .initial.has-photo { box-shadow: 0 0 0 2px var(--faint); }
+.person.home .initial.has-photo { box-shadow: 0 0 0 2px var(--lime); }
+.person:not(.home) .initial.has-photo img { filter: grayscale(.7); opacity: .75; }
 .person small { color: var(--muted); }
 
 .highlights { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); gap: .5rem; }
@@ -390,6 +394,14 @@ a.tile:active { transform: scale(.98); }
 .account-card strong { display: block; font: 700 1.35rem/1.2 var(--display); }
 .face { display: inline-grid; place-items: center; flex: none; width: 2.25rem; height: 2.25rem; overflow: hidden; border-radius: 50%; background: var(--lime); color: var(--ink); font: 700 .9rem/1 var(--display); }
 .face.large { width: 3.75rem; height: 3.75rem; font-size: 1.4rem; }
+.face img { width: 100%; height: 100%; object-fit: cover; }
+.avatar-editor { display: flex; align-items: center; gap: .9rem; }
+.avatar-actions { display: flex; flex-direction: column; align-items: flex-start; gap: .25rem; }
+.small-button { min-height: 2.25rem; padding: 0 .8rem; font-size: .85rem; }
+.small-button svg.icon { width: 1rem; height: 1rem; }
+.account-card { flex-wrap: wrap; }
+.account-card > div:last-child { order: -1; flex: 1 1 12rem; }
+.manage-banner .avatar-editor { flex: 0 1 auto; }
 .panel h3, .sheet h3 { margin: 1.25rem 0 .6rem; font: 700 1rem/1.2 var(--display); color: var(--soft); }
 .panel h3:first-child { margin-top: 0; }
 .row-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }

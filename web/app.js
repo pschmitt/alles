@@ -525,7 +525,7 @@ function renderToday(content) {
       const people = node("div", null, "people");
       for (const person of briefing.people) {
         const chip = node("span", null, `person${person.home ? " home" : ""}`);
-        chip.append(node("span", initials(person.name), "initial"), node("span", person.name), node("small", person.home ? "home" : "away"));
+        chip.append(face(node("span", null, "initial"), person.name, person.avatar), node("span", person.name), node("small", person.home ? "home" : "away"));
         people.append(chip);
       }
       rest.append(people);
@@ -1424,6 +1424,63 @@ function editTile({user, tile, admin, onSave, onDelete}) {
   dialog.showModal();
 }
 
+/**
+ * A person's picture with Change photo / Remove photo. Without an uploaded
+ * photo the server falls back to Gravatar, then Home Assistant.
+ */
+function avatarEditor({user, name, onChanged}) {
+  const wrap = node("div", null, "avatar-editor");
+  const picture = node("span", null, "face large");
+  const actions = node("div", null, "avatar-actions");
+  const file = node("input");
+  file.type = "file";
+  file.accept = "image/*";
+  file.hidden = true;
+  const path = `/users/${encodeURIComponent(user)}/avatar`;
+  let info = {url: null, uploaded: false};
+  const draw = () => {
+    picture.classList.remove("has-photo");
+    face(picture, name, info.url);
+    actions.replaceChildren(button(info.uploaded ? "Change photo" : "Set photo", () => file.click(), "button small-button", "plus"));
+    if (info.uploaded) actions.append(button("Remove photo", async () => {
+      info = await json(path, {method: "DELETE"});
+      draw();
+      toast("Photo removed");
+      onChanged?.(info);
+    }, "button ghost small-button danger-text", "trash"));
+  };
+  file.onchange = () => run(async () => {
+    const chosen = file.files?.[0];
+    file.value = "";
+    if (!chosen) return;
+    const blob = await squarePhoto(chosen);
+    const response = await fetch(`/api/v1${path}`, {method: "PUT", headers: {Authorization: `Bearer ${token}`, "Content-Type": blob.type}, body: blob});
+    if (!response.ok) {
+      const detail = await response.json().catch(() => ({}));
+      throw new Error(detail.message || `Upload failed (${response.status})`);
+    }
+    info = await response.json();
+    draw();
+    toast("Photo updated");
+    onChanged?.(info);
+  });
+  wrap.append(picture, actions, file);
+  draw();
+  void json(path).then(result => { info = result; draw(); }).catch(() => {});
+  return wrap;
+}
+
+/** Crop to a centred square, scale to 256 px and re-encode (drops EXIF). */
+async function squarePhoto(file) {
+  const bitmap = await createImageBitmap(file);
+  const side = Math.min(bitmap.width, bitmap.height);
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 256;
+  canvas.getContext("2d").drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, 256, 256);
+  bitmap.close?.();
+  return new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error("Could not read that photo.")), "image/jpeg", 0.88));
+}
+
 /** Settings that live in the profile and apply on the user's phones. */
 function phoneSettings({user, stored, self, displayName: name, onSaved}) {
   let current = stored;
@@ -1493,10 +1550,10 @@ function renderSettings(content) {
   const user = snapshot.user;
   content.append(node("h1", "Settings", "page-title"));
   const account = node("section", null, "account-card");
-  const avatar = face(node("span", null, "face large"), user.displayName, user.avatar);
   const who = node("div");
   who.append(node("strong", user.displayName), node("span", `@${user.username}`, "muted"));
-  account.append(avatar, who);
+  const photo = avatarEditor({user: user.username, name: user.displayName, onChanged: () => void refresh().catch(() => {})});
+  account.append(photo, who);
   content.append(account);
 
   const grid = node("div", null, "panels");
@@ -1569,7 +1626,7 @@ async function renderManage(content) {
   back.href = "/admin";
   back.dataset.route = "";
   back.append(icon("back"), document.createTextNode("Admin"));
-  banner.append(face(node("span", null, "face large"), name, person?.avatar), who, back);
+  banner.append(avatarEditor({user: target, name, onChanged: () => { if (self) void refresh().catch(() => {}); }}), who, back);
   content.append(banner);
 
   const homeTitle = sectionTitle(`${self ? "Your" : `${name}'s`} Home`, stored.shortcuts.length);

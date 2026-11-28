@@ -135,6 +135,24 @@ class AllesApi(private val session: SessionStore) {
 
     suspend fun entities(user: String): List<HaEntity> = get(userPath(user, "entities"))
 
+    suspend fun avatar(user: String): AvatarInfo = get(userPath(user, "avatar"))
+
+    /** Upload a JPEG/PNG photo (already scaled down) as the user's picture. */
+    suspend fun uploadAvatar(user: String, jpeg: ByteArray): AvatarInfo =
+        json.decodeFromString(
+            body(
+                Request.Builder()
+                    .url(url(userPath(user, "avatar")))
+                    .put(jpeg.toRequestBody("image/jpeg".toMediaType()))
+                    .build()
+            )
+        )
+
+    suspend fun removeAvatar(user: String): AvatarInfo =
+        json.decodeFromString(
+            body(Request.Builder().url(url(userPath(user, "avatar"))).delete().build())
+        )
+
     // --- Admin ---------------------------------------------------------------
 
     suspend fun recipients(): List<Recipient> = get("/api/v1/admin/users")

@@ -73,6 +73,9 @@ data class ProfileUpdate(
     val settings: ProfileSettings? = null,
 )
 
+/** A user's picture: uploaded in Alles, else Gravatar, else Home Assistant. */
+@Serializable data class AvatarInfo(val url: String? = null, val uploaded: Boolean = false)
+
 /** An Alles user an admin can message, locate or manage. */
 @Serializable
 data class Recipient(val username: String, val displayName: String, val avatar: String? = null)
@@ -116,7 +119,7 @@ data class Weather(val condition: String, val temperature: Double? = null, val u
 
 @Serializable data class NextTask(val id: String, val content: String, val time: String? = null)
 
-@Serializable data class Person(val name: String, val home: Boolean)
+@Serializable data class Person(val name: String, val home: Boolean, val avatar: String? = null)
 
 @Serializable
 data class Highlight(

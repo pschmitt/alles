@@ -42,9 +42,11 @@ pub fn router(state: AppState) -> Router {
         .route("/push/subscriptions", post(subscribe).delete(unsubscribe))
         .route("/notify", post(notify))
         .merge(crate::admin::routes())
-        .merge(crate::profile::routes());
+        .merge(crate::profile::routes())
+        .merge(crate::avatar::routes());
 
     crate::web::routes()
+        .merge(crate::avatar::public_routes())
         .route("/healthz", get(|| async { "ok" }))
         .route("/auth/login", get(auth::login))
         .route("/auth/callback", get(auth::callback))

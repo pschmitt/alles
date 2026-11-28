@@ -873,3 +873,115 @@ fun ManagedSettingsCard(
         }
     }
 }
+
+/**
+ * A person's picture with Change photo / Remove photo, like the web app. Without an uploaded photo
+ * the server falls back to Gravatar, then Home Assistant.
+ */
+@Composable
+fun AvatarEditor(
+    user: String,
+    name: String,
+    api: AllesApi,
+    onChanged: () -> Unit,
+    onMessage: (String) -> Unit,
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var info by remember(user) { mutableStateOf<dev.pschmitt.alles.net.AvatarInfo?>(null) }
+    LaunchedEffect(user) { info = runCatching { api.avatar(user) }.getOrNull() }
+    val picker =
+        androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
+        ) { uri ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            scope.launch {
+                try {
+                    val jpeg =
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            squarePhoto(context, uri)
+                        }
+                    info = api.uploadAvatar(user, jpeg)
+                    onMessage("Photo updated")
+                    onChanged()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    onMessage(e.message ?: "Couldn't upload the photo")
+                }
+            }
+        }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Avatar(name, info?.url, 64.dp)
+        Spacer(Modifier.width(14.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            TextAction(if (info?.uploaded == true) "Change photo" else "Set photo", Alles.Lime) {
+                picker.launch(
+                    androidx.activity.result.PickVisualMediaRequest(
+                        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
+                            .ImageOnly
+                    )
+                )
+            }
+            if (info?.uploaded == true) {
+                TextAction("Remove photo", Alles.Coral) {
+                    scope.launch {
+                        try {
+                            info = api.removeAvatar(user)
+                            onMessage("Photo removed")
+                            onChanged()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            onMessage(e.message ?: "Couldn't remove the photo")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TextAction(label: String, color: Color, onClick: () -> Unit) {
+    Text(
+        label,
+        color = color,
+        style = MaterialTheme.typography.labelLarge,
+        modifier =
+            Modifier.clip(RoundedCornerShape(16.dp))
+                .pressable(onClick = onClick, label = label)
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+    )
+}
+
+/** Centre-crop to a square, scale to 256 px and re-encode as JPEG (drops EXIF). */
+private fun squarePhoto(context: android.content.Context, uri: android.net.Uri): ByteArray {
+    val source = android.graphics.ImageDecoder.createSource(context.contentResolver, uri)
+    val bitmap =
+        android.graphics.ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+            decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+            val longest = maxOf(info.size.width, info.size.height)
+            if (longest > 1024) {
+                val scale = 1024f / longest
+                decoder.setTargetSize(
+                    (info.size.width * scale).toInt(),
+                    (info.size.height * scale).toInt(),
+                )
+            }
+        }
+    val side = minOf(bitmap.width, bitmap.height)
+    val square =
+        android.graphics.Bitmap.createBitmap(
+            bitmap,
+            (bitmap.width - side) / 2,
+            (bitmap.height - side) / 2,
+            side,
+            side,
+        )
+    val scaled = android.graphics.Bitmap.createScaledBitmap(square, 256, 256, true)
+    return java.io.ByteArrayOutputStream().use { out ->
+        scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, out)
+        out.toByteArray()
+    }
+}

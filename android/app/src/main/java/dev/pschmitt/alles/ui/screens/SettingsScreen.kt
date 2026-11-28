@@ -60,10 +60,11 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.pschmitt.alles.BuildConfig
 import dev.pschmitt.alles.data.SessionStore
+import dev.pschmitt.alles.net.AllesApi
 import dev.pschmitt.alles.net.Me
 import dev.pschmitt.alles.sync.LocationSharing
 import dev.pschmitt.alles.sync.SyncWorker
-import dev.pschmitt.alles.ui.components.Avatar
+import dev.pschmitt.alles.ui.components.AvatarEditor
 import dev.pschmitt.alles.ui.components.SectionLabel
 import dev.pschmitt.alles.ui.components.pressable
 import dev.pschmitt.alles.ui.theme.Alles
@@ -78,6 +79,9 @@ fun SettingsScreen(
     user: Me?,
     session: SessionStore,
     onAdmin: (() -> Unit)?,
+    api: AllesApi,
+    onAvatarChanged: () -> Unit,
+    onMessage: (String) -> Unit,
     onNotificationMode: (direct: Boolean) -> Unit,
     onLocationSharingChanged: () -> Unit,
     onSignOut: () -> Unit,
@@ -128,17 +132,15 @@ fun SettingsScreen(
         }
 
         item {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            Column(
+                verticalArrangement = Arrangement.spacedBy(14.dp),
                 modifier =
                     Modifier.fillMaxWidth()
                         .clip(RoundedCornerShape(28.dp))
                         .background(Alles.Surface)
                         .padding(18.dp),
             ) {
-                Avatar(user?.displayName.orEmpty(), user?.avatar, 60.dp)
-                Spacer(Modifier.width(16.dp))
-                Column(Modifier.weight(1f)) {
+                Column {
                     Text(
                         user?.displayName.orEmpty(),
                         style = MaterialTheme.typography.titleLarge,
@@ -151,6 +153,9 @@ fun SettingsScreen(
                             color = Alles.Muted,
                         )
                     }
+                }
+                if (user != null) {
+                    AvatarEditor(user.username, user.displayName, api, onAvatarChanged, onMessage)
                 }
             }
         }

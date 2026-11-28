@@ -54,27 +54,15 @@ async fn users(
     user: CurrentUser,
 ) -> ApiResult<Json<Vec<Recipient>>> {
     require_admin(&state, &user)?;
-    let emails: std::collections::HashMap<String, String> = sqlx::query_as::<_, (String, String)>(
-        "SELECT username, email FROM users WHERE email IS NOT NULL",
-    )
-    .fetch_all(&state.db)
-    .await?
-    .into_iter()
-    .collect();
-    Ok(Json(
-        state
-            .config
-            .users
-            .iter()
-            .map(|(username, user)| Recipient {
-                username: username.clone(),
-                display_name: user.display_name.clone(),
-                avatar: emails
-                    .get(username)
-                    .map(|email| crate::util::gravatar_url(email)),
-            })
-            .collect(),
-    ))
+    let mut recipients = Vec::new();
+    for (username, user) in &state.config.users {
+        recipients.push(Recipient {
+            username: username.clone(),
+            display_name: user.display_name.clone(),
+            avatar: crate::avatar::url_for(&state, username).await?,
+        });
+    }
+    Ok(Json(recipients))
 }
 
 async fn notify(
@@ -407,6 +395,61 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn uploaded_avatars_are_served_by_key_and_guarded() {
+        let state = setup().await;
+        let app = crate::api::router(state.clone());
+        let png = b"\x89PNG\r\n\x1a\nnot really a png but sniffed as one".to_vec();
+        let put = |user: &'static str, body: Vec<u8>| {
+            let app = app.clone();
+            async move {
+                app.oneshot(
+                    Request::builder()
+                        .method(Method::PUT)
+                        .uri("/api/v1/users/bob/avatar")
+                        .header("authorization", format!("Bearer {user}"))
+                        .body(Body::from(body))
+                        .unwrap(),
+                )
+                .await
+                .unwrap()
+            }
+        };
+        assert_eq!(
+            put("alice", png.clone()).await.status(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            put("bob", b"<svg/>".to_vec()).await.status(),
+            StatusCode::BAD_REQUEST
+        );
+        let reply = put("admin", png.clone()).await;
+        assert_eq!(reply.status(), StatusCode::OK);
+        let info: Value =
+            serde_json::from_slice(&to_bytes(reply.into_body(), 4096).await.unwrap()).unwrap();
+        assert_eq!(info["uploaded"], true);
+        let url = url::Url::parse(info["url"].as_str().unwrap()).unwrap();
+        // The image needs no bearer token: the key is the secret.
+        let image = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("{}?{}", url.path(), url.query().unwrap()))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(image.status(), StatusCode::OK);
+        assert_eq!(image.headers()["content-type"], "image/png");
+        assert_eq!(
+            to_bytes(image.into_body(), 4096).await.unwrap().to_vec(),
+            png
+        );
+        let (_, me) = send(&app, Method::GET, "/api/v1/me", "bob", Value::Null).await;
+        assert_eq!(me["avatar"], info["url"]);
     }
 
     #[tokio::test]

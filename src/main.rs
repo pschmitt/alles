@@ -9,6 +9,7 @@ mod actions;
 mod admin;
 mod api;
 mod auth;
+mod avatar;
 mod briefing;
 mod chat;
 mod config;

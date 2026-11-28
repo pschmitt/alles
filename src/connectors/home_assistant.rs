@@ -109,6 +109,46 @@ impl HomeAssistant {
         self.states.read().await.values().cloned().collect()
     }
 
+    /// The picture of a person entity (`entity_picture`), as bytes and type.
+    pub async fn person_picture(
+        &self,
+        entity_id: &str,
+    ) -> anyhow::Result<Option<(Vec<u8>, String)>> {
+        if !valid_entity_id(entity_id) {
+            bail!("invalid entity {entity_id}");
+        }
+        let state: Value = self
+            .http
+            .get(self.base.join(&format!("api/states/{entity_id}"))?)
+            .bearer_auth(&self.token)
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+        let Some(path) = state
+            .pointer("/attributes/entity_picture")
+            .and_then(Value::as_str)
+        else {
+            return Ok(None);
+        };
+        // Only pictures Home Assistant serves itself; never follow it elsewhere.
+        if !path.starts_with('/') || path.starts_with("//") {
+            return Ok(None);
+        }
+        let data = self
+            .http
+            .get(self.base.join(path.trim_start_matches('/'))?)
+            .bearer_auth(&self.token)
+            .send()
+            .await?
+            .error_for_status()?
+            .bytes()
+            .await?
+            .to_vec();
+        Ok(crate::avatar::sniff(&data).map(|kind| (data, kind.to_owned())))
+    }
+
     pub async fn set_watched(&self, watched: HashSet<String>) {
         *self.watched.write().await = watched;
     }

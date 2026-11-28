@@ -170,6 +170,9 @@ private fun Main(
             SettingsScreen(
                 user = state.snapshot?.user,
                 session = repository.session,
+                api = repository.api,
+                onAvatarChanged = { scope.launch { repository.refresh() } },
+                onMessage = { scope.launch { snackbar.showSnackbar(it) } },
                 onAdmin =
                     {
                             showSettings = false

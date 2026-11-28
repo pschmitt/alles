@@ -19,16 +19,17 @@ toggles an entity, runs a script or activates a scene that you pick from your
 Home Assistant; admins can also add tiles that call any service. **Settings**
 (in the menu behind your avatar) holds this browser's notifications and the
 compact sidebar, plus the settings your phones apply, such as notification
-delivery and location sharing. Changes are stored on the server and reach
-your other devices right away.
+delivery and location sharing. Changes are stored on the server and reach your
+other devices right away.
 
-Your avatar is your Gravatar when the email you sign in with has one, and your
-initials otherwise; the server sends the browser only a SHA-256 hash of the
-address. Open the menu behind your avatar and choose **Turn on notifications**
-to subscribe through your browser's Web Push service. The server operator must
-allow that service's endpoint hostname in `push.allowed_hosts`. Firefox and
-Safari can deliver through their own push services. Android can use an ntfy
-UnifiedPush distributor without Google Play.
+Your avatar is the photo you set under **Settings** (or an admin set for you);
+without one it is your Gravatar, then your Home Assistant person picture, then
+your initials. The server fetches Gravatar and Home Assistant pictures itself,
+so the browser never contacts either. Open the menu behind your avatar and
+choose **Turn on notifications** to subscribe through your browser's Web Push
+service. The server operator must allow that service's endpoint hostname in
+`push.allowed_hosts`. Firefox and Safari can deliver through their own push
+services. Android can use an ntfy UnifiedPush distributor without Google Play.
 
 Set `admin = true` in the intended account's table in the server-owned users
 file to grant admin access. Admin access defaults to off and is checked on

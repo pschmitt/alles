@@ -51,6 +51,9 @@ pub struct NextTask {
 pub struct Person {
     pub name: String,
     pub home: bool,
+    /// The picture of the Alles user behind this person entity, if any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub avatar: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -179,20 +182,22 @@ pub async fn build(state: &AppState, username: &str, tasks: &[Task]) -> Briefing
         // Everyone on the same Home Assistant who named their person entity
         // (shown by display name), then this user's extra `people`.
         let shared = config.home_assistant.as_deref().unwrap_or_default();
-        let mut entities: Vec<(String, Option<String>)> = state
+        let mut entities: Vec<(String, Option<String>, Option<&str>)> = state
             .config
             .users_of_home_assistant(shared)
             .filter_map(|name| {
                 let u = &state.config.users[name];
-                u.person.clone().map(|p| (p, Some(u.display_name.clone())))
+                u.person
+                    .clone()
+                    .map(|p| (p, Some(u.display_name.clone()), Some(name)))
             })
             .collect();
         for person in &config.people {
-            if !entities.iter().any(|(e, _)| e == person) {
-                entities.push((person.clone(), None));
+            if !entities.iter().any(|(e, ..)| e == person) {
+                entities.push((person.clone(), None, None));
             }
         }
-        for (person, display_name) in entities {
+        for (person, display_name, alles_user) in entities {
             if let Some(p) = ha.state(&person).await {
                 // First names read better ("Bob is out").
                 let name = display_name.unwrap_or_else(|| {
@@ -202,9 +207,14 @@ pub async fn build(state: &AppState, username: &str, tasks: &[Task]) -> Briefing
                         .map(str::to_owned)
                         .unwrap_or_else(|| person.trim_start_matches("person.").to_owned())
                 });
+                let avatar = match alles_user {
+                    Some(user) => crate::avatar::url_for(state, user).await.ok().flatten(),
+                    None => None,
+                };
                 people.push(Person {
                     name,
                     home: p.state == "home",
+                    avatar,
                 });
             }
         }
@@ -394,10 +404,12 @@ mod tests {
             Person {
                 name: "Alice".into(),
                 home: true,
+                avatar: None,
             },
             Person {
                 name: "Bob".into(),
                 home: false,
+                avatar: None,
             },
         ];
         let weather = Weather {

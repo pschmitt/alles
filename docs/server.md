@@ -49,6 +49,15 @@ Users can add toggle, script and scene tiles; only admins can add or change
 tiles that call an arbitrary Home Assistant service. Only the user can turn
 on location sharing; an admin can turn it off.
 
+## Avatars
+
+A user's picture is the first of: a photo uploaded in Alles (by them or an
+admin), their Gravatar for the email they sign in with, and the picture of
+their Home Assistant `person` entity. The server fetches the last two itself
+and caches them for a day. Apps load it from `/avatars/<key>`, a random key per
+user that changes when the picture does, so no bearer token is needed and
+neither the email hash nor Home Assistant reaches the client.
+
 ## Home Assistant users
 
 Set `home_assistant_token_file` for a user to a long-lived token created by

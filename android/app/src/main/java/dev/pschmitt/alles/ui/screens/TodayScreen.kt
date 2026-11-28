@@ -3,6 +3,7 @@ package dev.pschmitt.alles.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -42,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
@@ -121,6 +124,9 @@ fun TodayScreen(
                     }
                 }
             item { Tiles(snapshot, state, onOpenTasks) }
+            if (snapshot.briefing.people.isNotEmpty()) {
+                item { People(snapshot.briefing.people) }
+            }
             val quick =
                 snapshot.shortcuts.filter { it.pinned }.ifEmpty { snapshot.shortcuts.take(3) }
             if (quick.isNotEmpty()) {
@@ -249,6 +255,56 @@ private fun Tiles(snapshot: Snapshot, state: AppState, onOpenTasks: () -> Unit) 
                 else "Tasks today",
             modifier = Modifier.weight(1f).pressable(onClick = onOpenTasks, label = "Open tasks"),
         )
+    }
+}
+
+/** Who is home, with their Gravatar where they have an Alles account (as on the web). */
+@Composable
+private fun People(people: List<dev.pschmitt.alles.net.Person>) {
+    Column(Modifier.padding(top = 8.dp)) {
+        SectionLabel("Around the house")
+        Spacer(Modifier.height(10.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+        ) {
+            people.forEach { person ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier =
+                        Modifier.clip(CircleShape)
+                            .background(Alles.Surface)
+                            .padding(start = 5.dp, end = 14.dp, top = 5.dp, bottom = 5.dp),
+                ) {
+                    Avatar(
+                        person.name,
+                        person.avatar,
+                        34.dp,
+                        modifier =
+                            Modifier.border(
+                                    BorderStroke(
+                                        2.dp,
+                                        if (person.home) Alles.Lime else Alles.Faint,
+                                    ),
+                                    CircleShape,
+                                )
+                                .graphicsLayer { alpha = if (person.home) 1f else 0.6f },
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        person.name,
+                        color = Alles.Text,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        if (person.home) "home" else "away",
+                        color = Alles.Muted,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+        }
     }
 }
 

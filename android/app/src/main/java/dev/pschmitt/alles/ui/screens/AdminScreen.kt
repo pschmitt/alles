@@ -67,6 +67,7 @@ import dev.pschmitt.alles.net.Profile
 import dev.pschmitt.alles.net.Recipient
 import dev.pschmitt.alles.net.SentLocation
 import dev.pschmitt.alles.ui.components.Avatar
+import dev.pschmitt.alles.ui.components.AvatarEditor
 import dev.pschmitt.alles.ui.components.HomeEditor
 import dev.pschmitt.alles.ui.components.ManagedSettingsCard
 import dev.pschmitt.alles.ui.components.SectionLabel
@@ -357,6 +358,11 @@ private fun ManageScreen(
                     Text(name, color = Alles.Text, style = MaterialTheme.typography.headlineSmall)
                 }
             }
+        }
+        item {
+            Text("Photo", style = MaterialTheme.typography.titleLarge, color = Alles.Text)
+            Spacer(Modifier.height(8.dp))
+            AvatarEditor(user, name, api, onChanged, onMessage)
         }
         val current = profile
         if (current == null) {

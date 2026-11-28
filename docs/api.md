@@ -10,10 +10,14 @@ All `/api/v1` routes except `/auth/token` need `Authorization: Bearer
 | `GET` | `/auth/callback` | OIDC redirect; ends at `alles://auth?code=…&state=…` |
 | `POST` | `/api/v1/auth/token` | `{code, codeVerifier, deviceName}` → `{token, user}` |
 | `POST` | `/api/v1/auth/logout` | Forget this device |
-| `GET` | `/api/v1/me` | User, which connectors are set up, and a Gravatar `avatar` URL once the user has signed in with an email |
+| `GET` | `/api/v1/me` | User, which connectors are set up, and their `avatar` URL |
 | `GET` | `/api/v1/snapshot` | Briefing, shortcuts, tasks, health, profile `settings` and `profileVersion`; honours `If-None-Match` |
 | `GET` | `/api/v1/users/{username}/profile` | That user or an admin: `{username, version, updatedAt, updatedBy, shortcuts, settings}` |
 | `PUT` | `/api/v1/users/{username}/profile` | That user or an admin: `{version, shortcuts?, settings?}` replaces the given sections; a stale `version` answers 409 |
+| `GET` | `/api/v1/users/{username}/avatar` | That user or an admin: `{url, uploaded}` |
+| `PUT` | `/api/v1/users/{username}/avatar` | That user or an admin: the photo as the body (PNG, JPEG, WebP or GIF, up to 512 KB) |
+| `DELETE` | `/api/v1/users/{username}/avatar` | That user or an admin: drop the photo; Gravatar or Home Assistant take over |
+| `GET` | `/avatars/{key}` | No token: the picture behind an `avatar` URL, or 404 |
 | `GET` | `/api/v1/users/{username}/entities` | That user or an admin: `[{entityId, name, state}]` from their Home Assistant, for tile editors |
 | `POST` | `/api/v1/actions` | One outbox entry, see [sync.md](sync.md) |
 | `GET` | `/api/v1/events` | Server-sent events, see [push.md](push.md) |
@@ -31,7 +35,7 @@ All `/api/v1` routes except `/auth/token` need `Authorization: Bearer
 
 | Method | Endpoint | Access and request |
 | --- | --- | --- |
-| GET | `/api/v1/admin/users` | Admin. Lists recipient usernames, display names and Gravatar `avatar` URLs. |
+| GET | `/api/v1/admin/users` | Admin. Lists recipient usernames, display names and `avatar` URLs. |
 | POST | `/api/v1/admin/notify` | Admin. Takes nonempty `users`, `title`, and `body`. |
 | POST | `/api/v1/admin/location` | Admin. Takes `recipient` as a username. |
 | GET | `/api/v1/admin/location` | Admin. Lists the caller's unexpired requests and any shared coordinates. |

@@ -40,14 +40,14 @@ icons; [`assets/icon.svg`](../assets/icon.svg) is the same artwork as SVG.
 
 ## Settings
 
-Tap your avatar on Today and choose **Settings**. It shows your Gravatar, or
-your initial when the sign-in email has none, and holds notification delivery,
-location sharing, app updates, sign-out and the version. The
-`alles://settings` and `alles://location` links open it. Notification
-delivery and location sharing are stored in your profile on the server: the
-web Settings page shows them too, an admin can change them, and the phone
-applies changes at its next sync. A change made on the phone while offline is
-sent when it is back online.
+Tap your avatar on Today and choose **Settings**. **Set photo** picks your
+picture (otherwise Alles uses your Gravatar, then your Home Assistant picture,
+then your initial). Settings also holds notification delivery, location
+sharing, app updates, sign-out and the version. The `alles://settings` and
+`alles://location` links open it. Notification delivery and location sharing
+are stored in your profile on the server: the web Settings page shows them
+too, an admin can change them, and the phone applies changes at its next sync.
+A change made on the phone while offline is sent when it is back online.
 
 ## Home and Admin
 
