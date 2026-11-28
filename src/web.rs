@@ -38,6 +38,27 @@ pub fn routes() -> Router<AppState> {
                 )
             }),
         )
+        .route(
+            "/icons/icon-192.png",
+            get(|| async { asset("image/png", include_bytes!("../web/icons/icon-192.png")) }),
+        )
+        .route(
+            "/icons/icon-512.png",
+            get(|| async { asset("image/png", include_bytes!("../web/icons/icon-512.png")) }),
+        )
+        .route(
+            "/icons/maskable-512.png",
+            get(|| async { asset("image/png", include_bytes!("../web/icons/maskable-512.png")) }),
+        )
+        .route(
+            "/icons/apple-touch-icon.png",
+            get(|| async {
+                asset(
+                    "image/png",
+                    include_bytes!("../web/icons/apple-touch-icon.png"),
+                )
+            }),
+        )
         .route("/", get(index))
         .route("/home", get(index))
         .route("/tasks", get(index))

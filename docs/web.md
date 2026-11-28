@@ -4,8 +4,18 @@ Open the configured HTTPS `public_url` to sign in. The browser uses the same
 OIDC client and account allow list as Android. It shows your briefing, Home
 Assistant shortcuts, Todoist tasks, and Hermes conversations. The browser
 keeps the last dashboard and chat history locally and replays queued shortcuts
-and task actions when connected. Signing out clears those caches. Home, Tasks,
-Chat, individual conversations, and Admin have bookmarkable URLs.
+and task actions when connected. Signing out clears those caches and the
+stored session. Home, Tasks, Chat, individual conversations, and Admin have
+bookmarkable URLs.
+
+Alles is an installable web app: choose **Install Alles** in Settings (or your
+browser's Install or Add to Home Screen item) to get its own window, icon and
+shortcuts to Home, Tasks and Chat. It stays signed in until you sign out and
+works offline: the app shell, fonts, icons and avatars are cached, the last
+dashboard, tasks and chats are kept on the device, and taps on tiles and tasks
+are queued until the connection returns. Pages that need the server, such as
+Admin and phone settings, say so while offline. When a new version is out,
+Alles offers to reload into it.
 
 On wide screens the sections sit in a side rail; **Collapse** at its foot (or
 the `[` key) shrinks it to icons, and the browser remembers the choice. On

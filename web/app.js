@@ -39,6 +39,7 @@ const icons = {
   repeat: "M17 2l3 3-3 3M4 11V9a4 4 0 0 1 4-4h12M7 22l-3-3 3-3M20 13v2a4 4 0 0 1-4 4H4",
   alert: "M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M12 8v5M12 16.5v.01",
   collapse: "M11 17l-5-5 5-5M18 17l-5-5 5-5",
+  camera: "M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1zM8.5 13.5a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0",
   sparkle: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.7 2.3L22 19l-2.3.7L19 22l-.7-2.3L16 19l2.3-.7z",
 };
 const iconAliases = {light: "bulb", heating: "thermometer", ac: "snow", temperature: "thermometer"};
@@ -157,7 +158,16 @@ const confirmDialog = (title, body, action) => new Promise(resolve => {
 const store = window.localStorage;
 const session = window.sessionStorage;
 const authKey = "alles.session";
-let token = session.getItem(authKey);
+// The session survives closing the tab or the installed app; Sign out clears
+// it. Older versions kept it per tab: move it over once.
+for (const name of [authKey, "alles.user", "alles.push"]) {
+  try {
+    const old = session.getItem(name);
+    if (old && !store.getItem(name)) store.setItem(name, old);
+    session.removeItem(name);
+  } catch {}
+}
+let token = store.getItem(authKey);
 let snapshot, username, view, conversation, eventController;
 let fetchedAt = 0;
 let liveConnected = false;
@@ -243,8 +253,8 @@ async function finishSignIn() {
     method: "POST", body: {code: query.get("code"), codeVerifier: saved.verifier, deviceName: "Alles Web"}
   });
   token = result.token;
-  session.setItem(authKey, token);
-  session.setItem("alles.user", result.user.username);
+  store.setItem(authKey, token);
+  store.setItem("alles.user", result.user.username);
 }
 
 function showAccount(signedIn) {
@@ -259,8 +269,8 @@ function forgetAccount() {
     for (const name of ["snapshot", "outbox", "conversations", "recipient"]) store.removeItem(key(name));
     for (const name of Object.keys(store)) if (name.startsWith(key("chat."))) store.removeItem(name);
   }
-  session.removeItem(authKey);
-  session.removeItem("alles.user");
+  store.removeItem(authKey);
+  store.removeItem("alles.user");
   token = username = snapshot = conversation = undefined;
   recipients = [];
   recipientsLoaded = false;
@@ -566,7 +576,7 @@ const onStates = new Set(["on", "open", "playing", "home", "unlocked", "heat", "
 function renderHome(content) {
   const head = node("div", null, "page-head");
   head.append(node("h1", "Home", "page-title"));
-  if (snapshot.user.connectors.homeAssistant) {
+  if (snapshot.user.connectors.homeAssistant && (navigator.onLine || editingHome)) {
     head.append(button(editingHome ? "Done" : "Edit", () => {
       editingHome = !editingHome;
       if (!editingHome) void refresh().catch(() => {});
@@ -1112,7 +1122,7 @@ function renderSent() {
 /* ---------- Profiles: Home tiles and settings, for yourself or (admins) anyone ---------- */
 const tileIcons = ["bulb", "moon", "sun", "home", "thermometer", "snow", "lock", "music", "coffee", "cart", "bolt"];
 const tileColors = ["lime", "coral", "sky", "sun", "surface"];
-const toggleDomains = ["light", "switch", "fan", "input_boolean", "cover", "media_player", "climate", "humidifier", "siren", "valve", "vacuum", "automation"];
+const toggleDomains = ["light", "switch", "fan", "input_boolean", "cover", "media_player", "climate", "humidifier", "siren", "valve", "vacuum"];
 const actionKinds = [
   {kind: "toggle", label: "Toggle", hint: "Turn a light, switch or device on and off.", domains: toggleDomains},
   {kind: "script", label: "Script", hint: "Run a Home Assistant script.", domains: ["script"]},
@@ -1450,7 +1460,14 @@ function editTile({user, tile, admin, onSave, onDelete}) {
  */
 function avatarEditor({user, name, onChanged}) {
   const wrap = node("div", null, "avatar-editor");
+  // The photo is the button: tap it to choose a new one.
+  const pick = node("button", null, "avatar-pick");
+  pick.type = "button";
   const picture = node("span", null, "face large");
+  const badge = node("span", null, "avatar-badge");
+  badge.append(icon("camera"));
+  pick.append(picture, badge);
+  pick.onclick = () => file.click();
   const actions = node("div", null, "avatar-actions");
   const file = node("input");
   file.type = "file";
@@ -1461,13 +1478,15 @@ function avatarEditor({user, name, onChanged}) {
   const draw = () => {
     picture.classList.remove("has-photo");
     face(picture, name, info.url);
-    actions.replaceChildren(button(info.uploaded ? "Change photo" : "Set photo", () => file.click(), "button small-button", "plus"));
+    pick.setAttribute("aria-label", info.uploaded ? `Change ${name}'s photo` : `Set a photo for ${name}`);
+    pick.title = info.uploaded ? "Change photo" : "Set photo";
+    actions.replaceChildren();
     if (info.uploaded) actions.append(button("Remove photo", async () => {
       info = await json(path, {method: "DELETE"});
       draw();
       toast("Photo removed");
       onChanged?.(info);
-    }, "button ghost small-button danger-text", "trash"));
+    }, "button ghost small-button danger-text"));
   };
   file.onchange = () => run(async () => {
     const chosen = file.files?.[0];
@@ -1484,7 +1503,7 @@ function avatarEditor({user, name, onChanged}) {
     toast("Photo updated");
     onChanged?.(info);
   });
-  wrap.append(picture, actions, file);
+  wrap.append(pick, actions, file);
   draw();
   void json(path).then(result => { info = result; draw(); }).catch(() => {});
   return wrap;
@@ -1581,7 +1600,7 @@ function renderSettings(content) {
   const browserTitle = node("h2");
   browserTitle.append(icon("bell"), document.createTextNode("This browser"));
   browser.append(browserTitle, node("p", "Show notifications from Alles here, also while this tab is closed."));
-  const pushOn = session.getItem("alles.push") === "enabled";
+  const pushOn = store.getItem("alles.push") === "enabled";
   const pushRow = node("label", null, "switch-row");
   const pushToggle = node("input");
   pushToggle.type = "checkbox";
@@ -1591,7 +1610,7 @@ function renderSettings(content) {
   pushText.append(node("strong", "Notifications"), node("small", "Uses your browser's push service."));
   pushRow.append(pushText, pushToggle);
   pushToggle.onchange = () => run(async () => {
-    try { await toggleNotifications(); } finally { pushToggle.checked = session.getItem("alles.push") === "enabled"; }
+    try { await toggleNotifications(); } finally { pushToggle.checked = store.getItem("alles.push") === "enabled"; }
   });
   const railRow = node("label", null, "switch-row");
   const railToggle = node("input");
@@ -1603,6 +1622,17 @@ function renderSettings(content) {
   railRow.append(railText, railToggle);
   railToggle.onchange = () => setRail(railToggle.checked);
   browser.append(pushRow, railRow);
+  if (!installed()) {
+    const installRow = node("div", null, "switch-row");
+    const installText = node("span");
+    installText.append(node("strong", "Install Alles"), node("small", installPrompt
+      ? "Add Alles to your home screen or app list. It opens in its own window and works offline."
+      : isIos() ? "In Safari, tap Share, then Add to Home Screen."
+      : "Use your browser's Install app or Add to Home screen menu item."));
+    installRow.append(installText);
+    if (installPrompt) installRow.append(button("Install", install, "button primary", "plus"));
+    browser.append(installRow);
+  }
   grid.append(browser);
 
   const phones = node("div");
@@ -1625,12 +1655,15 @@ function renderSettings(content) {
   void loadProfile(user.username).then(stored => {
     if (!phones.isConnected) return;
     phones.replaceChildren(phoneSettings({user: user.username, stored, self: true, displayName: user.displayName}));
-  }).catch(error => { phones.replaceChildren(node("p", error.message, "muted")); });
+  }).catch(error => {
+    phones.replaceChildren(navigator.onLine ? node("p", error.message, "muted") : offlineNotice("Phone settings need a connection."));
+  });
 }
 
 /** /manage/<user>: an admin edits someone's Home tiles and phone settings. */
 async function renderManage(content) {
   const target = managedUser;
+  if (!navigator.onLine) { content.replaceChildren(node("h1", "Manage", "page-title"), offlineNotice()); return; }
   content.replaceChildren(loading());
   if (!recipients.length) recipients = await json("/admin/users");
   const stored = await loadProfile(target);
@@ -1665,6 +1698,49 @@ async function renderManage(content) {
   content.append(settingsSlot);
 }
 
+/* ---------- Installed app (PWA) ---------- */
+let installPrompt = null;
+window.addEventListener("beforeinstallprompt", event => {
+  event.preventDefault();
+  installPrompt = event;
+  if (view === "settings") render();
+});
+window.addEventListener("appinstalled", () => { installPrompt = null; toast("Alles is installed"); });
+const installed = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const isIos = () => /iphone|ipad|ipod/i.test(navigator.userAgent);
+async function install() {
+  if (!installPrompt) return;
+  installPrompt.prompt();
+  await installPrompt.userChoice.catch(() => null);
+  installPrompt = null;
+  render();
+}
+// A new version waits until every tab closes; offer to switch right away.
+void worker?.then(registration => {
+  if (!registration) return;
+  const offer = waiting => {
+    if (!waiting || !navigator.serviceWorker.controller) return;
+    toast("A new version of Alles is ready.", "info", [{id: "reload", title: "Reload", command: "update_app"}]);
+  };
+  offer(registration.waiting);
+  registration.addEventListener("updatefound", () => {
+    const next = registration.installing;
+    next?.addEventListener("statechange", () => { if (next.state === "installed") offer(next); });
+  });
+  // Installed apps stay open for days: look for a new version now and then.
+  setInterval(() => registration.update().catch(() => {}), 60 * 60 * 1000);
+});
+let reloading = false;
+// Only a replaced worker means new code; the first install just takes over.
+const hadController = !!navigator.serviceWorker?.controller;
+navigator.serviceWorker?.addEventListener("controllerchange", () => {
+  if (reloading || !hadController) return;
+  reloading = true;
+  location.reload();
+});
+const offlineNotice = (title = "You're offline.") =>
+  empty("cloud", title, "This page needs a connection. Your dashboard, tasks and chats still work from the saved copy.");
+
 /* ---------- Notification buttons ---------- */
 // The same commands as Alles for Android (push/NotificationActions.kt).
 const updateAction = {id: "update", title: "Update now", command: "update_app"};
@@ -1677,9 +1753,9 @@ async function runCommand(command, args = {}) {
   if (command === "update_app") {
     const registration = await navigator.serviceWorker?.getRegistration();
     await registration?.update().catch(() => {});
-    if (registration?.waiting) registration.waiting.postMessage("skip-waiting");
     toast("Updating Alles…", "info");
-    setTimeout(() => location.reload(), 600);
+    if (registration?.waiting) registration.waiting.postMessage("skip-waiting");
+    else setTimeout(() => location.reload(), 600);
   } else if (command === "open_url") {
     const url = args.url ?? "";
     const path = url.startsWith("alles://") ? `/${url.slice("alles://".length)}` : null;
@@ -1709,10 +1785,10 @@ async function toggleNotifications() {
   if (!registration) throw new Error("Notifications could not start.");
   const active = await navigator.serviceWorker.ready;
   const existing = await active.pushManager.getSubscription();
-  if (existing && session.getItem("alles.push") === "enabled") {
+  if (existing && store.getItem("alles.push") === "enabled") {
     await api("/push/subscriptions", {method: "DELETE"});
     await existing.unsubscribe();
-    session.removeItem("alles.push");
+    store.removeItem("alles.push");
     toast("Notifications turned off", "info");
     return;
   }
@@ -1722,7 +1798,7 @@ async function toggleNotifications() {
   const subscription = existing ?? await active.pushManager.subscribe({userVisibleOnly: true, applicationServerKey});
   const {endpoint, keys} = subscription.toJSON();
   await api("/push/subscriptions", {method: "POST", body: {endpoint, ...keys}});
-  session.setItem("alles.push", "enabled");
+  store.setItem("alles.push", "enabled");
   toast("Notifications turned on");
 }
 
@@ -1758,11 +1834,11 @@ async function live() {
 $("#sign-in").onclick = () => run(signIn, $("#sign-in"));
 async function signOut() {
   await api("/auth/logout", {method: "POST"});
-  if (session.getItem("alles.push") === "enabled") {
+  if (store.getItem("alles.push") === "enabled") {
     void worker?.then(registration => registration?.pushManager.getSubscription())
       .then(subscription => subscription?.unsubscribe()).catch(() => {});
   }
-  session.removeItem("alles.push");
+  store.removeItem("alles.push");
   forgetAccount();
 }
 $("#logout").replaceChildren(icon("logout"), document.createTextNode("Sign out"));
@@ -1803,6 +1879,12 @@ setRail(railSaved === "collapsed", false);
 
 async function renderRoute() {
   if (!token) return;
+  if (view === "admin" && snapshot?.user.admin && !navigator.onLine) {
+    renderedView = view;
+    markNav();
+    $("#view").replaceChildren(node("h1", "Admin", "page-title"), offlineNotice());
+    return;
+  }
   if (view === "admin" && snapshot?.user.admin) {
     const data = await Promise.all([json("/admin/users"), json("/admin/location")]);
     if (!token || view !== "admin") return;
@@ -1841,13 +1923,23 @@ window.addEventListener("popstate", () => {
   composingChat = false;
   void run(renderRoute);
 });
-window.addEventListener("online", () => { updateSync(); void flush(); void run(refreshRequests); });
-window.addEventListener("offline", () => { updateSync(); toast("You're offline. Actions sync when you reconnect.", "info"); });
+window.addEventListener("online", () => {
+  updateSync();
+  void flush();
+  void run(refreshRequests);
+  void refresh().catch(() => {});
+  if (["admin", "manage", "settings", "home"].includes(view)) void run(renderRoute);
+});
+window.addEventListener("offline", () => {
+  updateSync();
+  toast("You're offline. Actions sync when you reconnect.", "info");
+  if (["admin", "manage", "home"].includes(view) && !editingHome) void run(renderRoute);
+});
 void run(async () => {
   showAccount(false);
   try { await finishSignIn(); } catch (error) { toast(error.message, "error"); }
   if (!token) return;
-  username = session.getItem("alles.user");
+  username = store.getItem("alles.user");
   if (!username) { forgetAccount(); return; }
   snapshot = read(key("snapshot"), undefined);
   setRoute(location.pathname);

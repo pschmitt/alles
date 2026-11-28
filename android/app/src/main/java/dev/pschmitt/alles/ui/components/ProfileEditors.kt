@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -101,7 +102,6 @@ private val toggleDomains =
         "siren",
         "valve",
         "vacuum",
-        "automation",
     )
 
 private enum class Kind(
@@ -912,17 +912,41 @@ fun AvatarEditor(
             }
         }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Avatar(name, info?.url, 64.dp)
-        Spacer(Modifier.width(14.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextAction(if (info?.uploaded == true) "Change photo" else "Set photo", Alles.Lime) {
-                picker.launch(
-                    androidx.activity.result.PickVisualMediaRequest(
-                        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
-                            .ImageOnly
-                    )
+        // The photo is the button: tap it to choose a new one (as on the web).
+        val choose = {
+            picker.launch(
+                androidx.activity.result.PickVisualMediaRequest(
+                    androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
+                        .ImageOnly
+                )
+            )
+        }
+        Box(
+            Modifier.pressable(
+                onClick = choose,
+                label = if (info?.uploaded == true) "Change photo" else "Set photo",
+            )
+        ) {
+            Avatar(name, info?.url, 64.dp)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier =
+                    Modifier.align(Alignment.BottomEnd)
+                        .size(24.dp)
+                        .border(BorderStroke(2.dp, Alles.Surface), CircleShape)
+                        .clip(CircleShape)
+                        .background(Alles.Lime),
+            ) {
+                Icon(
+                    Icons.Rounded.PhotoCamera,
+                    null,
+                    tint = Alles.Ink,
+                    modifier = Modifier.size(14.dp),
                 )
             }
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (info?.uploaded == true) {
                 TextAction("Remove photo", Alles.Coral) {
                     scope.launch {

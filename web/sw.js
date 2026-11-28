@@ -1,21 +1,74 @@
-const cacheName = "alles-shell-v9";
-const shell = ["/", "/app.js", "/app.css", "/brand.ttf", "/inter.ttf", "/icon.svg", "/manifest.webmanifest", "/vendor/leaflet/leaflet.js", "/vendor/leaflet/leaflet.css"];
+// Offline support. The app shell is precached; pages and app code are
+// network-first (fresh when online, cached copy within 4 s when not); fonts,
+// icons and the map library are cache-first; avatars are served from cache
+// and refreshed in the background. API data is cached by the app itself.
+const cacheName = "alles-shell-v10";
+const avatarCache = "alles-avatars-v1";
+const code = ["/", "/app.js", "/app.css", "/manifest.webmanifest"];
+const assets = [
+  "/brand.ttf", "/inter.ttf", "/icon.svg",
+  "/icons/icon-192.png", "/icons/icon-512.png", "/icons/maskable-512.png", "/icons/apple-touch-icon.png",
+  "/vendor/leaflet/leaflet.js", "/vendor/leaflet/leaflet.css",
+];
 self.addEventListener("install", event => {
-  event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(shell)));
+  event.waitUntil(caches.open(cacheName).then(cache => cache.addAll([...code, ...assets])));
 });
 self.addEventListener("activate", event => {
-  event.waitUntil(caches.keys().then(keys => Promise.all(
-    keys.filter(key => key.startsWith("alles-shell-") && key !== cacheName).map(key => caches.delete(key))
-  )));
+  event.waitUntil((async () => {
+    const keep = new Set([cacheName, avatarCache]);
+    for (const key of await caches.keys()) {
+      if (key.startsWith("alles-") && !keep.has(key)) await caches.delete(key);
+    }
+    // Control the page that installed us, so it works offline right away.
+    await self.clients.claim();
+  })());
 });
+const appPage = path => ["/", "/home", "/tasks", "/chat", "/admin", "/settings"].includes(path)
+  || /^\/manage\/[^/]+$/.test(path)
+  || /^\/chat\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(path);
+
+async function networkFirst(request, key) {
+  const cache = await caches.open(cacheName);
+  const network = fetch(request).then(response => {
+    if (response.ok) void cache.put(key, response.clone());
+    return response;
+  });
+  const timeout = new Promise(resolve => setTimeout(resolve, 4000));
+  try {
+    const response = await Promise.race([network, timeout]);
+    if (response) return response;
+  } catch {}
+  return (await cache.match(key)) ?? network;
+}
+async function cacheFirst(request, name, refresh) {
+  const cache = await caches.open(name);
+  const cached = await cache.match(request);
+  const network = fetch(request).then(response => {
+    if (response.ok) void cache.put(request, response.clone());
+    return response;
+  });
+  if (cached) {
+    if (refresh) network.catch(() => {});
+    return cached;
+  }
+  return network;
+}
+
 self.addEventListener("fetch", event => {
-  const url = new URL(event.request.url);
-  if (event.request.method !== "GET" || url.origin !== location.origin) return;
-  const appPage = ["/home", "/tasks", "/chat", "/admin", "/settings"].includes(url.pathname)
-    || /^\/manage\/[^/]+$/.test(url.pathname)
-    || /^\/chat\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(url.pathname);
-  if (!shell.includes(url.pathname) && !appPage) return;
-  event.respondWith(fetch(event.request).catch(async () => (await caches.open(cacheName)).match(appPage ? "/" : url.pathname)));
+  const {request} = event;
+  const url = new URL(request.url);
+  if (request.method !== "GET" || url.origin !== location.origin) return;
+  // Only app pages: sign-in (/auth/...) and other navigations go to the network.
+  if (appPage(url.pathname) && (request.mode === "navigate" || request.destination === "document")) {
+    // Every app page is the same document; the router reads the path.
+    event.respondWith(networkFirst(request, "/"));
+  } else if (code.includes(url.pathname)) {
+    event.respondWith(networkFirst(request, url.pathname));
+  } else if (assets.includes(url.pathname)) {
+    event.respondWith(cacheFirst(request, cacheName, false));
+  } else if (url.pathname.startsWith("/avatars/")) {
+    event.respondWith(cacheFirst(request, avatarCache, true));
+  }
 });
 self.addEventListener("push", event => {
   let payload;

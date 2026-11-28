@@ -38,7 +38,8 @@ when the network returns.
   background, plus `POST /api/v1/notify` for automations. [Push](docs/push.md)
 - **Web app**: briefing, shortcuts, tasks, and chat at the server URL, styled
   like the Android app: a collapsible side rail on wide screens, a floating
-  bar on phones, an offline dashboard and browser notifications.
+  bar on phones; installable as an app that works offline, with browser
+  notifications.
   [Web and admin](docs/web.md)
 - **Avatars**: your own photo, else your Gravatar, else your Home Assistant
   picture, served by the server. [Server](docs/server.md#avatars)
