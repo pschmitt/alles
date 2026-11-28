@@ -101,7 +101,12 @@ fun TodayScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
                 ) {
-                    SyncPill(state.online, state.fetchedAt, state.pending.size)
+                    SyncPill(
+                        state.online,
+                        state.fetchedAt,
+                        state.pending.size,
+                        serverDown = state.serverDown,
+                    )
                     Spacer(Modifier.weight(1f))
                     Box(
                         contentAlignment = Alignment.Center,

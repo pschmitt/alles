@@ -144,6 +144,8 @@ const run = async (action, control) => {
   try {
     await action();
   } catch (error) {
+    // Unreachable server: the reconnect notice already said so.
+    if (serverDown && (!error.status || error.status >= 502)) return;
     toast(error.message || "Something went wrong.", "error");
   } finally {
     if (control) control.disabled = false;
@@ -177,6 +179,10 @@ let token = store.getItem(authKey);
 let snapshot, username, view, conversation, eventController;
 let fetchedAt = 0;
 let liveConnected = false;
+// The server can be unreachable while the device is online (a restart, a
+// proxy's 502): treat that exactly like being offline.
+let serverDown = false;
+const online = () => navigator.onLine && !serverDown;
 let firstToday = true;
 let composingChat = false;
 let selectedRecipient;
@@ -228,9 +234,17 @@ const outbox = () => read(key("outbox"), []);
 async function api(path, {method = "GET", body, signal} = {}) {
   const headers = token ? {Authorization: `Bearer ${token}`} : {};
   if (body !== undefined) headers["Content-Type"] = "application/json";
-  const response = await fetch(`/api/v1${path}`, {
-    method, headers, signal, cache: "no-store", body: body === undefined ? undefined : JSON.stringify(body)
-  });
+  let response;
+  try {
+    response = await fetch(`/api/v1${path}`, {
+      method, headers, signal, cache: "no-store", body: body === undefined ? undefined : JSON.stringify(body)
+    });
+  } catch (error) {
+    if (error.name !== "AbortError" && navigator.onLine) setServerDown(true);
+    throw error;
+  }
+  // 502-504 come from the proxy while Alles restarts, not from Alles itself.
+  setServerDown([502, 503, 504].includes(response.status));
   if (!response.ok) {
     const detail = await response.json().catch(() => ({}));
     throw Object.assign(new Error(detail.message || `Request failed (${response.status})`), {status: response.status});
@@ -298,10 +312,10 @@ function updateSync() {
   const pill = $("#sync");
   if (!pill) return;
   const pending = username ? outbox().length : 0;
-  const online = navigator.onLine;
   let state, text;
-  if (!online && pending) [state, text] = ["offline", `Offline · ${pending} queued`];
-  else if (!online) [state, text] = ["offline", `Offline · ${ago(fetchedAt)}`];
+  const label = navigator.onLine ? "Reconnecting" : "Offline";
+  if (!online() && pending) [state, text] = ["offline", `${label} · ${pending} queued`];
+  else if (!online()) [state, text] = ["offline", `${label} · ${ago(fetchedAt)}`];
   else if (pending) [state, text] = ["pending", `Syncing ${pending}…`];
   else if (liveConnected) [state, text] = ["live", fetchedAt ? `Synced ${ago(fetchedAt)}` : "Live"];
   else [state, text] = ["idle", fetchedAt ? `Updated ${ago(fetchedAt)}` : "Connecting…"];
@@ -590,7 +604,7 @@ const onStates = new Set(["on", "open", "playing", "home", "unlocked", "heat", "
 function renderHome(content) {
   const head = node("div", null, "page-head");
   head.append(node("h1", "Home", "page-title"));
-  if (snapshot.user.connectors.homeAssistant && (navigator.onLine || editingHome)) {
+  if (snapshot.user.connectors.homeAssistant && (online() || editingHome)) {
     head.append(button(editingHome ? "Done" : "Edit", () => {
       editingHome = !editingHome;
       if (!editingHome) void refresh().catch(() => {});
@@ -798,7 +812,7 @@ async function taskSheet(id) {
     if (!cached) {
       body.replaceChildren(node("h2", "Task"), error.status === 404
         ? empty("tasks", "This task is gone.", "It was completed or deleted in Todoist.")
-        : navigator.onLine ? empty("alert", "Couldn't load this task.", error.message) : offlineNotice());
+        : online() ? empty("alert", "Couldn't load this task.", error.message) : offlineNotice());
       const done = button("Close", close, "button");
       body.append(done);
       return;
@@ -1925,14 +1939,14 @@ function renderSettings(content) {
     if (!phones.isConnected) return;
     phones.replaceChildren(phoneSettings({user: user.username, stored, self: true, displayName: user.displayName}));
   }).catch(error => {
-    phones.replaceChildren(navigator.onLine ? node("p", error.message, "muted") : offlineNotice("Phone settings need a connection."));
+    phones.replaceChildren(online() ? node("p", error.message, "muted") : offlineNotice("Phone settings need a connection."));
   });
 }
 
 /** /manage/<user>: an admin edits someone's Home tiles and phone settings. */
 async function renderManage(content) {
   const target = managedUser;
-  if (!navigator.onLine) { content.replaceChildren(node("h1", "Manage", "page-title"), offlineNotice()); return; }
+  if (!online()) { content.replaceChildren(node("h1", "Manage", "page-title"), offlineNotice()); return; }
   content.replaceChildren(loading());
   if (!recipients.length) recipients = await json("/admin/users");
   const stored = await loadProfile(target);
@@ -2199,7 +2213,7 @@ function openPalette() {
   dialog.showModal();
   $("#pal-input").focus();
   // Admins get people from the server; refresh them in the background.
-  if (snapshot?.user.admin && !recipients.length && navigator.onLine) {
+  if (snapshot?.user.admin && !recipients.length && online()) {
     void json("/admin/users").then(list => { recipients = list; if (dialog.open) { palCompute(); palRender(); } }).catch(() => {});
   }
 }
@@ -2395,26 +2409,26 @@ function tileMenu(shortcut) {
     next.splice(index + delta, 0, item);
     return next;
   });
-  const online = navigator.onLine;
+  const connected = online();
   return [
     {label: "Run", icon: shortcut.icon, run: () => enqueue("run_shortcut", {shortcutId: shortcut.id})},
     "-",
-    {label: "Edit tile…", icon: "bulb", disabled: !online, run: () => editTile({user: username, tile: bareTile(shortcut), admin: snapshot.user.admin,
+    {label: "Edit tile…", icon: "bulb", disabled: !connected, run: () => editTile({user: username, tile: bareTile(shortcut), admin: snapshot.user.admin,
       onSave: tile => saveOwnTiles(list => list.map(item => item.id === tile.id ? tile : item), "Tile saved"),
       onDelete: () => saveOwnTiles(list => list.filter(item => item.id !== shortcut.id), "Tile removed")})},
-    {label: shortcut.pinned ? "Unpin from Quick actions" : "Pin to Quick actions", icon: "sun", disabled: !online,
+    {label: shortcut.pinned ? "Unpin from Quick actions" : "Pin to Quick actions", icon: "sun", disabled: !connected,
       run: () => saveOwnTiles(list => list.map(item => item.id === shortcut.id ? {...item, pinned: !item.pinned} : item))},
-    {label: "Move earlier", icon: "back", disabled: !online || index <= 0, run: () => move(-1)},
-    {label: "Move later", icon: "repeat", disabled: !online || index >= tiles.length - 1, run: () => move(1)},
+    {label: "Move earlier", icon: "back", disabled: !connected || index <= 0, run: () => move(-1)},
+    {label: "Move later", icon: "repeat", disabled: !connected || index >= tiles.length - 1, run: () => move(1)},
     "-",
-    {label: "Remove from Home", icon: "trash", danger: true, disabled: !online, run: async () => {
+    {label: "Remove from Home", icon: "trash", danger: true, disabled: !connected, run: async () => {
       if (!await confirmDialog(`Remove ${shortcut.title}?`, "The tile disappears from Home on all your devices. Add it again with Edit.", "Remove")) return;
       await saveOwnTiles(list => list.filter(item => item.id !== shortcut.id), "Tile removed");
     }},
   ];
 }
 function taskMenu(task) {
-  const online = navigator.onLine;
+  const connected = online();
   const patch = changes => run(async () => {
     await json(`/tasks/${encodeURIComponent(task.id)}`, {method: "PATCH", body: changes});
     await refresh().catch(() => {});
@@ -2425,27 +2439,27 @@ function taskMenu(task) {
     {label: "Complete", icon: "check", run: () => enqueue("task_close", {taskId: task.id})},
     "-",
     ...priorityLabels.map(([value, label]) => ({label: `Priority ${label}`, icon: "alert", checked: task.priority === value,
-      disabled: !online, run: () => patch({priority: value})})),
+      disabled: !connected, run: () => patch({priority: value})})),
     "-",
-    {label: "Due today", icon: "clock", disabled: !online, run: () => patch({dueString: "today"})},
-    {label: "Due tomorrow", icon: "clock", disabled: !online, run: () => patch({dueString: "tomorrow"})},
-    {label: "Remove due date", icon: "clock", disabled: !online || !task.due, run: () => patch({dueString: "no date"})},
+    {label: "Due today", icon: "clock", disabled: !connected, run: () => patch({dueString: "today"})},
+    {label: "Due tomorrow", icon: "clock", disabled: !connected, run: () => patch({dueString: "tomorrow"})},
+    {label: "Remove due date", icon: "clock", disabled: !connected || !task.due, run: () => patch({dueString: "no date"})},
     "-",
     {label: "Open in Todoist", icon: "send", run: () => window.open(`https://app.todoist.com/app/task/${task.id}`, "_blank", "noopener")},
   ];
 }
 function chatMenu(item) {
-  const online = navigator.onLine;
+  const connected = online();
   return [
     {label: "Open", icon: "chat", run: () => { composingChat = false; setRoute(`/chat/${item.id}`); void run(renderRoute); }},
-    {label: item.archived ? "Unarchive" : "Archive", icon: "archive", disabled: !online, run: async () => {
+    {label: item.archived ? "Unarchive" : "Archive", icon: "archive", disabled: !connected, run: async () => {
       await api(`/chat/conversations/${encodeURIComponent(item.id)}/archive`, {method: "POST", body: {archived: !item.archived}});
       toast(item.archived ? "Conversation unarchived" : "Conversation archived");
       if (conversation === item.id && !item.archived) setRoute("/chat");
       await renderChat();
     }},
     "-",
-    {label: "Delete", icon: "trash", danger: true, disabled: !online, run: async () => {
+    {label: "Delete", icon: "trash", danger: true, disabled: !connected, run: async () => {
       if (!await confirmDialog("Delete this conversation?", "Hermes forgets it on every device. This cannot be undone.", "Delete")) return;
       await api(`/chat/conversations/${encodeURIComponent(item.id)}`, {method: "DELETE"});
       store.removeItem(key(`chat.${item.id}`));
@@ -2460,11 +2474,11 @@ function personMenu(person) {
   if (!snapshot.user.admin || !recipient) return [{label: person.home ? "At home" : "Away", icon: "home", disabled: true, run: () => {}}];
   return [
     {label: "Manage their app", icon: "users", run: () => { setRoute(`/manage/${encodeURIComponent(recipient.username)}`); void run(renderRoute); }},
-    {label: "Ask for their location", icon: "pin", disabled: !navigator.onLine, run: async () => {
+    {label: "Ask for their location", icon: "pin", disabled: !online(), run: async () => {
       await api("/admin/location", {method: "POST", body: {recipient: recipient.username}});
       toast(`Location requested from ${recipient.displayName}`, "info");
     }},
-    {label: "Ask to update the app", icon: "repeat", disabled: !navigator.onLine, run: async () => {
+    {label: "Ask to update the app", icon: "repeat", disabled: !online(), run: async () => {
       await api("/admin/notify", {method: "POST", body: updateRequest(recipient.username)});
       toast(`Asked ${recipient.displayName} to update`);
     }},
@@ -2511,7 +2525,7 @@ navigator.serviceWorker?.addEventListener("controllerchange", () => {
   reloading = true;
   location.reload();
 });
-const offlineNotice = (title = "You're offline.") =>
+const offlineNotice = (title = navigator.onLine ? "Can't reach Alles right now." : "You're offline.") =>
   empty("cloud", title, "This page needs a connection. Your dashboard, tasks and chats still work from the saved copy.");
 
 /* ---------- Notification buttons ---------- */
@@ -2654,7 +2668,7 @@ setRail(railSaved === "collapsed", false);
 
 async function renderRoute() {
   if (!token) return;
-  if (view === "admin" && snapshot?.user.admin && !navigator.onLine) {
+  if (view === "admin" && snapshot?.user.admin && !online()) {
     renderedView = view;
     markNav();
     $("#view").replaceChildren(node("h1", "Admin", "page-title"), offlineNotice());
@@ -2699,18 +2713,44 @@ window.addEventListener("popstate", () => {
   composingChat = false;
   void run(renderRoute);
 });
-window.addEventListener("online", () => {
+function reconnected() {
   updateSync();
   void flush();
   void run(refreshRequests);
   void refresh().catch(() => {});
   if (["admin", "manage", "settings", "home"].includes(view)) void run(renderRoute);
-});
-window.addEventListener("offline", () => {
+}
+function disconnected(message) {
   updateSync();
-  toast("You're offline. Actions sync when you reconnect.", "info");
+  toast(message, "info");
   if (["admin", "manage", "home"].includes(view) && !editingHome) void run(renderRoute);
-});
+}
+// While the server is unreachable, probe it with a growing pause (2 s to 30 s);
+// the first answer that is not a proxy error brings the app back.
+let probeTimer;
+function setServerDown(down) {
+  if (down === serverDown) return;
+  serverDown = down;
+  clearTimeout(probeTimer);
+  if (down) {
+    disconnected("Can't reach Alles right now. Showing the saved copy; it reconnects by itself.");
+    let pause = 2000;
+    const probe = async () => {
+      if (!serverDown) return;
+      if (navigator.onLine) {
+        const up = await fetch("/healthz", {cache: "no-store"}).then(r => r.ok, () => false);
+        if (up) setServerDown(false);
+      }
+      if (serverDown) probeTimer = setTimeout(probe, pause = Math.min(pause * 2, 30000));
+    };
+    probeTimer = setTimeout(probe, pause);
+  } else {
+    toast("Reconnected.", "info");
+    reconnected();
+  }
+}
+window.addEventListener("online", reconnected);
+window.addEventListener("offline", () => disconnected("You're offline. Actions sync when you reconnect."));
 void run(async () => {
   showAccount(false);
   try { await finishSignIn(); } catch (error) { toast(error.message, "error"); }

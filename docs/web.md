@@ -14,8 +14,12 @@ shortcuts to Home, Tasks and Chat. It stays signed in until you sign out and
 works offline: the app shell, fonts, icons and avatars are cached, the last
 dashboard, tasks and chats are kept on the device, and taps on tiles and tasks
 are queued until the connection returns. Pages that need the server, such as
-Admin and phone settings, say so while offline. When a new version is out,
-Alles offers to reload into it.
+Admin and phone settings, say so while offline. A server that is restarting
+or down counts as offline too: you get the saved copy instead of a proxy
+error, the pill says **Reconnecting**, and the app catches up by itself once
+the server answers again. Before anything is cached (a first visit), nginx
+shows a page that reloads by itself. When a new version is out, Alles offers
+to reload into it.
 
 On wide screens the sections sit in a side rail; **Collapse** at its foot (or
 the `[` key) shrinks it to icons, and the browser remembers the choice. On

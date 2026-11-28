@@ -115,6 +115,17 @@ in
             # Server-sent events (live updates, chat replies): no buffering.
             proxy_buffering off;
             proxy_read_timeout 1h;
+            # While alles-server restarts or is down, nginx's own 502 page
+            # would show; serve a page that waits and reloads instead.
+            error_page 502 503 504 /_alles/unavailable.html;
+          '';
+        };
+        locations."= /_alles/unavailable.html" = {
+          alias = "${./unavailable.html}";
+          extraConfig = ''
+            internal;
+            default_type text/html;
+            add_header Cache-Control "no-store" always;
           '';
         };
       };

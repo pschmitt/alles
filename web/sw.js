@@ -2,7 +2,7 @@
 // network-first (fresh when online, cached copy within 4 s when not); fonts,
 // icons and the map library are cache-first; avatars are served from cache
 // and refreshed in the background. API data is cached by the app itself.
-const cacheName = "alles-shell-v11";
+const cacheName = "alles-shell-v12";
 const avatarCache = "alles-avatars-v1";
 const code = ["/", "/app.js", "/app.css", "/manifest.webmanifest"];
 const assets = [
@@ -28,6 +28,8 @@ const appPage = path => ["/", "/home", "/tasks", "/chat", "/admin", "/settings"]
   || /^\/tasks\/[A-Za-z0-9]{1,64}$/.test(path)
   || /^\/chat\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(path);
 
+// A server error (the proxy's 502 while Alles restarts) counts as offline:
+// the cached copy wins, and nobody ever sees the proxy's error page.
 async function networkFirst(request, key) {
   const cache = await caches.open(cacheName);
   const network = fetch(request).then(response => {
@@ -35,12 +37,36 @@ async function networkFirst(request, key) {
     return response;
   });
   const timeout = new Promise(resolve => setTimeout(resolve, 4000));
+  let response;
   try {
-    const response = await Promise.race([network, timeout]);
-    if (response) return response;
+    response = await Promise.race([network, timeout]);
+    if (response && response.status < 500) return response;
   } catch {}
-  return (await cache.match(key)) ?? network;
+  const cached = await cache.match(key);
+  if (cached) return cached;
+  // Nothing cached yet (first visit): wait for the network after all.
+  response = await network.catch(() => undefined);
+  if (response && response.status < 500) return response;
+  return key === "/" ? restartingPage() : response ?? Response.error();
 }
+
+// Shown only when Alles is unreachable and no copy of the app is cached yet.
+const restartingPage = () => new Response(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark"><title>Alles</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0d0d0f; color: #f2f2ee; font: 16px/1.5 system-ui, sans-serif; text-align: center; }
+  b { display: block; font-size: 3rem; letter-spacing: -.04em; } b i { color: #c8f031; font-style: normal; }
+  p { color: #a0a0a8; margin: .5rem 1rem; }
+</style></head>
+<body><main><b>alles<i>.</i></b><p>Alles is restarting or can't be reached.</p><p>This page reloads by itself.</p></main>
+<script>
+  let pause = 2000;
+  const probe = () => fetch("/healthz", {cache: "no-store"})
+    .then(r => r.ok ? location.reload() : Promise.reject())
+    .catch(() => setTimeout(probe, pause = Math.min(pause * 2, 30000)));
+  setTimeout(probe, pause);
+</script></body></html>`, {status: 503, headers: {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store"}});
 async function cacheFirst(request, name, refresh) {
   const cache = await caches.open(name);
   const cached = await cache.match(request);

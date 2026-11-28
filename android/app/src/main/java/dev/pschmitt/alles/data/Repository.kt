@@ -39,6 +39,8 @@ data class AppState(
     val fetchedAt: Long?,
     val pending: List<PendingAction>,
     val online: Boolean,
+    /** Online, but the server is restarting or down ("Reconnecting"). */
+    val serverDown: Boolean = false,
 ) {
     val pendingTaskIds: Set<String> =
         pending.filter { it.kind == Kinds.TASK_CLOSE }.mapNotNull { it.targetId }.toSet()
@@ -61,6 +63,7 @@ class Repository(
     val session: SessionStore,
 ) {
     private val online = MutableStateFlow(true)
+    private val serverDown = MutableStateFlow(false)
     private val refreshLock = Mutex()
     private val flushLock = Mutex()
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
@@ -80,15 +83,25 @@ class Repository(
     val failedMessages: StateFlow<Set<String>> = _failedMessages.asStateFlow()
 
     val state: Flow<AppState> =
-        combine(db.snapshots().observe(), db.outbox().observe(), online) { cached, pending, isOnline
-            ->
+        combine(db.snapshots().observe(), db.outbox().observe(), online, serverDown) {
+            cached,
+            pending,
+            isOnline,
+            isServerDown ->
             AppState(
                 snapshot = cached?.let { decode(it.json) },
                 fetchedAt = cached?.fetchedAt,
                 pending = pending,
                 online = isOnline,
+                serverDown = isServerDown,
             )
         }
+
+    /** A server that is restarting or down counts as offline, like on the web. */
+    private fun reachable(reached: Boolean, down: Boolean = false) {
+        online.value = reached
+        serverDown.value = down
+    }
 
     private fun decode(json: String): Snapshot? =
         runCatching { api.json.decodeFromString<Snapshot>(json) }.getOrNull()
@@ -129,6 +142,8 @@ class Repository(
                 session.unsentSettings = emptySet()
                 return true
             } catch (e: ApiException) {
+                // A restarting server: keep the settings for the next try.
+                if (e.serverDown || e.code == 429) return false
                 // 409: the profile moved on between reading and writing; read again.
                 if (e.code != 409) {
                     session.unsentSettings = emptySet()
@@ -199,19 +214,20 @@ class Repository(
                 }
                 SnapshotFetch.NotModified -> db.snapshots().touch(now())
             }
-            online.value = true
+            reachable(true)
             true
         } catch (e: ApiException) {
             if (e.unauthorized) signOutLocally()
+            if (e.serverDown) reachable(false, down = true)
             false
         } catch (_: java.io.IOException) {
-            online.value = false
+            reachable(false)
             false
         }
     }
 
     fun markOffline() {
-        online.value = false
+        reachable(false, down = serverDown.value)
     }
 
     // --- Outbox -------------------------------------------------------------
@@ -266,12 +282,12 @@ class Repository(
                     _messages.tryEmit("Couldn't ${describe(action)}")
                 } else {
                     db.outbox().failed(action.id, e.message)
-                    online.value = true
+                    reachable(!e.serverDown, down = e.serverDown)
                     return false
                 }
             } catch (e: java.io.IOException) {
                 db.outbox().failed(action.id, e.message)
-                online.value = false
+                reachable(false)
                 return false
             }
         }
@@ -380,7 +396,7 @@ class Repository(
             }
         } catch (_: Exception) {
             _failedMessages.update { it + messageId }
-            online.value = false
+            markOffline()
         } finally {
             _drafts.update { it - conversationId }
         }

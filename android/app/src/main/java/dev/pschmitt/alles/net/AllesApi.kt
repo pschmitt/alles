@@ -31,6 +31,10 @@ class ApiException(val code: Int, message: String) : IOException(message) {
     /** Retrying cannot help (validation errors and the like). */
     val permanent: Boolean
         get() = code in 400..499 && code != 408 && code != 429
+
+    /** The proxy answered for a server that is restarting or down. */
+    val serverDown: Boolean
+        get() = code in 502..504
 }
 
 /** Result of a conditional snapshot fetch. */

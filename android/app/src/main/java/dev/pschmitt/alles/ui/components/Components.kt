@@ -226,14 +226,21 @@ fun Modifier.pressable(
         )
 }
 
-/** "Synced 2 min ago" / "Offline · 1 queued". */
+/** "Synced 2 min ago" / "Offline · 1 queued" / "Reconnecting · 2 min ago". */
 @Composable
-fun SyncPill(online: Boolean, fetchedAt: Long?, pending: Int, modifier: Modifier = Modifier) {
+fun SyncPill(
+    online: Boolean,
+    fetchedAt: Long?,
+    pending: Int,
+    modifier: Modifier = Modifier,
+    serverDown: Boolean = false,
+) {
     val dot = if (online && pending == 0) Alles.Lime else Alles.Coral
+    val label = if (serverDown) "Reconnecting" else "Offline"
     val text =
         when {
-            !online && pending > 0 -> "Offline · $pending queued"
-            !online -> "Offline · ${ago(fetchedAt)}"
+            !online && pending > 0 -> "$label · $pending queued"
+            !online -> "$label · ${ago(fetchedAt)}"
             pending > 0 -> "Syncing $pending…"
             else -> "Synced ${ago(fetchedAt)}"
         }

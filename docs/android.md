@@ -48,6 +48,9 @@ sharing, app updates, sign-out and the version. The `alles://settings` and
 are stored in your profile on the server: the web Settings page shows them
 too, an admin can change them, and the phone applies changes at its next sync.
 A change made on the phone while offline is sent when it is back online.
+A server that is restarting or down counts as offline: the app keeps showing
+its saved copy, the pill on Today says **Reconnecting**, and it catches up on
+its own.
 
 ## Palette and menus
 
