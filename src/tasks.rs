@@ -1,0 +1,156 @@
+//! One Todoist task in detail: `GET /api/v1/tasks/{id}` (project, subtasks,
+//! comments), `PATCH` to edit it, `POST .../comments` to comment. Always the
+//! signed-in user's own Todoist account; these need a connection (the list
+//! and completing tasks work offline through the outbox).
+
+use axum::extract::{Path, State};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use serde::Deserialize;
+
+use crate::auth::CurrentUser;
+use crate::connectors::todoist::{Comment, NotFound, TaskDetail, TaskUpdate, Todoist};
+use crate::error::{ApiError, ApiResult};
+use crate::state::AppState;
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/tasks/{id}", get(detail).patch(update))
+        .route("/tasks/{id}/comments", post(comment))
+}
+
+fn todoist<'a>(state: &'a AppState, user: &CurrentUser) -> ApiResult<&'a Todoist> {
+    state
+        .todoist_for(&user.username)
+        .map(|t| t.as_ref())
+        .ok_or(ApiError::NotConfigured("todoist"))
+}
+
+fn upstream(error: anyhow::Error) -> ApiError {
+    if error.is::<NotFound>() {
+        ApiError::NotFound
+    } else if error.to_string() == "invalid task id" {
+        ApiError::BadRequest("Invalid task id.".into())
+    } else {
+        ApiError::Upstream("todoist", error)
+    }
+}
+
+async fn detail(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Path(id): Path<String>,
+) -> ApiResult<Json<TaskDetail>> {
+    Ok(Json(
+        todoist(&state, &user)?.task(&id).await.map_err(upstream)?,
+    ))
+}
+
+async fn update(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Path(id): Path<String>,
+    Json(update): Json<TaskUpdate>,
+) -> ApiResult<Json<TaskDetail>> {
+    validate(&update).map_err(ApiError::BadRequest)?;
+    let client = todoist(&state, &user)?;
+    client.update(&id, &update).await.map_err(upstream)?;
+    state.snapshot_changed(&user.username, "tasks").await;
+    Ok(Json(client.task(&id).await.map_err(upstream)?))
+}
+
+fn validate(update: &TaskUpdate) -> Result<(), String> {
+    if let Some(content) = &update.content
+        && (content.trim().is_empty() || content.chars().count() > 500)
+    {
+        return Err("A task needs a title of up to 500 characters.".into());
+    }
+    if update
+        .description
+        .as_ref()
+        .is_some_and(|d| d.chars().count() > 16_000)
+    {
+        return Err("The description is too long.".into());
+    }
+    if update
+        .due_string
+        .as_ref()
+        .is_some_and(|d| d.chars().count() > 200)
+    {
+        return Err("The due date is too long.".into());
+    }
+    if update.priority.is_some_and(|p| !(1..=4).contains(&p)) {
+        return Err("Priority is 1 (normal) to 4 (urgent).".into());
+    }
+    if update
+        .labels
+        .as_ref()
+        .is_some_and(|l| l.len() > 20 || l.iter().any(|l| l.is_empty() || l.chars().count() > 60))
+    {
+        return Err("Up to 20 labels of up to 60 characters.".into());
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewComment {
+    content: String,
+}
+
+async fn comment(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Path(id): Path<String>,
+    Json(new): Json<NewComment>,
+) -> ApiResult<Json<Comment>> {
+    let content = new.content.trim();
+    if content.is_empty() || content.chars().count() > 15_000 {
+        return Err(ApiError::BadRequest(
+            "A comment needs 1 to 15000 characters.".into(),
+        ));
+    }
+    let saved = todoist(&state, &user)?
+        .add_comment(&id, content)
+        .await
+        .map_err(upstream)?;
+    state.snapshot_changed(&user.username, "tasks").await;
+    Ok(Json(saved))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn edits_are_validated() {
+        assert!(
+            validate(&TaskUpdate {
+                priority: Some(4),
+                ..Default::default()
+            })
+            .is_ok()
+        );
+        assert!(
+            validate(&TaskUpdate {
+                priority: Some(5),
+                ..Default::default()
+            })
+            .is_err()
+        );
+        assert!(
+            validate(&TaskUpdate {
+                content: Some("  ".into()),
+                ..Default::default()
+            })
+            .is_err()
+        );
+        assert!(
+            validate(&TaskUpdate {
+                due_string: Some("tomorrow 9am".into()),
+                ..Default::default()
+            })
+            .is_ok()
+        );
+    }
+}

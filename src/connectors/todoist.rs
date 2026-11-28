@@ -1,4 +1,5 @@
-//! Todoist (API v1): today's and overdue tasks, close/reopen, quick add.
+//! Todoist (API v1): today's and overdue tasks, close/reopen, quick add, and
+//! one task's details (project, subtasks, comments) with edits and comments.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -29,6 +30,9 @@ pub struct Task {
     #[serde(default)]
     pub labels: Vec<String>,
     pub project_id: String,
+    /// Comments on the task, for a marker in lists.
+    #[serde(default)]
+    pub comment_count: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -54,6 +58,8 @@ struct RawTask {
     #[serde(default)]
     labels: Vec<String>,
     project_id: String,
+    #[serde(default)]
+    note_count: u32,
 }
 
 #[derive(Deserialize)]
@@ -84,6 +90,7 @@ impl From<RawTask> for Task {
             }),
             labels: raw.labels,
             project_id: raw.project_id,
+            comment_count: raw.note_count,
         }
     }
 }
@@ -214,6 +221,188 @@ impl Todoist {
         Ok(())
     }
 }
+
+/// One task with what its detail view shows.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskDetail {
+    #[serde(flatten)]
+    pub task: Task,
+    pub project_name: Option<String>,
+    pub added_at: Option<String>,
+    /// Open in Todoist.
+    pub url: String,
+    pub subtasks: Vec<Task>,
+    pub comments: Vec<Comment>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Comment {
+    pub id: String,
+    pub content: String,
+    pub posted_at: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attachment: Option<Attachment>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Attachment {
+    pub file_name: Option<String>,
+    pub file_url: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RawComment {
+    id: String,
+    #[serde(default)]
+    content: String,
+    posted_at: Option<String>,
+    #[serde(default)]
+    is_deleted: bool,
+    file_attachment: Option<RawAttachment>,
+}
+
+#[derive(Deserialize)]
+struct RawAttachment {
+    file_name: Option<String>,
+    file_url: Option<String>,
+}
+
+impl From<RawComment> for Comment {
+    fn from(raw: RawComment) -> Self {
+        Self {
+            id: raw.id,
+            content: raw.content,
+            posted_at: raw.posted_at,
+            attachment: raw.file_attachment.map(|a| Attachment {
+                file_name: a.file_name,
+                file_url: a.file_url,
+            }),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct RawTaskWithDate {
+    #[serde(flatten)]
+    task: RawTask,
+    added_at: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Paged<T> {
+    results: Vec<T>,
+}
+
+#[derive(Deserialize)]
+struct Project {
+    name: String,
+}
+
+/// Fields of a task edit; `None` leaves a field as it is.
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TaskUpdate {
+    pub content: Option<String>,
+    pub description: Option<String>,
+    /// Natural language ("tomorrow 9am", "every monday"); "no date" clears it.
+    pub due_string: Option<String>,
+    /// 1 (normal) to 4 (urgent).
+    pub priority: Option<u8>,
+    pub labels: Option<Vec<String>>,
+}
+
+impl Todoist {
+    async fn get<T: serde::de::DeserializeOwned>(
+        &self,
+        path: &str,
+        query: &[(&str, &str)],
+    ) -> anyhow::Result<T> {
+        let response = self
+            .http
+            .get(format!("{API}/{path}"))
+            .bearer_auth(&self.token)
+            .query(query)
+            .send()
+            .await
+            .context("Todoist unreachable")?;
+        if response.status() == reqwest::StatusCode::NOT_FOUND {
+            bail!(NotFound);
+        }
+        Ok(response.error_for_status()?.json().await?)
+    }
+
+    /// A task with its project, open subtasks and comments.
+    pub async fn task(&self, id: &str) -> anyhow::Result<TaskDetail> {
+        let id = task_id(id)?;
+        let raw: RawTaskWithDate = self.get(&format!("tasks/{id}"), &[]).await?;
+        let project_path = format!("projects/{}", raw.task.project_id);
+        let parent = [("parent_id", id)];
+        let of_task = [("task_id", id)];
+        let project = self.get::<Project>(&project_path, &[]);
+        let subtasks = self.get::<Paged<RawTask>>("tasks", &parent);
+        let comments = self.get::<Paged<RawComment>>("comments", &of_task);
+        let (project, subtasks, comments) = tokio::join!(project, subtasks, comments);
+        Ok(TaskDetail {
+            task: raw.task.into(),
+            project_name: project.ok().map(|p| p.name),
+            added_at: raw.added_at,
+            url: format!("https://app.todoist.com/app/task/{id}"),
+            subtasks: subtasks
+                .map(|p| p.results.into_iter().map(Task::from).collect())
+                .unwrap_or_default(),
+            comments: comments?
+                .results
+                .into_iter()
+                .filter(|c| !c.is_deleted)
+                .map(Comment::from)
+                .collect(),
+        })
+    }
+
+    pub async fn update(&self, id: &str, update: &TaskUpdate) -> anyhow::Result<()> {
+        let id = task_id(id)?;
+        let mut body = serde_json::Map::new();
+        if let Some(content) = &update.content {
+            body.insert("content".into(), json!(content));
+        }
+        if let Some(description) = &update.description {
+            body.insert("description".into(), json!(description));
+        }
+        if let Some(due) = &update.due_string {
+            body.insert("due_string".into(), json!(due));
+        }
+        if let Some(priority) = update.priority {
+            body.insert("priority".into(), json!(priority));
+        }
+        if let Some(labels) = &update.labels {
+            body.insert("labels".into(), json!(labels));
+        }
+        self.post(&format!("tasks/{id}"), Some(body.into())).await
+    }
+
+    pub async fn add_comment(&self, id: &str, content: &str) -> anyhow::Result<Comment> {
+        let id = task_id(id)?;
+        let response = self
+            .http
+            .post(format!("{API}/comments"))
+            .bearer_auth(&self.token)
+            .json(&json!({ "task_id": id, "content": content }))
+            .send()
+            .await
+            .context("Todoist unreachable")?
+            .error_for_status()?;
+        self.invalidate().await;
+        Ok(response.json::<RawComment>().await?.into())
+    }
+}
+
+/// Todoist answered 404: the task is gone or not this user's.
+#[derive(Debug, thiserror::Error)]
+#[error("not found in Todoist")]
+pub struct NotFound;
 
 fn task_id(id: &str) -> anyhow::Result<&str> {
     if id.is_empty() || id.len() > 64 || !id.bytes().all(|b| b.is_ascii_alphanumeric()) {

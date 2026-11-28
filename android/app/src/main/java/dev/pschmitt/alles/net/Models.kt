@@ -173,7 +173,44 @@ data class Task(
     val due: Due? = null,
     val labels: List<String> = emptyList(),
     val projectId: String = "",
+    val commentCount: Int = 0,
 )
+
+/** One task with what its detail view shows (`GET /api/v1/tasks/{id}`). */
+@Serializable
+data class TaskDetail(
+    val id: String,
+    val content: String,
+    val description: String = "",
+    val priority: Int = 1,
+    val due: Due? = null,
+    val labels: List<String> = emptyList(),
+    val projectName: String? = null,
+    val url: String? = null,
+    val subtasks: List<Task> = emptyList(),
+    val comments: List<TaskComment> = emptyList(),
+)
+
+@Serializable
+data class TaskComment(
+    val id: String,
+    val content: String,
+    val postedAt: String? = null,
+    val attachment: TaskAttachment? = null,
+)
+
+@Serializable data class TaskAttachment(val fileName: String? = null, val fileUrl: String? = null)
+
+/** A task edit; null fields stay as they are. `dueString` takes natural language. */
+@Serializable
+data class TaskUpdate(
+    val content: String? = null,
+    val description: String? = null,
+    val dueString: String? = null,
+    val priority: Int? = null,
+)
+
+@Serializable data class NewComment(val content: String)
 
 @Serializable
 data class Due(val date: String, val string: String? = null, val isRecurring: Boolean = false)

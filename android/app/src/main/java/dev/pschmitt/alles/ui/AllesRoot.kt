@@ -90,6 +90,7 @@ private fun Main(
     }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showUpdate by rememberSaveable { mutableStateOf(false) }
+    var openTaskId by rememberSaveable { mutableStateOf<String?>(null) }
     val link by deepLink.collectAsStateWithLifecycle()
     LaunchedEffect(link) {
         val uri = link ?: return@LaunchedEffect
@@ -98,7 +99,10 @@ private fun Main(
                 tab = Tab.Chat
                 openConversation = uri.pathSegments.firstOrNull()
             }
-            "tasks" -> tab = Tab.Tasks
+            "tasks" -> {
+                tab = Tab.Tasks
+                openTaskId = uri.pathSegments.firstOrNull()
+            }
             "home" -> tab = Tab.Home
             "admin" -> tab = Tab.Admin
             "update" -> showUpdate = true
@@ -150,8 +154,13 @@ private fun Main(
                 Tab.Tasks ->
                     TasksScreen(
                         state = state,
+                        api = repository.api,
+                        openTaskId = openTaskId,
+                        onOpenTask = { openTaskId = it },
                         onComplete = { scope.launch { repository.closeTask(it) } },
                         onAdd = { scope.launch { repository.addTask(it) } },
+                        onMessage = { scope.launch { snackbar.showSnackbar(it) } },
+                        onChanged = { scope.launch { repository.refresh() } },
                     )
             }
         }

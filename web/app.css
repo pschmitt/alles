@@ -461,6 +461,7 @@ a.tile:active { transform: scale(.98); }
 
 .sheet { width: min(100% - 1.5rem, 34rem); max-height: min(92dvh, 52rem); margin: auto; padding: 0; border: 1px solid var(--outline); border-radius: var(--radius-l); background: var(--surface); color: var(--text); opacity: 0; transform: translateY(24px) scale(.98); transition: opacity .25s, transform .4s var(--ease-spring), overlay .3s allow-discrete, display .3s allow-discrete; }
 .sheet[open] { opacity: 1; transform: none; }
+.sheet:focus-visible, .confirm:focus-visible { outline: none; }
 @starting-style { .sheet[open] { opacity: 0; transform: translateY(24px) scale(.98); } }
 .sheet::backdrop { background: rgb(0 0 0 / .6); backdrop-filter: blur(4px); }
 .sheet-body { display: grid; gap: .25rem; padding: 1.25rem 1.5rem 1.5rem; }
@@ -498,6 +499,33 @@ a.tile:active { transform: scale(.98); }
 .sheet-actions { display: flex; align-items: center; gap: .5rem; margin-top: 1.25rem; }
 .sheet-actions .spacer { flex: 1; }
 @keyframes wiggle-in { from { transform: scale(.96); } }
+
+/* ---------- Task details ---------- */
+button.task-body { display: block; padding: 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
+button.task-body:hover .task-content { color: var(--lime); }
+.task-sheet { width: min(100% - 1.5rem, 40rem); }
+.task-head { display: flex; align-items: flex-start; gap: .75rem; }
+.task-head .task-check { margin-top: .45rem; width: 1.9rem; height: 1.9rem; }
+.task-head .task-check.done { background: var(--lime); border-color: var(--lime); }
+.task-head .task-check.done svg.icon { stroke-dashoffset: 0; }
+.task-title { flex: 1; min-width: 0; padding: .25rem 0; border: 0; background: none; color: var(--text); font: 800 1.6rem/1.2 var(--display); letter-spacing: -.02em; resize: none; outline: none; field-sizing: content; }
+.task-title:focus { box-shadow: 0 2px 0 var(--lime); }
+.task-facts { display: flex; flex-wrap: wrap; gap: .4rem; margin: .25rem 0 .5rem 2.65rem; }
+.fact { display: inline-flex; align-items: center; gap: .35rem; padding: .2rem .65rem; border-radius: 999px; background: var(--surface-high); color: var(--soft); font-size: .85rem; }
+.fact svg.icon { width: .95rem; height: .95rem; }
+.segmented.priority button[data-priority="4"][aria-checked="true"] { background: var(--coral); }
+.segmented.priority button[data-priority="3"][aria-checked="true"] { background: var(--sun); }
+.segmented.priority button[data-priority="2"][aria-checked="true"] { background: var(--sky); }
+.task-description-edit { min-height: 5rem; field-sizing: content; max-height: 20rem; }
+.subtasks .task-row { padding-block: .55rem; }
+.comments { display: grid; gap: .6rem; }
+.comment { padding: .75rem .9rem; border-radius: var(--radius-m); background: var(--surface-high); animation: none; }
+.comment.new { animation: bubble .4s var(--ease-spring); }
+.comment-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.comment-text a, .task-description a { color: var(--sky); }
+.comment time { display: block; margin-top: .35rem; color: var(--muted); font-size: .78rem; }
+.comment-file { display: inline-flex; align-items: center; gap: .35rem; margin-top: .4rem; color: var(--sky); font-size: .9rem; }
+.task-sheet .composer { margin: .5rem 0 0; }
 
 /* ---------- Toasts ---------- */
 .toasts { position: fixed; z-index: 50; left: 50%; bottom: 1.5rem; display: grid; gap: .5rem; justify-items: center; width: min(100% - 2rem, 28rem); transform: translateX(-50%); pointer-events: none; }

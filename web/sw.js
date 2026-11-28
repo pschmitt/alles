@@ -2,7 +2,7 @@
 // network-first (fresh when online, cached copy within 4 s when not); fonts,
 // icons and the map library are cache-first; avatars are served from cache
 // and refreshed in the background. API data is cached by the app itself.
-const cacheName = "alles-shell-v10";
+const cacheName = "alles-shell-v11";
 const avatarCache = "alles-avatars-v1";
 const code = ["/", "/app.js", "/app.css", "/manifest.webmanifest"];
 const assets = [
@@ -25,6 +25,7 @@ self.addEventListener("activate", event => {
 });
 const appPage = path => ["/", "/home", "/tasks", "/chat", "/admin", "/settings"].includes(path)
   || /^\/manage\/[^/]+$/.test(path)
+  || /^\/tasks\/[A-Za-z0-9]{1,64}$/.test(path)
   || /^\/chat\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(path);
 
 async function networkFirst(request, key) {

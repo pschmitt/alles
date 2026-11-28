@@ -21,6 +21,7 @@ mod profile;
 mod push;
 mod snapshot;
 mod state;
+mod tasks;
 mod util;
 mod web;
 

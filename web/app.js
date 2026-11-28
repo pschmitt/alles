@@ -39,6 +39,7 @@ const icons = {
   repeat: "M17 2l3 3-3 3M4 11V9a4 4 0 0 1 4-4h12M7 22l-3-3 3-3M20 13v2a4 4 0 0 1-4 4H4",
   alert: "M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M12 8v5M12 16.5v.01",
   collapse: "M11 17l-5-5 5-5M18 17l-5-5 5-5",
+  clip: "M21 11l-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L15 7",
   camera: "M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1zM8.5 13.5a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0",
   sparkle: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.7 2.3L22 19l-2.3.7L19 22l-.7-2.3L16 19l2.3-.7z",
 };
@@ -175,14 +176,18 @@ let firstToday = true;
 let composingChat = false;
 let selectedRecipient;
 let managedUser;
+let openTaskId;
 let editingHome = false;
 const views = {"/": "today", "/home": "home", "/tasks": "tasks", "/chat": "chat", "/admin": "admin", "/settings": "settings"};
 const conversationPath = /^\/chat\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i;
 const managePath = /^\/manage\/([^/]+)$/;
+const taskPath = /^\/tasks\/([A-Za-z0-9]{1,64})$/;
 
 function readRoute(path) {
   const chat = typeof path === "string" && path.match(conversationPath);
   if (chat) return {path, view: "chat", conversation: chat[1]};
+  const task = typeof path === "string" && path.match(taskPath);
+  if (task) return {path, view: "tasks", task: task[1]};
   const manage = typeof path === "string" && path.match(managePath);
   if (manage) return {path, view: "manage", managed: decodeURIComponent(manage[1])};
   return Object.hasOwn(views, path) ? {path, view: views[path]} : {path: "/", view: "today"};
@@ -196,6 +201,7 @@ function setRoute(path, replace = false) {
   view = route.view;
   conversation = route.conversation;
   managedUser = route.managed;
+  openTaskId = route.task;
 }
 
 if (location.pathname === "/" && location.hash === "#admin") setRoute("/admin", true);
@@ -656,6 +662,7 @@ function renderTasks(content) {
     content.append(section);
   }
   if (!open.length) content.append(empty("check", "All clear.", "Nothing is due today. Add a task above when something comes up."));
+  if (openTaskId && !document.querySelector("dialog.task-sheet")) void taskSheet(openTaskId);
 }
 
 function taskComposer() {
@@ -694,7 +701,10 @@ function taskRow(task) {
     navigator.vibrate?.(10);
     setTimeout(() => enqueue("task_close", {taskId: task.id}), reducedMotion.matches ? 0 : 650);
   };
-  const body = node("div", null, "task-body");
+  const body = node("button", null, "task-body");
+  body.type = "button";
+  body.setAttribute("aria-label", `Open ${task.content}`);
+  body.onclick = () => { setRoute(`/tasks/${task.id}`); void taskSheet(task.id); };
   body.append(node("span", task.content, "task-content"));
   if (task.description) body.append(node("p", task.description, "task-description"));
   const meta = node("div", null, "task-meta");
@@ -716,11 +726,232 @@ function taskRow(task) {
       meta.append(recurring);
     }
   }
+  if (task.commentCount) {
+    const comments = node("span");
+    comments.append(icon("chat"), document.createTextNode(String(task.commentCount)));
+    comments.title = `${task.commentCount} comment${task.commentCount === 1 ? "" : "s"}`;
+    meta.append(comments);
+  }
   for (const label of task.labels ?? []) meta.append(node("span", label, "label"));
   if (meta.children.length) body.append(meta);
   row.append(check, body);
   wrapper.append(row);
   item.append(wrapper);
+  return item;
+}
+
+/* ---------- Task details ---------- */
+// Links in Todoist text become anchors; everything else stays text.
+function linkified(text, className) {
+  const element = node("p", null, className);
+  for (const part of (text ?? "").split(/(https?:\/\/[^\s<>"]+)/)) {
+    if (/^https?:\/\//.test(part)) {
+      const link = node("a", part);
+      link.href = part;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      element.append(link);
+    } else element.append(document.createTextNode(part));
+  }
+  return element;
+}
+const priorityLabels = [[4, "P1"], [3, "P2"], [2, "P3"], [1, "P4"]];
+const dueLabel = due => {
+  if (!due?.date) return "";
+  if (due.string) return due.string;
+  const date = new Date(due.date.length > 10 ? due.date : `${due.date}T00:00`);
+  return due.date.length > 10
+    ? date.toLocaleString([], {weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"})
+    : date.toLocaleDateString([], {weekday: "short", day: "numeric", month: "short"});
+};
+
+/** Like Todoist's task view: details, subtasks and comments, editable. */
+async function taskSheet(id) {
+  document.querySelector("dialog.task-sheet")?.close();
+  const dialog = node("dialog", null, "sheet task-sheet");
+  const body = node("div", null, "sheet-body");
+  body.append(loading());
+  dialog.append(body);
+  const close = () => dialog.close();
+  dialog.addEventListener("close", () => {
+    dialog.remove();
+    if (taskPath.test(location.pathname)) { history.replaceState(null, "", "/tasks"); openTaskId = undefined; }
+  });
+  document.body.append(dialog);
+  dialog.showModal();
+
+  let detail;
+  try {
+    detail = await json(`/tasks/${encodeURIComponent(id)}`);
+  } catch (error) {
+    const cached = snapshot?.tasks.find(task => task.id === id);
+    if (!cached) {
+      body.replaceChildren(node("h2", "Task"), error.status === 404
+        ? empty("tasks", "This task is gone.", "It was completed or deleted in Todoist.")
+        : navigator.onLine ? empty("alert", "Couldn't load this task.", error.message) : offlineNotice());
+      const done = button("Close", close, "button");
+      body.append(done);
+      return;
+    }
+    detail = {...cached, subtasks: [], comments: [], offline: true};
+  }
+  const draw = () => {
+    body.replaceChildren();
+    const head = node("div", null, "task-head");
+    const check = node("button", null, "task-check");
+    check.type = "button";
+    check.setAttribute("aria-label", "Complete task");
+    check.append(icon("check"));
+    check.onclick = () => {
+      check.classList.add("done");
+      enqueue("task_close", {taskId: detail.id});
+      setTimeout(close, reducedMotion.matches ? 0 : 450);
+    };
+    const title = node("textarea", null, "task-title");
+    title.value = detail.content;
+    title.rows = 1;
+    title.maxLength = 500;
+    title.setAttribute("aria-label", "Task");
+    title.readOnly = !!detail.offline;
+    title.addEventListener("keydown", event => { if (event.key === "Enter") { event.preventDefault(); title.blur(); } });
+    title.addEventListener("blur", () => {
+      const value = title.value.trim();
+      if (value && value !== detail.content) void save({content: value});
+      else title.value = detail.content;
+    });
+    head.append(check, title, iconButton("plus", "Close", close, "icon-button close"));
+    body.append(head);
+
+    const facts = node("div", null, "task-facts");
+    if (detail.projectName) {
+      const project = node("span", null, "fact");
+      project.append(icon("tasks"), document.createTextNode(detail.projectName));
+      facts.append(project);
+    }
+    for (const label of detail.labels ?? []) facts.append(node("span", `@${label}`, "fact label"));
+    body.append(facts);
+
+    const due = node("input");
+    due.value = dueLabel(detail.due);
+    due.placeholder = "No due date: type e.g. tomorrow 9am";
+    due.readOnly = !!detail.offline;
+    due.setAttribute("aria-label", "Due date");
+    const commitDue = () => {
+      const value = due.value.trim();
+      if (value === dueLabel(detail.due)) return;
+      void save({dueString: value || "no date"});
+    };
+    due.addEventListener("keydown", event => { if (event.key === "Enter") { event.preventDefault(); due.blur(); } });
+    due.addEventListener("blur", commitDue);
+    const dueField = node("label", null, "field");
+    dueField.append(node("span", "Due"), due);
+
+    const priority = node("div", null, "segmented priority");
+    priority.setAttribute("role", "radiogroup");
+    priority.setAttribute("aria-label", "Priority");
+    for (const [value, label] of priorityLabels) {
+      const choice = node("button", label);
+      choice.type = "button";
+      choice.dataset.priority = value;
+      choice.setAttribute("role", "radio");
+      choice.setAttribute("aria-checked", String(detail.priority === value));
+      choice.disabled = !!detail.offline;
+      choice.onclick = () => { if (detail.priority !== value) void save({priority: value}); };
+      priority.append(choice);
+    }
+    const priorityField = node("div", null, "field");
+    priorityField.append(node("span", "Priority"), priority);
+    const row = node("div", null, "field-row");
+    row.append(dueField, priorityField);
+    body.append(row);
+
+    const description = node("textarea", null, "task-description-edit");
+    description.value = detail.description ?? "";
+    description.placeholder = "Add a description";
+    description.readOnly = !!detail.offline;
+    description.setAttribute("aria-label", "Description");
+    description.addEventListener("blur", () => {
+      if (description.value !== (detail.description ?? "")) void save({description: description.value});
+    });
+    const descriptionField = node("label", null, "field");
+    descriptionField.append(node("span", "Description"), description);
+    body.append(descriptionField);
+
+    if (detail.subtasks?.length) {
+      body.append(node("h3", `Subtasks · ${detail.subtasks.length}`));
+      const list = node("ul", null, "task-list subtasks");
+      for (const sub of detail.subtasks) list.append(taskRow(sub));
+      body.append(list);
+    }
+
+    body.append(node("h3", detail.comments?.length ? `Comments · ${detail.comments.length}` : "Comments"));
+    const thread = node("div", null, "comments");
+    for (const comment of detail.comments ?? []) thread.append(commentView(comment));
+    if (!detail.comments?.length) thread.append(node("p", detail.offline ? "Comments need a connection." : "No comments yet.", "muted"));
+    body.append(thread);
+    if (!detail.offline) {
+      const form = node("form", null, "composer");
+      const input = node("textarea");
+      input.rows = 1;
+      input.placeholder = "Comment";
+      input.setAttribute("aria-label", "Comment");
+      input.maxLength = 15000;
+      const send = node("button", null, "send");
+      send.type = "submit";
+      send.setAttribute("aria-label", "Add comment");
+      send.append(icon("send"));
+      form.append(input, send);
+      form.onsubmit = event => {
+        event.preventDefault();
+        const content = input.value.trim();
+        if (!content) return;
+        void run(async () => {
+          const saved = await json(`/tasks/${encodeURIComponent(detail.id)}/comments`, {method: "POST", body: {content}});
+          detail.comments = [...(detail.comments ?? []), saved];
+          input.value = "";
+          thread.querySelector(".muted")?.remove();
+          const view = commentView(saved);
+          view.classList.add("new");
+          thread.append(view);
+          view.scrollIntoView({block: "nearest", behavior: reducedMotion.matches ? "auto" : "smooth"});
+        }, send);
+      };
+      body.append(form);
+    } else {
+      body.append(node("p", "You're offline: showing the saved copy. Connect to edit or comment.", "muted small"));
+    }
+
+    const actions = node("div", null, "sheet-actions");
+    if (detail.url) {
+      const open = node("a", null, "button ghost");
+      open.href = detail.url;
+      open.target = "_blank";
+      open.rel = "noopener noreferrer";
+      open.append(document.createTextNode("Open in Todoist"));
+      actions.append(open);
+    }
+    actions.append(node("span", null, "spacer"), button("Complete", () => check.click(), "button primary", "check"));
+    body.append(actions);
+  };
+  const save = changes => run(async () => {
+    detail = {...await json(`/tasks/${encodeURIComponent(detail.id)}`, {method: "PATCH", body: changes}), offline: false};
+    draw();
+    toast("Task saved");
+  });
+  draw();
+}
+function commentView(comment) {
+  const item = node("article", null, "comment");
+  item.append(linkified(comment.content, "comment-text"));
+  if (comment.attachment?.fileUrl) {
+    const file = node("a", null, "comment-file");
+    file.href = comment.attachment.fileUrl;
+    file.target = "_blank";
+    file.rel = "noopener noreferrer";
+    file.append(icon("clip"), document.createTextNode(comment.attachment.fileName ?? "Attachment"));
+    item.append(file);
+  }
+  if (comment.postedAt) item.append(node("time", new Date(comment.postedAt).toLocaleString([], {dateStyle: "medium", timeStyle: "short"})));
   return item;
 }
 
@@ -1920,6 +2151,7 @@ window.addEventListener("popstate", () => {
   view = route.view;
   conversation = route.conversation;
   managedUser = route.managed;
+  openTaskId = route.task;
   composingChat = false;
   void run(renderRoute);
 });

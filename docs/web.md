@@ -24,6 +24,12 @@ your avatar shows whether the dashboard is live, offline, or still sending
 queued actions. In Chat, Enter sends and Shift+Enter starts a new line on a
 keyboard.
 
+Tap a task to open it like in Todoist: edit its title, due date (in words,
+such as "tomorrow 9am"), priority and description, tick off subtasks, read and
+add comments, or open it in Todoist. Each task has its own address
+(`/tasks/<id>`). Editing and comments need a connection; offline, the sheet
+shows the saved copy.
+
 Choose **Edit** on Home to add, change, reorder or remove tiles. A tile
 toggles an entity, runs a script or activates a scene that you pick from your
 Home Assistant; admins can also add tiles that call any service. **Settings**

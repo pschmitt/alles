@@ -43,6 +43,8 @@ when the network returns.
   [Web and admin](docs/web.md)
 - **Avatars**: your own photo, else your Gravatar, else your Home Assistant
   picture, served by the server. [Server](docs/server.md#avatars)
+- **Task details**: open a Todoist task to edit it, tick off subtasks and
+  read or add comments, in both apps. [API](docs/api.md)
 - **Editable Home**: add, reorder and edit Home Assistant tiles from either
   app; every user's tiles and settings live in a server-side profile that
   admins can manage. [Server](docs/server.md#profiles)

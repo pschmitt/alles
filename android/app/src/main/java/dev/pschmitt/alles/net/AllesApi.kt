@@ -153,6 +153,25 @@ class AllesApi(private val session: SessionStore) {
             body(Request.Builder().url(url(userPath(user, "avatar"))).delete().build())
         )
 
+    // --- Task details ------------------------------------------------------------
+
+    private fun taskPath(id: String) = "/api/v1/tasks/${java.net.URLEncoder.encode(id, "UTF-8")}"
+
+    suspend fun task(id: String): TaskDetail = get(taskPath(id))
+
+    suspend fun updateTask(id: String, update: TaskUpdate): TaskDetail =
+        json.decodeFromString(
+            body(
+                Request.Builder()
+                    .url(url(taskPath(id)))
+                    .patch(json.encodeToString(update).toRequestBody(jsonType))
+                    .build()
+            )
+        )
+
+    suspend fun addTaskComment(id: String, content: String): TaskComment =
+        post("${taskPath(id)}/comments", NewComment(content))
+
     // --- Admin ---------------------------------------------------------------
 
     suspend fun recipients(): List<Recipient> = get("/api/v1/admin/users")

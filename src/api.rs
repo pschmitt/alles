@@ -43,7 +43,8 @@ pub fn router(state: AppState) -> Router {
         .route("/notify", post(notify))
         .merge(crate::admin::routes())
         .merge(crate::profile::routes())
-        .merge(crate::avatar::routes());
+        .merge(crate::avatar::routes())
+        .merge(crate::tasks::routes());
 
     crate::web::routes()
         .merge(crate::avatar::public_routes())

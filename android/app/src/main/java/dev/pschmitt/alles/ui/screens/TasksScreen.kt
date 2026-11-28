@@ -43,6 +43,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.pschmitt.alles.data.AppState
+import dev.pschmitt.alles.net.AllesApi
 import dev.pschmitt.alles.net.Task
 import dev.pschmitt.alles.ui.components.SectionLabel
 import dev.pschmitt.alles.ui.components.pressable
@@ -50,8 +51,28 @@ import dev.pschmitt.alles.ui.theme.Alles
 import java.time.LocalDate
 
 @Composable
-fun TasksScreen(state: AppState, onComplete: (String) -> Unit, onAdd: (String) -> Unit) {
+fun TasksScreen(
+    state: AppState,
+    api: AllesApi,
+    openTaskId: String?,
+    onOpenTask: (String?) -> Unit,
+    onComplete: (String) -> Unit,
+    onAdd: (String) -> Unit,
+    onMessage: (String) -> Unit,
+    onChanged: () -> Unit,
+) {
     val tasks = state.snapshot?.tasks.orEmpty()
+    openTaskId?.let { id ->
+        TaskDetailSheet(
+            id = id,
+            cached = tasks.firstOrNull { it.id == id },
+            api = api,
+            onComplete = onComplete,
+            onDismiss = { onOpenTask(null) },
+            onMessage = onMessage,
+            onChanged = onChanged,
+        )
+    }
     val today = LocalDate.now().toString()
     val (overdue, due) = tasks.partition { (it.due?.date?.take(10) ?: today) < today }
     val done = tasks.count { it.id in state.pendingTaskIds }
@@ -105,7 +126,13 @@ fun TasksScreen(state: AppState, onComplete: (String) -> Unit, onAdd: (String) -
                     )
                 }
                 items(overdue, key = { it.id }) {
-                    TaskRow(it, it.id in state.pendingTaskIds, overdue = true, onComplete)
+                    TaskRow(
+                        it,
+                        it.id in state.pendingTaskIds,
+                        overdue = true,
+                        onComplete,
+                        onOpenTask,
+                    )
                 }
             }
             if (due.isNotEmpty()) {
@@ -113,7 +140,13 @@ fun TasksScreen(state: AppState, onComplete: (String) -> Unit, onAdd: (String) -
                     SectionLabel("Today", modifier = Modifier.padding(top = 16.dp, bottom = 2.dp))
                 }
                 items(due, key = { it.id }) {
-                    TaskRow(it, it.id in state.pendingTaskIds, overdue = false, onComplete)
+                    TaskRow(
+                        it,
+                        it.id in state.pendingTaskIds,
+                        overdue = false,
+                        onComplete,
+                        onOpenTask,
+                    )
                 }
             }
             if (tasks.isEmpty() && state.snapshot?.user?.connectors?.todoist == true) {
@@ -182,7 +215,13 @@ private fun Progress(fraction: Float) {
 }
 
 @Composable
-private fun TaskRow(task: Task, done: Boolean, overdue: Boolean, onComplete: (String) -> Unit) {
+private fun TaskRow(
+    task: Task,
+    done: Boolean,
+    overdue: Boolean,
+    onComplete: (String) -> Unit,
+    onOpen: (String) -> Unit,
+) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier =
@@ -217,14 +256,24 @@ private fun TaskRow(task: Task, done: Boolean, overdue: Boolean, onComplete: (St
                     modifier = Modifier.size(18.dp),
                 )
         }
-        Column(Modifier.padding(start = 14.dp).weight(1f)) {
+        Column(
+            Modifier.padding(start = 14.dp)
+                .weight(1f)
+                .clip(RoundedCornerShape(10.dp))
+                .pressable(onClick = { onOpen(task.id) }, label = "Open ${task.content}")
+        ) {
             Text(
                 task.content,
                 style = MaterialTheme.typography.titleMedium,
                 color = if (done) Alles.Faint else Alles.Text,
             )
+            val comments =
+                task.commentCount
+                    .takeIf { it > 0 }
+                    ?.let { if (it == 1) "1 comment" else "$it comments" }
             val meta =
-                listOfNotNull(task.due?.string, task.labels.firstOrNull()).joinToString(" · ")
+                listOfNotNull(task.due?.string, task.labels.firstOrNull(), comments)
+                    .joinToString(" · ")
             if (meta.isNotEmpty() && !done) {
                 Text(
                     meta,

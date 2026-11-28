@@ -51,10 +51,12 @@ A change made on the phone while offline is sent when it is back online.
 
 ## Home and Admin
 
-Choose **Edit** on Home to add, change, reorder or remove tiles, with the same
-editor as the web app. Admins get an **Admin** tab (`alles://admin`) to send
-notifications, request locations and see them on an OpenStreetMap map, and
-manage anyone's Home tiles and phone settings.
+Tap a task to see and edit its details, subtasks and comments, as in the web
+app (`alles://tasks/<id>` opens one). Choose **Edit** on Home to add, change,
+reorder or remove tiles, with the same editor as the web app. Admins get an
+**Admin** tab (`alles://admin`) to send notifications, request locations and
+see them on an OpenStreetMap map, and manage anyone's Home tiles and phone
+settings.
 
 ## Self-updates and notifications
 
