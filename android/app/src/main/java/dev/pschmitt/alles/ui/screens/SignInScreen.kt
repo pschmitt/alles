@@ -5,7 +5,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,9 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
@@ -32,8 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -44,18 +40,11 @@ import dev.pschmitt.alles.ui.theme.Alles
 @Composable
 fun SignInScreen(error: String?, onSignIn: () -> Unit) {
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp)) {
-        Spacer(Modifier.height(72.dp))
-        Mark()
-        Spacer(Modifier.height(48.dp))
+        Spacer(Modifier.weight(0.6f))
+        Wordmark()
+        Spacer(Modifier.height(22.dp))
         Text(
-            "alles.",
-            style =
-                MaterialTheme.typography.displayLarge.copy(fontSize = 88.sp, lineHeight = 80.sp),
-            color = Alles.Text,
-        )
-        Spacer(Modifier.height(18.dp))
-        Text(
-            "Your home, your tasks and Hermes. One place, works offline.",
+            "Your day, your home, your tasks and Hermes. One place, works offline.",
             style = MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp),
             color = Alles.TextSoft,
             modifier = Modifier.width(300.dp),
@@ -97,35 +86,29 @@ fun SignInScreen(error: String?, onSignIn: () -> Unit) {
     }
 }
 
-/** The four-shape mark, popping in one after another. */
+/** The wordmark; its lime full stop drops into place, as on the web sign-in page. */
 @Composable
-private fun Mark() {
+private fun Wordmark() {
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
-    val shapes: List<Pair<Shape, androidx.compose.ui.graphics.Color>> =
-        listOf(
-            RoundedCornerShape(32.dp, 32.dp, 8.dp, 32.dp) to Alles.Lime,
-            CircleShape to Alles.Coral,
-            CircleShape to Alles.Sky,
-            RoundedCornerShape(8.dp, 32.dp, 32.dp, 32.dp) to Alles.Sun,
+    val drop by
+        animateFloatAsState(
+            if (shown) 0f else -1f,
+            spring(dampingRatio = 0.42f, stiffness = Spring.StiffnessLow),
+            label = "dot",
         )
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        shapes.chunked(2).forEachIndexed { row, pair ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                pair.forEachIndexed { col, (shape, color) ->
-                    val index = row * 2 + col
-                    val scale by
-                        animateFloatAsState(
-                            if (shown) 1f else 0f,
-                            spring(
-                                dampingRatio = 0.45f,
-                                stiffness = Spring.StiffnessLow - index * 20f,
-                            ),
-                            label = "mark$index",
-                        )
-                    Box(Modifier.size(95.dp).scale(scale).clip(shape).background(color))
-                }
-            }
-        }
+    val style = MaterialTheme.typography.displayLarge.copy(fontSize = 104.sp, lineHeight = 96.sp)
+    Row {
+        Text("alles", style = style, color = Alles.Text, modifier = Modifier.alignByBaseline())
+        Text(
+            ".",
+            style = style,
+            color = Alles.Lime,
+            modifier =
+                Modifier.alignByBaseline().graphicsLayer {
+                    translationY = drop * 120.dp.toPx()
+                    alpha = 1f + drop
+                },
+        )
     }
 }
