@@ -72,6 +72,8 @@ impl EntityState {
 }
 
 pub struct HomeAssistant {
+    /// The connection's name in the config (`[home_assistant.<name>]`).
+    name: String,
     base: url::Url,
     token: String,
     http: reqwest::Client,
@@ -80,8 +82,9 @@ pub struct HomeAssistant {
 }
 
 impl HomeAssistant {
-    pub fn new(config: &HomeAssistantConfig, token: String) -> anyhow::Result<Self> {
+    pub fn new(name: &str, config: &HomeAssistantConfig, token: String) -> anyhow::Result<Self> {
         Ok(Self {
+            name: name.to_owned(),
             base: config.url.clone(),
             token,
             http: super::http_client(),
@@ -154,7 +157,7 @@ impl HomeAssistant {
             match self.session(&watched, &app).await {
                 Ok(()) => backoff = Duration::from_secs(1),
                 Err(error) => {
-                    tracing::warn!(error = %format!("{error:#}"), "Home Assistant connection lost");
+                    tracing::warn!(connection = %self.name, error = %format!("{error:#}"), "Home Assistant connection lost");
                 }
             }
             *self.health.write().await = Health::Down;
@@ -192,7 +195,7 @@ impl HomeAssistant {
         self.fetch_all(watched).await?;
         *self.health.write().await = Health::Ok;
         let entities = self.states.read().await.len();
-        tracing::info!(entities, "Home Assistant connected");
+        tracing::info!(connection = %self.name, entities, "Home Assistant connected");
 
         let mut ping = tokio::time::interval(Duration::from_secs(30));
         let mut next_id = 2u64;
@@ -222,10 +225,12 @@ impl HomeAssistant {
                         changed
                     };
                     if changed {
-                        app.hub.to_all(Event::HomeState {
-                            entity_id: entity.entity_id,
-                            state: entity.state,
-                        });
+                        for user in app.config.users_of_home_assistant(&self.name) {
+                            app.hub.to_user(user, Event::HomeState {
+                                entity_id: entity.entity_id.clone(),
+                                state: entity.state.clone(),
+                            });
+                        }
                     }
                 }
             }

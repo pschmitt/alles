@@ -158,7 +158,7 @@ async fn run(state: &AppState, username: &str, action: &Action) -> Result<(), Ap
                     .map_err(|e| ApiError::Upstream("todoist", e)),
                 other => {
                     let (domain, service, data) = shortcut_call(other).ok_or(ApiError::NotFound)?;
-                    home_assistant(state)?
+                    home_assistant(state, username)?
                         .call_service(&domain, &service, &data)
                         .await
                         .map_err(|e| ApiError::Upstream("home_assistant", e))
@@ -167,10 +167,10 @@ async fn run(state: &AppState, username: &str, action: &Action) -> Result<(), Ap
         }
         Action::HomeToggle { entity_id } => {
             // Only entities the app shows may be toggled directly.
-            if !crate::snapshot::watched_entities(&state.config).contains(entity_id) {
+            if !crate::snapshot::user_watches(&state.config, username, entity_id) {
                 return Err(ApiError::Forbidden);
             }
-            home_assistant(state)?
+            home_assistant(state, username)?
                 .call_service(
                     "homeassistant",
                     "toggle",
@@ -199,18 +199,18 @@ fn todoist<'a>(
     username: &str,
 ) -> Result<&'a crate::connectors::todoist::Todoist, ApiError> {
     state
-        .todoist
-        .get(username)
+        .todoist_for(username)
         .map(AsRef::as_ref)
         .ok_or(ApiError::NotConfigured("todoist"))
 }
 
-fn home_assistant(
-    state: &AppState,
-) -> Result<&crate::connectors::home_assistant::HomeAssistant, ApiError> {
+fn home_assistant<'a>(
+    state: &'a AppState,
+    username: &str,
+) -> Result<&'a crate::connectors::home_assistant::HomeAssistant, ApiError> {
     state
-        .home_assistant
-        .as_deref()
+        .home_assistant_for(username)
+        .map(AsRef::as_ref)
         .ok_or(ApiError::NotConfigured("home_assistant"))
 }
 

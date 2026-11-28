@@ -1,5 +1,10 @@
 //! Server configuration: one TOML file. Secrets are never inline; every
 //! credential is a `*_file` path (systemd credentials, SOPS secrets).
+//!
+//! Connectors are named credential sets (`[home_assistant.<name>]`,
+//! `[todoist.<name>]`, `[hermes.<name>]`). Each user maps to the sets they
+//! use, so every user gets their own experience and the app never holds or
+//! chooses upstream credentials.
 
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
@@ -32,8 +37,15 @@ pub struct Config {
     pub users_file: Option<PathBuf>,
     #[serde(default)]
     pub push: PushConfig,
-    pub home_assistant: Option<HomeAssistantConfig>,
-    pub hermes: Option<HermesConfig>,
+    /// Named Home Assistant connections.
+    #[serde(default)]
+    pub home_assistant: BTreeMap<String, HomeAssistantConfig>,
+    /// Named Todoist accounts.
+    #[serde(default)]
+    pub todoist: BTreeMap<String, TodoistConfig>,
+    /// Named Hermes (OpenAI-compatible) endpoints.
+    #[serde(default)]
+    pub hermes: BTreeMap<String, HermesConfig>,
     #[serde(default)]
     pub shortcuts: Vec<Shortcut>,
     #[serde(default)]
@@ -55,10 +67,23 @@ pub struct OidcConfig {
 #[serde(deny_unknown_fields)]
 pub struct UserConfig {
     pub display_name: String,
-    /// Personal Todoist API token; without it the user has no task connector.
-    pub todoist_token_file: Option<PathBuf>,
-    /// The user's Home Assistant `person.*` entity, for presence in briefings.
+    /// Name of the `[home_assistant.<name>]` connection this user acts through.
+    pub home_assistant: Option<String>,
+    /// Name of the user's `[todoist.<name>]` account.
+    pub todoist: Option<String>,
+    /// Name of the `[hermes.<name>]` endpoint the user chats with.
+    pub hermes: Option<String>,
+    /// The user's own `person.*` entity, for presence in briefings.
     pub person: Option<String>,
+    /// `weather.*` entity for this user's briefing.
+    pub weather_entity: Option<String>,
+    /// Entities shown in this user's briefing, with a label.
+    #[serde(default)]
+    pub highlights: Vec<Highlight>,
+    /// More `person.*` entities for this user's briefing (people without an
+    /// alles account).
+    #[serde(default)]
+    pub people: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -81,14 +106,12 @@ pub struct PushConfig {
 pub struct HomeAssistantConfig {
     pub url: url::Url,
     pub token_file: PathBuf,
-    /// `weather.*` entity for the briefing.
-    pub weather_entity: Option<String>,
-    /// Extra entities shown as briefing highlights, with a label.
-    #[serde(default)]
-    pub highlights: Vec<Highlight>,
-    /// `person.*` entities for presence in the briefing.
-    #[serde(default)]
-    pub people: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TodoistConfig {
+    pub token_file: PathBuf,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -235,6 +258,33 @@ impl Config {
                 }
             }
         }
+        for (name, user) in &self.users {
+            let check = |kind: &str, set: Option<&String>, known: bool| match set {
+                Some(set) if !known => bail!("config: user {name} uses unknown {kind} {set}"),
+                _ => Ok(()),
+            };
+            check(
+                "home_assistant",
+                user.home_assistant.as_ref(),
+                user.home_assistant
+                    .as_ref()
+                    .is_some_and(|n| self.home_assistant.contains_key(n)),
+            )?;
+            check(
+                "todoist",
+                user.todoist.as_ref(),
+                user.todoist
+                    .as_ref()
+                    .is_some_and(|n| self.todoist.contains_key(n)),
+            )?;
+            check(
+                "hermes",
+                user.hermes.as_ref(),
+                user.hermes
+                    .as_ref()
+                    .is_some_and(|n| self.hermes.contains_key(n)),
+            )?;
+        }
         for uri in &self.oidc.native_redirect_uris {
             url::Url::parse(uri).with_context(|| format!("config: bad redirect URI {uri}"))?;
         }
@@ -245,6 +295,25 @@ impl Config {
         let mut url = self.public_url.clone();
         url.set_path("/auth/callback");
         url.to_string()
+    }
+
+    /// Users mapped to the Home Assistant connection `name`.
+    pub fn users_of_home_assistant<'a>(
+        &'a self,
+        name: &'a str,
+    ) -> impl Iterator<Item = &'a str> + 'a {
+        self.users
+            .iter()
+            .filter(move |(_, u)| u.home_assistant.as_deref() == Some(name))
+            .map(|(n, _)| n.as_str())
+    }
+
+    /// Users mapped to the Todoist account `name`.
+    pub fn users_of_todoist<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a str> + 'a {
+        self.users
+            .iter()
+            .filter(move |(_, u)| u.todoist.as_deref() == Some(name))
+            .map(|(n, _)| n.as_str())
     }
 
     pub fn shortcuts_for(&self, username: &str) -> Vec<Shortcut> {
@@ -290,6 +359,18 @@ mod tests {
             "https://alles.example.org/auth/callback"
         );
         assert!(!config.shortcuts_for("bob").is_empty());
+        assert_eq!(config.users_of_home_assistant("home").count(), 2);
+        assert_eq!(
+            config.users_of_todoist("alice").collect::<Vec<_>>(),
+            ["alice"]
+        );
+    }
+
+    #[test]
+    fn rejects_unknown_credential_sets() {
+        let broken = EXAMPLE.replace("todoist = \"alice\"", "todoist = \"nobody\"");
+        let config: Config = toml::from_str(&broken).unwrap();
+        assert!(config.validate().is_err());
     }
 
     #[test]

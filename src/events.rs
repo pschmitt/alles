@@ -73,10 +73,6 @@ impl Hub {
         });
     }
 
-    pub fn to_all(&self, event: Event) {
-        let _ = self.sender.send(Envelope { user: None, event });
-    }
-
     pub fn subscribe(&self, user: &str) -> Subscription {
         *self
             .live
