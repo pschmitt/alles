@@ -38,9 +38,16 @@ Grotesque display, Inter text) are defined in
 The launcher icon is an adaptive icon with a monochrome layer for themed
 icons; [`assets/icon.svg`](../assets/icon.svg) is the same artwork as SVG.
 
+## Settings
+
+Tap your avatar on Today and choose **Settings**. It shows your Gravatar, or
+your initial when the sign-in email has none, and holds notification delivery,
+location sharing, app updates, the admin page for admins, sign-out and the
+version. The `alles://settings` and `alles://location` links open it.
+
 ## Self-updates and notifications
 
-Open the profile menu and select **App updates**. Start Shizuku or Sui and
+In **Settings**, select **Check for updates**. Start Shizuku or Sui and
 authorize Alles when prompted. The app downloads the rolling GitHub APK for
 its ABI and build channel, checks the package, current signer, release checksum
 when available, and version code, then submits the update to Android's package
@@ -48,14 +55,14 @@ installer through Shizuku. A locally signed build can update only from a release
 signed by the same key.
 
 To receive notifications without Google Play, install a UnifiedPush distributor
-such as ntfy and select **Notifications** in the Alles profile menu. Android
-also needs notification permission.
+such as ntfy and select **UnifiedPush** under Notifications in Settings.
+Android also needs notification permission.
 
 ## Automatic location sharing
 
-Open **Profile → Location sharing** and select **Enable automatic sharing**.
-Grant approximate location once. For requests while the app is closed, use
+In **Settings**, turn on **Answer location requests**. Grant approximate
+location once. For requests while the app is closed, use
 **Allow background access** and set Android's location permission to
 **Allow all the time**. Enable notification delivery so the app can react
 promptly to a request. Alles reads a location only for a pending request and
-sends it automatically. Turn sharing off from the same menu.
+sends it automatically. Turn the switch off to stop sharing.

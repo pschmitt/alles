@@ -1,0 +1,447 @@
+package dev.pschmitt.alles.ui.screens
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.NotificationsOff
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import dev.pschmitt.alles.BuildConfig
+import dev.pschmitt.alles.data.SessionStore
+import dev.pschmitt.alles.net.Me
+import dev.pschmitt.alles.sync.LocationSharing
+import dev.pschmitt.alles.sync.SyncWorker
+import dev.pschmitt.alles.ui.components.Avatar
+import dev.pschmitt.alles.ui.components.SectionLabel
+import dev.pschmitt.alles.ui.components.pressable
+import dev.pschmitt.alles.ui.theme.Alles
+import dev.pschmitt.alles.update.UpdateDialog
+
+/**
+ * Everything that used to hang off the profile menu: notification delivery, location sharing, app
+ * updates, admin, version and sign-out.
+ */
+@Composable
+fun SettingsScreen(
+    user: Me?,
+    session: SessionStore,
+    adminUrl: String?,
+    onNotificationMode: (direct: Boolean) -> Unit,
+    onSignOut: () -> Unit,
+    onBack: () -> Unit,
+) {
+    BackHandler(onBack = onBack)
+    val context = LocalContext.current
+    var direct by remember { mutableStateOf(session.directNotifications) }
+    var canNotify by remember { mutableStateOf(canPostNotifications(context)) }
+    var showUpdates by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(Unit) {
+        direct = session.directNotifications
+        canNotify = canPostNotifications(context)
+        onPauseOrDispose {}
+    }
+    if (showUpdates) UpdateDialog { showUpdates = false }
+
+    LazyColumn(
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 40.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier =
+            Modifier.fillMaxSize()
+                .background(Alles.Ink)
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+    ) {
+        item {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier =
+                        Modifier.size(44.dp)
+                            .clip(CircleShape)
+                            .pressable(onClick = onBack, label = "Back"),
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = Alles.Text)
+                }
+            }
+            Text(
+                "Settings",
+                style = MaterialTheme.typography.displayMedium,
+                color = Alles.Text,
+                modifier = Modifier.padding(top = 8.dp, bottom = 12.dp),
+            )
+        }
+
+        item {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(Alles.Surface)
+                        .padding(18.dp),
+            ) {
+                Avatar(user?.displayName.orEmpty(), user?.avatar, 60.dp)
+                Spacer(Modifier.width(16.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        user?.displayName.orEmpty(),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = Alles.Text,
+                    )
+                    if (user != null) {
+                        Text(
+                            "@${user.username}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Alles.Muted,
+                        )
+                    }
+                }
+            }
+        }
+
+        item { Label("Notifications") }
+        item {
+            Card {
+                if (!canNotify) {
+                    SettingRow(
+                        icon = Icons.Rounded.NotificationsOff,
+                        tint = Alles.Coral,
+                        title = "Notifications are off",
+                        subtitle = "Tap to allow Alles to show notifications.",
+                        onClick = { onNotificationMode(direct) },
+                    )
+                    Divider()
+                }
+                Choice(
+                    title = "Always-on delivery",
+                    subtitle =
+                        "Connects directly to Alles. Android shows a small status notification while it runs.",
+                    selected = direct,
+                    onClick = {
+                        onNotificationMode(true)
+                        direct = session.directNotifications
+                    },
+                )
+                Divider()
+                Choice(
+                    title = "UnifiedPush",
+                    subtitle = "Delivers through a distributor app such as ntfy.",
+                    selected = !direct,
+                    onClick = {
+                        onNotificationMode(false)
+                        direct = session.directNotifications
+                    },
+                )
+            }
+        }
+
+        item { Label("Location") }
+        item { Card { LocationSharingSettings(session) } }
+
+        item { Label("App") }
+        item {
+            Card {
+                SettingRow(
+                    icon = Icons.Rounded.SystemUpdate,
+                    tint = Alles.Sky,
+                    title = "Check for updates",
+                    subtitle = "Installs signed releases from GitHub through Shizuku.",
+                    onClick = { showUpdates = true },
+                )
+                if (adminUrl != null) {
+                    Divider()
+                    SettingRow(
+                        icon = Icons.Rounded.AdminPanelSettings,
+                        tint = Alles.Sun,
+                        title = "Admin",
+                        subtitle = "Send notifications and request locations in the browser.",
+                        onClick = {
+                            androidx.browser.customtabs.CustomTabsIntent.Builder()
+                                .build()
+                                .launchUrl(context, Uri.parse("$adminUrl/admin"))
+                        },
+                    )
+                }
+                Divider()
+                SettingRow(
+                    icon = Icons.AutoMirrored.Rounded.Logout,
+                    tint = Alles.Coral,
+                    title = "Sign out",
+                    subtitle = "Removes this device's session and cached data.",
+                    onClick = onSignOut,
+                )
+            }
+        }
+
+        item {
+            Column(Modifier.padding(top = 16.dp)) {
+                Text("alles ${BuildConfig.VERSION_NAME}", color = Alles.Muted)
+                // The bare constant: release CI checks the APK carries it.
+                Text(BuildConfig.GIT_REVISION, color = Alles.Faint, fontSize = 11.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun LocationSharingSettings(session: SessionStore) {
+    val context = LocalContext.current
+    var enabled by remember { mutableStateOf(session.automaticLocationSharing) }
+    var background by remember { mutableStateOf(LocationSharing.hasBackgroundPermission(context)) }
+    var permissionDenied by remember { mutableStateOf(false) }
+
+    fun enable() {
+        session.automaticLocationSharing = true
+        enabled = true
+        permissionDenied = false
+        SyncWorker.kick(context)
+    }
+
+    val locationPermission =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+            if (it) enable() else permissionDenied = true
+        }
+    val backgroundPermission =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+            background = it
+            if (it) SyncWorker.kick(context)
+        }
+    LifecycleResumeEffect(Unit) {
+        background = LocationSharing.hasBackgroundPermission(context)
+        if (enabled) SyncWorker.kick(context)
+        onPauseOrDispose {}
+    }
+
+    fun toggle(on: Boolean) {
+        when {
+            !on -> {
+                session.automaticLocationSharing = false
+                enabled = false
+            }
+            LocationSharing.hasLocationPermission(context) -> enable()
+            else -> locationPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+        }
+    }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier =
+            Modifier.fillMaxWidth()
+                .pressable(onClick = { toggle(!enabled) }, label = "Share location")
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+    ) {
+        RowIcon(Icons.Rounded.LocationOn, Alles.Coral)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                "Answer location requests",
+                style = MaterialTheme.typography.titleMedium,
+                color = Alles.Text,
+            )
+            Text(
+                "Sends your approximate location to the Alles administrator when they ask.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Alles.Muted,
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(
+            checked = enabled,
+            onCheckedChange = ::toggle,
+            colors =
+                SwitchDefaults.colors(
+                    checkedThumbColor = Alles.Ink,
+                    checkedTrackColor = Alles.Lime,
+                    uncheckedThumbColor = Alles.Muted,
+                    uncheckedTrackColor = Alles.SurfaceHigh,
+                    uncheckedBorderColor = Alles.Outline,
+                ),
+        )
+    }
+    if (permissionDenied) {
+        Note("Allow approximate location for Alles in Android settings to turn this on.")
+    }
+    AnimatedVisibility(enabled && !background) {
+        Column {
+            Divider()
+            SettingRow(
+                icon = Icons.Rounded.LocationOn,
+                tint = Alles.Sun,
+                title = "Allow background access",
+                subtitle = "Lets Alles answer while the app is closed.",
+                onClick = {
+                    if (Build.VERSION.SDK_INT == 29) {
+                        backgroundPermission.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                    } else {
+                        context.startActivity(
+                            Intent(
+                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.fromParts("package", context.packageName, null),
+                            )
+                        )
+                    }
+                },
+            )
+        }
+    }
+}
+
+private fun canPostNotifications(context: Context): Boolean =
+    Build.VERSION.SDK_INT < 33 ||
+        context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+
+@Composable
+private fun Label(text: String) {
+    SectionLabel(text, modifier = Modifier.padding(start = 4.dp, top = 14.dp))
+}
+
+@Composable
+private fun Card(content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Alles.Surface)) {
+        content()
+    }
+}
+
+@Composable
+private fun Divider() {
+    HorizontalDivider(color = Alles.Outline, modifier = Modifier.padding(start = 66.dp))
+}
+
+@Composable
+private fun RowIcon(icon: ImageVector, tint: Color) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier =
+            Modifier.size(34.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(tint.copy(alpha = 0.16f)),
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+    }
+}
+
+@Composable
+private fun SettingRow(
+    icon: ImageVector,
+    tint: Color,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier =
+            Modifier.fillMaxWidth()
+                .heightIn(min = 64.dp)
+                .pressable(onClick = onClick, label = title)
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+    ) {
+        RowIcon(icon, tint)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = Alles.Text)
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = Alles.Muted)
+        }
+    }
+}
+
+@Composable
+private fun Choice(title: String, subtitle: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier =
+            Modifier.fillMaxWidth()
+                .pressable(onClick = onClick, label = title)
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+    ) {
+        RowIcon(Icons.Rounded.Notifications, if (selected) Alles.Lime else Alles.Muted)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = Alles.Text)
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = Alles.Muted)
+        }
+        Spacer(Modifier.width(12.dp))
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier =
+                Modifier.size(26.dp)
+                    .clip(CircleShape)
+                    .background(if (selected) Alles.Lime else Alles.SurfaceHigh),
+        ) {
+            if (selected) {
+                Icon(
+                    Icons.Rounded.Check,
+                    contentDescription = "Selected",
+                    tint = Alles.Ink,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Note(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = Alles.Coral,
+        modifier = Modifier.padding(start = 66.dp, end = 18.dp, bottom = 14.dp),
+    )
+}

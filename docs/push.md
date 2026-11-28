@@ -50,10 +50,10 @@ Omit `users` to reach everyone; pass `"users": ["bob"]` to pick.
 
 ## Direct delivery on Android
 
-In **Profile → Notifications**, select **Always-on delivery** to connect
+In **Settings**, under Notifications, select **Always-on delivery** to connect
 directly to the Alles server. This mode needs only Alles and notification
 permission. Android shows a persistent status notification with a **Turn off**
 action. If Android suspends the connection, Alles retries and fetches missed
 alerts, retained by the server for up to six hours. Opening Alles again starts
 the service if it was stopped by Android. To return to a distributor, select
-**Use UnifiedPush**.
+**UnifiedPush**.

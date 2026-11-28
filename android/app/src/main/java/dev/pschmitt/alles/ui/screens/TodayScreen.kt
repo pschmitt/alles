@@ -47,9 +47,9 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.pschmitt.alles.BuildConfig
 import dev.pschmitt.alles.data.AppState
 import dev.pschmitt.alles.net.Snapshot
+import dev.pschmitt.alles.ui.components.Avatar
 import dev.pschmitt.alles.ui.components.SectionLabel
 import dev.pschmitt.alles.ui.components.SyncPill
 import dev.pschmitt.alles.ui.components.pressable
@@ -66,9 +66,7 @@ fun TodayScreen(
     onCompleteTask: (String) -> Unit,
     onSignOut: () -> Unit,
     onOpenTasks: () -> Unit,
-    onLocations: () -> Unit,
-    onUpdates: () -> Unit,
-    onNotifications: () -> Unit,
+    onSettings: () -> Unit,
     adminUrl: String?,
 ) {
     val scope = rememberCoroutineScope()
@@ -98,12 +96,11 @@ fun TodayScreen(
                     SyncPill(state.online, state.fetchedAt, state.pending.size)
                     Spacer(Modifier.weight(1f))
                     ProfileButton(
-                        snapshot?.user?.displayName ?: "",
-                        onSignOut,
-                        onLocations,
-                        onUpdates,
-                        onNotifications,
-                        adminUrl,
+                        name = snapshot?.user?.displayName ?: "",
+                        avatar = snapshot?.user?.avatar,
+                        onSettings = onSettings,
+                        onSignOut = onSignOut,
+                        adminUrl = adminUrl,
                     )
                 }
             }
@@ -291,55 +288,28 @@ private fun StatTile(
 @Composable
 private fun ProfileButton(
     name: String,
+    avatar: String?,
+    onSettings: () -> Unit,
     onSignOut: () -> Unit,
-    onLocations: () -> Unit,
-    onUpdates: () -> Unit,
-    onNotifications: () -> Unit,
     adminUrl: String?,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var open by remember { mutableStateOf(false) }
     Box {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier =
-                Modifier.size(44.dp)
-                    .clip(CircleShape)
-                    .background(Alles.Lime)
-                    .pressable(onClick = { open = true }, label = "Profile"),
-        ) {
-            Text(
-                name.take(1).ifEmpty { "·" },
-                style = MaterialTheme.typography.titleLarge,
-                color = Alles.Ink,
-            )
-        }
+        Avatar(
+            name,
+            avatar,
+            44.dp,
+            modifier = Modifier.pressable(onClick = { open = true }, label = "Profile"),
+        )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(
-                text = {
-                    Column {
-                        Text("alles ${BuildConfig.VERSION_NAME}", color = Alles.Muted)
-                        // The bare constant: release CI checks the APK carries it.
-                        Text(BuildConfig.GIT_REVISION, color = Alles.Faint, fontSize = 11.sp)
-                    }
+                text = { Text("Settings") },
+                onClick = {
+                    open = false
+                    onSettings()
                 },
-                onClick = {},
-                enabled = false,
             )
-            listOf(
-                    "Notifications" to onNotifications,
-                    "Location sharing" to onLocations,
-                    "App updates" to onUpdates,
-                )
-                .forEach { (title, action) ->
-                    DropdownMenuItem(
-                        text = { Text(title) },
-                        onClick = {
-                            open = false
-                            action()
-                        },
-                    )
-                }
             if (adminUrl != null) {
                 DropdownMenuItem(
                     text = { Text("Admin") },
@@ -347,7 +317,7 @@ private fun ProfileButton(
                         open = false
                         androidx.browser.customtabs.CustomTabsIntent.Builder()
                             .build()
-                            .launchUrl(context, android.net.Uri.parse(adminUrl + "/#admin"))
+                            .launchUrl(context, android.net.Uri.parse("$adminUrl/admin"))
                     },
                 )
             }

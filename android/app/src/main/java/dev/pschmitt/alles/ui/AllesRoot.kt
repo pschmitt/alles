@@ -2,8 +2,11 @@ package dev.pschmitt.alles.ui
 
 import android.net.Uri
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -31,6 +34,7 @@ import dev.pschmitt.alles.ui.components.PillNav
 import dev.pschmitt.alles.ui.components.Tab
 import dev.pschmitt.alles.ui.screens.ChatScreen
 import dev.pschmitt.alles.ui.screens.HomeScreen
+import dev.pschmitt.alles.ui.screens.SettingsScreen
 import dev.pschmitt.alles.ui.screens.SignInScreen
 import dev.pschmitt.alles.ui.screens.TasksScreen
 import dev.pschmitt.alles.ui.screens.TodayScreen
@@ -44,7 +48,7 @@ fun AllesRoot(
     deepLink: MutableStateFlow<Uri?>,
     signInError: MutableStateFlow<String?>,
     onSignIn: () -> Unit,
-    onNotifications: () -> Unit,
+    onNotificationMode: (direct: Boolean) -> Unit,
 ) {
     val token by repository.session.token.collectAsStateWithLifecycle()
     val error by signInError.collectAsStateWithLifecycle()
@@ -52,7 +56,7 @@ fun AllesRoot(
         if (token == null) {
             SignInScreen(error = error, onSignIn = onSignIn)
         } else {
-            Main(repository, deepLink, onNotifications)
+            Main(repository, deepLink, onNotificationMode)
         }
     }
 }
@@ -61,7 +65,7 @@ fun AllesRoot(
 private fun Main(
     repository: Repository,
     deepLink: MutableStateFlow<Uri?>,
-    onNotifications: () -> Unit,
+    onNotificationMode: (direct: Boolean) -> Unit,
 ) {
     val state by
         repository.state.collectAsStateWithLifecycle(
@@ -78,8 +82,7 @@ private fun Main(
         repository.refresh()
         repository.syncChat()
     }
-    var showLocations by rememberSaveable { mutableStateOf(false) }
-    var showUpdates by rememberSaveable { mutableStateOf(false) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
     val link by deepLink.collectAsStateWithLifecycle()
     LaunchedEffect(link) {
         val uri = link ?: return@LaunchedEffect
@@ -90,13 +93,11 @@ private fun Main(
             }
             "tasks" -> tab = Tab.Tasks
             "home" -> tab = Tab.Home
-            "location" -> showLocations = true
+            "location",
+            "settings" -> showSettings = true
         }
         deepLink.value = null
     }
-
-    if (showLocations) LocationRequestsDialog(repository.session) { showLocations = false }
-    if (showUpdates) dev.pschmitt.alles.update.UpdateDialog { showUpdates = false }
 
     Box(Modifier.fillMaxSize()) {
         AnimatedContent(tab, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "tab") {
@@ -110,9 +111,7 @@ private fun Main(
                         onCompleteTask = { scope.launch { repository.closeTask(it) } },
                         onSignOut = { scope.launch { repository.signOut() } },
                         onOpenTasks = { tab = Tab.Tasks },
-                        onLocations = { showLocations = true },
-                        onUpdates = { showUpdates = true },
-                        onNotifications = onNotifications,
+                        onSettings = { showSettings = true },
                         adminUrl =
                             repository.session.serverUrl.takeIf {
                                 state.snapshot?.user?.admin == true
@@ -147,5 +146,23 @@ private fun Main(
                     .imePadding()
                     .padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
         )
+        AnimatedVisibility(
+            showSettings,
+            enter = slideInHorizontally { it } + fadeIn(),
+            exit = slideOutHorizontally { it } + fadeOut(),
+        ) {
+            SettingsScreen(
+                user = state.snapshot?.user,
+                session = repository.session,
+                adminUrl =
+                    repository.session.serverUrl.takeIf { state.snapshot?.user?.admin == true },
+                onNotificationMode = onNotificationMode,
+                onSignOut = {
+                    showSettings = false
+                    scope.launch { repository.signOut() }
+                },
+                onBack = { showSettings = false },
+            )
+        }
     }
 }

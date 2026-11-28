@@ -86,7 +86,7 @@ class MainActivity : ComponentActivity() {
                     deepLink = deepLink,
                     signInError = signInError,
                     onSignIn = { SignIn.start(this, repository) },
-                    onNotifications = { showNotificationSettings = true },
+                    onNotificationMode = ::selectNotificationMode,
                 )
                 if (showNotificationSettings) {
                     AlertDialog(
