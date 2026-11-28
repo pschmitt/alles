@@ -108,10 +108,13 @@ const ago = timestamp => {
   if (minutes < 1440) return `${Math.floor(minutes / 60)} h ago`;
   return `${Math.floor(minutes / 1440)} d ago`;
 };
+// Always a 24-hour clock, whatever the browser's locale says.
+const clock = {hour: "2-digit", minute: "2-digit", hourCycle: "h23"};
+const dateTime = value => new Date(value).toLocaleString([], {day: "numeric", month: "short", year: "numeric", ...clock});
 const shortDate = timestamp => {
   const date = new Date(timestamp);
   const today = new Date();
-  if (date.toDateString() === today.toDateString()) return date.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
+  if (date.toDateString() === today.toDateString()) return date.toLocaleTimeString([], clock);
   return date.toLocaleDateString([], {day: "numeric", month: "short"});
 };
 
@@ -721,7 +724,7 @@ function taskRow(task) {
     const hasTime = due.date.length > 10;
     const label = overdue
       ? new Date(`${due.date.slice(0, 10)}T00:00`).toLocaleDateString([], {weekday: "short", day: "numeric", month: "short"})
-      : hasTime ? new Date(due.date).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"}) : null;
+      : hasTime ? new Date(due.date).toLocaleTimeString([], clock) : null;
     if (label) {
       const when = node("span", null, overdue ? "overdue" : "");
       when.append(icon("clock"), document.createTextNode(label));
@@ -768,7 +771,7 @@ const dueLabel = due => {
   if (due.string) return due.string;
   const date = new Date(due.date.length > 10 ? due.date : `${due.date}T00:00`);
   return due.date.length > 10
-    ? date.toLocaleString([], {weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"})
+    ? date.toLocaleString([], {weekday: "short", day: "numeric", month: "short", ...clock})
     : date.toLocaleDateString([], {weekday: "short", day: "numeric", month: "short"});
 };
 
@@ -958,7 +961,7 @@ function commentView(comment) {
     file.append(icon("clip"), document.createTextNode(comment.attachment.fileName ?? "Attachment"));
     item.append(file);
   }
-  if (comment.postedAt) item.append(node("time", new Date(comment.postedAt).toLocaleString([], {dateStyle: "medium", timeStyle: "short"})));
+  if (comment.postedAt) item.append(node("time", dateTime(comment.postedAt)));
   return item;
 }
 
@@ -1844,7 +1847,7 @@ function phoneSettings({user, stored, self, displayName: name, onSaved}) {
       catch (error) { toggle.checked = !toggle.checked; throw error; }
     });
     body.append(node("h3", "Location"), sharing);
-    const when = new Date(current.updatedAt).toLocaleString([], {dateStyle: "medium", timeStyle: "short"});
+    const when = dateTime(current.updatedAt);
     body.append(node("p", `Last changed ${when} by ${current.updatedBy === "config" ? "the server configuration" : displayName(current.updatedBy)}.`, "muted small"));
   }
   draw();
@@ -2282,9 +2285,11 @@ function setUpPalette() {
 // Items: {label, icon, run, danger, checked, disabled} or "-" for a divider.
 // Alles for Android shows the same menus on a long-press.
 function contextMenu(x, y, items, title) {
-  document.querySelector(".ctx")?.remove();
+  closeContextMenu();
   const menu = node("div", null, "ctx");
-  menu.setAttribute("popover", "auto");
+  // Manual, not "auto": the mouse-up of the right-click (or the finger lifting
+  // after a long-press) would count as a click outside and close it at once.
+  menu.setAttribute("popover", "manual");
   menu.setAttribute("role", "menu");
   if (title) menu.append(node("div", title, "ctx-title"));
   for (const item of items.filter(Boolean)) {
@@ -2295,11 +2300,11 @@ function contextMenu(x, y, items, title) {
     if (item.checked != null) entry.setAttribute("aria-checked", String(item.checked));
     entry.disabled = !!item.disabled;
     entry.append(icon(item.checked ? "check" : item.icon ?? "bolt"), node("span", item.label));
-    entry.onclick = () => { menu.hidePopover(); void run(async () => item.run()); };
+    entry.onclick = () => { closeContextMenu(); void run(async () => item.run()); };
     menu.append(entry);
   }
-  menu.addEventListener("toggle", event => { if (event.newState === "closed") menu.remove(); });
   menu.addEventListener("keydown", event => {
+    if (event.key === "Escape") { event.preventDefault(); closeContextMenu(); return; }
     const entries = [...menu.querySelectorAll(".ctx-item:not(:disabled)")];
     const at = entries.indexOf(document.activeElement);
     if (event.key === "ArrowDown") { event.preventDefault(); entries[(at + 1) % entries.length]?.focus(); }
@@ -2311,6 +2316,32 @@ function contextMenu(x, y, items, title) {
   menu.style.left = `${Math.max(8, Math.min(x, innerWidth - box.width - 8))}px`;
   menu.style.top = `${Math.max(8, Math.min(y, innerHeight - box.height - 8))}px`;
   menu.querySelector(".ctx-item:not(:disabled)")?.focus({preventScroll: true});
+  // Close on the next press outside it, and when the page moves on.
+  const outside = event => { if (!menu.contains(event.target)) closeContextMenu(); };
+  const close = () => closeContextMenu();
+  const escape = event => { if (event.key === "Escape") closeContextMenu(); };
+  setTimeout(() => {
+    if (!menu.isConnected) return;
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("keydown", escape, true);
+    window.addEventListener("blur", close);
+    window.addEventListener("resize", close);
+    window.addEventListener("scroll", close, true);
+  }, 0);
+  menu.cleanup = () => {
+    document.removeEventListener("pointerdown", outside, true);
+    document.removeEventListener("keydown", escape, true);
+    window.removeEventListener("blur", close);
+    window.removeEventListener("resize", close);
+    window.removeEventListener("scroll", close, true);
+  };
+}
+function closeContextMenu() {
+  const menu = document.querySelector(".ctx");
+  if (!menu) return;
+  menu.cleanup?.();
+  try { menu.hidePopover(); } catch {}
+  menu.remove();
 }
 /** Right-click and long-press on `element` open the menu `items()` builds. */
 function attachMenu(element, items, title) {

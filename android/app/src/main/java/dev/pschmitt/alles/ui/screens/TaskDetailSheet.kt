@@ -63,7 +63,6 @@ import dev.pschmitt.alles.ui.components.pressable
 import dev.pschmitt.alles.ui.theme.Alles
 import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -473,12 +472,7 @@ private fun CommentCard(comment: TaskComment) {
                 runCatching {
                         OffsetDateTime.parse(posted)
                             .atZoneSameInstant(java.time.ZoneId.systemDefault())
-                            .format(
-                                DateTimeFormatter.ofLocalizedDateTime(
-                                    FormatStyle.MEDIUM,
-                                    FormatStyle.SHORT,
-                                )
-                            )
+                            .format(DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm"))
                     }
                     .getOrDefault(posted)
             Text(
