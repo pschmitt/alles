@@ -337,7 +337,8 @@ a.tile:active { transform: scale(.98); }
 .message[data-role="assistant"] { align-self: flex-start; background: var(--surface-high); border-bottom-left-radius: .4rem; }
 .message.new { animation: bubble .4s var(--ease-spring); }
 .messages.swap { animation: rise .3s var(--ease-out); }
-.message.streaming:empty::before { content: ""; display: inline-block; width: 2.2rem; height: .5rem; background: radial-gradient(circle closest-side, var(--muted) 90%, transparent) 0 50% / .5rem .5rem repeat-x; animation: typing 1s steps(3) infinite; }
+/* Three dots (one dot plus two shadows) that light up in turn. */
+.message.streaming:empty::before { content: ""; display: inline-block; width: .45rem; height: .45rem; margin: 0 1.3rem 0 0; vertical-align: middle; border-radius: 50%; background: var(--muted); box-shadow: .65rem 0 var(--muted), 1.3rem 0 var(--muted); animation: typing 1.2s ease-in-out infinite; }
 .message.streaming:not(:empty)::after { content: ""; display: inline-block; width: .5rem; height: 1em; margin-left: .15rem; vertical-align: -.15em; border-radius: 2px; background: var(--lime); animation: blink .9s step-end infinite; }
 .thread-empty { margin: auto; text-align: center; color: var(--muted); padding: 2rem; }
 .thread-empty strong { display: block; margin-bottom: .35rem; font: 800 2.25rem/1 var(--display); letter-spacing: -.04em; color: var(--text); }
@@ -651,7 +652,11 @@ button.task-body:hover .task-content { color: var(--lime); }
 @keyframes burst { 0% { opacity: .55; transform: scale(0); } 100% { opacity: 0; transform: scale(16); } }
 @keyframes fold { to { opacity: 0; transform: translateY(-8px) scale(.97); } }
 @keyframes bubble { from { opacity: 0; transform: translateY(10px) scale(.96); } }
-@keyframes typing { to { background-position: 1.4rem 50%; } }
+@keyframes typing {
+  0%, 100% { background: var(--text); box-shadow: .65rem 0 var(--muted), 1.3rem 0 var(--muted); }
+  33% { background: var(--muted); box-shadow: .65rem 0 var(--text), 1.3rem 0 var(--muted); }
+  66% { background: var(--muted); box-shadow: .65rem 0 var(--muted), 1.3rem 0 var(--text); }
+}
 @keyframes shimmer { to { background-position: -150% 0; } }
 @keyframes toast-in { from { opacity: 0; transform: translateY(16px) scale(.92); } }
 @keyframes toast-out { to { opacity: 0; transform: translateY(8px) scale(.96); } }
