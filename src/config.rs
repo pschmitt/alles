@@ -142,12 +142,23 @@ pub struct HermesConfig {
     pub briefing: bool,
 }
 
-#[derive(Debug, Clone, Deserialize, Default)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BriefingConfig {
     /// Minutes a Hermes-written summary stays valid.
     #[serde(default = "default_summary_minutes")]
     pub summary_minutes: u32,
+}
+
+// Not derived: a config without a `[briefing]` section must get the same
+// defaults as an empty one (a derived Default gave 0 minutes, so every
+// snapshot asked Hermes again, and each answer triggered another snapshot).
+impl Default for BriefingConfig {
+    fn default() -> Self {
+        Self {
+            summary_minutes: default_summary_minutes(),
+        }
+    }
 }
 
 /// A one-tap action shown in the app and published as an Android shortcut.
@@ -360,6 +371,13 @@ pub fn read_secret(path: &Path) -> anyhow::Result<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn briefing_defaults_without_a_section() {
+        assert_eq!(BriefingConfig::default().summary_minutes, 30);
+        let parsed: BriefingConfig = toml::from_str("").unwrap();
+        assert_eq!(parsed.summary_minutes, 30);
+    }
+
     use super::*;
 
     pub const EXAMPLE: &str = include_str!("../examples/config.toml");

@@ -310,7 +310,9 @@ fn facts_text(
 async fn hermes_summary(state: &AppState, username: &str, facts: &str) -> Option<String> {
     let hermes = state.hermes_for(username).filter(|h| h.briefing)?.clone();
     let digest = sha256(facts.as_bytes());
-    let ttl = Duration::from_secs(u64::from(state.config.briefing.summary_minutes) * 60);
+    // At least a minute: each new summary makes the apps fetch the snapshot
+    // again, so a zero lifetime would ask Hermes in an endless loop.
+    let ttl = Duration::from_secs(u64::from(state.config.briefing.summary_minutes.max(1)) * 60);
     {
         let mut entries = state.summaries.entries.lock().expect("summary lock");
         if let Some(entry) = entries.get(username)
