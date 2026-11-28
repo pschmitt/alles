@@ -18,6 +18,7 @@ let
       ../web
       ../assets/icon.svg
       ../android/app/src/main/res/font/bricolage_grotesque.ttf
+      ../android/app/src/main/res/font/inter.ttf
     ];
   };
 
