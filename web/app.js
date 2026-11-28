@@ -1878,7 +1878,7 @@ class Player {
         items.push({label: rate === 1 ? "Normal" : `${rate}×`, icon: this.video.playbackRate === rate ? "check" : "blank", run: () => { this.video.playbackRate = rate; }});
       }
     }
-    contextMenu(box.left, box.top - 8, items, {subtitles: "Subtitles", audio: "Audio", speed: "Speed"}[kind], {container: this.dialog, above: true});
+    contextMenu(box.left, box.top - 8, items, {subtitles: "Subtitles", audio: "Audio", speed: "Speed"}[kind], {container: this.stage, above: true});
     this.holdControls = true;
   }
 
@@ -1955,7 +1955,16 @@ class Player {
   }
   async fullscreen() {
     if (document.fullscreenElement) await document.exitFullscreen();
-    else await this.dialog.requestFullscreen?.().catch(() => {});
+    // The stage, not the <dialog>: the Fullscreen spec refuses dialogs
+    // (Firefox enforces it). The video element is the last resort.
+    else {
+      for (const target of [this.stage, this.video]) {
+        const request = target.requestFullscreen ?? target.webkitRequestFullscreen;
+        if (!request) continue;
+        try { await request.call(target); return; } catch {}
+      }
+      toast("This browser didn't allow full screen.", "info");
+    }
   }
   async pip() {
     if (document.pictureInPictureElement) await document.exitPictureInPicture();
