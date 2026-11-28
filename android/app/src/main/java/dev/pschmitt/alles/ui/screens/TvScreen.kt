@@ -1,0 +1,852 @@
+package dev.pschmitt.alles.ui.screens
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.pschmitt.alles.data.AppState
+import dev.pschmitt.alles.data.Repository
+import dev.pschmitt.alles.net.ApiException
+import dev.pschmitt.alles.net.TvDownload
+import dev.pschmitt.alles.net.TvItem
+import dev.pschmitt.alles.net.TvRequest
+import dev.pschmitt.alles.net.TvSearchResult
+import dev.pschmitt.alles.net.TvUpcoming
+import dev.pschmitt.alles.net.readOnlyText
+import dev.pschmitt.alles.ui.components.Artwork
+import dev.pschmitt.alles.ui.components.Divider
+import dev.pschmitt.alles.ui.components.ItemMenu
+import dev.pschmitt.alles.ui.components.MenuEntry
+import dev.pschmitt.alles.ui.components.SectionLabel
+import dev.pschmitt.alles.ui.components.pressable
+import dev.pschmitt.alles.ui.theme.Alles
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+// The same TV tab as the web app (web/app.js, "TV: Jellyfin, Seerr requests, ...").
+
+private val tvServices =
+    mapOf(
+        "jellyfin" to "Jellyfin",
+        "seerr" to "Seerr",
+        "transmission" to "Transmission",
+        "upcoming" to "Sonarr/Radarr",
+    )
+private val availabilityLabels =
+    mapOf(
+        "available" to "Available",
+        "partial" to "Partly available",
+        "processing" to "Downloading",
+        "pending" to "Requested",
+        "unknown" to "Requested",
+    )
+private val requestLabels =
+    mapOf(
+        "pending" to "Waiting for approval",
+        "approved" to "Approved",
+        "declined" to "Declined",
+        "failed" to "Failed",
+        "completed" to "Done",
+    )
+private val downloadLabels =
+    mapOf(
+        "stopped" to "Paused",
+        "queued" to "Queued",
+        "checking" to "Checking",
+        "downloading" to "Downloading",
+        "seeding" to "Seeding",
+    )
+
+private fun bytes(value: Long): String {
+    val units = listOf("B", "KB", "MB", "GB", "TB")
+    var size = value.toDouble()
+    var unit = 0
+    while (size >= 1000 && unit < units.lastIndex) {
+        size /= 1000
+        unit += 1
+    }
+    val text = if (size >= 100 || unit == 0) Math.round(size).toString() else "%.1f".format(size)
+    return "$text ${units[unit]}"
+}
+
+private fun duration(seconds: Long): String {
+    if (seconds < 60) return "under a minute"
+    val minutes = Math.round(seconds / 60.0)
+    if (minutes < 60) return "$minutes min"
+    val hours = minutes / 60
+    if (hours < 24) return "$hours h ${minutes % 60} min"
+    return "${Math.round(hours / 24.0)} d"
+}
+
+private val clock = DateTimeFormatter.ofPattern("HH:mm")
+
+private fun dayLabel(at: Long): String {
+    val date = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalDate()
+    val today = LocalDate.now()
+    return when (date) {
+        today -> "Today"
+        today.plusDays(1) -> "Tomorrow"
+        today.minusDays(1) -> "Yesterday"
+        else -> date.format(DateTimeFormatter.ofPattern("EEEE, d MMM"))
+    }
+}
+
+private fun shortDate(at: Long): String {
+    val date = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault())
+    return if (date.toLocalDate() == LocalDate.now()) date.format(clock)
+    else date.format(DateTimeFormatter.ofPattern("d MMM"))
+}
+
+private fun openUrl(context: Context, url: String) {
+    if (url.isBlank()) return
+    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+}
+
+private fun kindLabel(mediaType: String) = if (mediaType == "tv") "Show" else "Movie"
+
+/** Jellyfin, Seerr requests, Transmission downloads and what Sonarr and Radarr expect. */
+@Composable
+fun TvScreen(
+    repository: Repository,
+    state: AppState,
+    write: Boolean,
+    searchQuery: String?,
+    searchRequest: Int,
+    onMessage: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val focus = LocalFocusManager.current
+    val tv by repository.tv.collectAsStateWithLifecycle()
+    var attempted by remember { mutableStateOf(false) }
+    // Downloads move: keep the page fresh every 15 s while it is on screen.
+    LifecycleResumeEffect(Unit) {
+        val job = scope.launch {
+            while (true) {
+                repository.refreshTv()
+                attempted = true
+                delay(15_000)
+            }
+        }
+        onPauseOrDispose { job.cancel() }
+    }
+
+    var query by rememberSaveable { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<TvSearchResult>?>(null) }
+    var searchNote by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(searchRequest) {
+        if (searchRequest > 0 && !searchQuery.isNullOrBlank()) query = searchQuery
+    }
+    LaunchedEffect(query) {
+        val typed = query.trim()
+        if (typed.isEmpty()) {
+            results = null
+            searchNote = null
+            return@LaunchedEffect
+        }
+        delay(450)
+        if (!state.online) {
+            searchNote = "Search needs a connection."
+            return@LaunchedEffect
+        }
+        try {
+            results = repository.api.tvSearch(typed)
+            searchNote = null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            searchNote = (e as? ApiException)?.readable ?: e.message ?: "Couldn't search"
+        }
+    }
+
+    fun failure(e: Exception, fallback: String) =
+        onMessage((e as? ApiException)?.readable?.takeIf { it.isNotBlank() } ?: fallback)
+
+    fun request(item: TvSearchResult) {
+        scope.launch {
+            try {
+                repository.api.tvRequest(item.mediaType, item.tmdbId)
+                results = results?.map {
+                    if (it.tmdbId == item.tmdbId && it.mediaType == item.mediaType)
+                        it.copy(availability = "pending")
+                    else it
+                }
+                onMessage("Requested ${item.title}")
+                repository.refreshTv()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failure(e, "Couldn't request ${item.title}")
+            }
+        }
+    }
+
+    fun control(item: TvDownload, command: String) {
+        scope.launch {
+            try {
+                when (command) {
+                    "remove",
+                    "delete" -> repository.api.tvRemoveDownload(item.id, command == "delete")
+                    else -> repository.api.tvDownload(item.id, command)
+                }
+                onMessage(
+                    mapOf(
+                            "start" to "Resumed",
+                            "stop" to "Paused",
+                            "remove" to "Removed",
+                            "delete" to "Deleted",
+                        )
+                        .getValue(command)
+                )
+                repository.refreshTv()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failure(e, "Couldn't change the download")
+            }
+        }
+    }
+
+    // Removing a download asks first; the text is the web app's.
+    var confirming by remember { mutableStateOf<Pair<TvDownload, Boolean>?>(null) }
+    confirming?.let { (item, deleteFiles) ->
+        AlertDialog(
+            onDismissRequest = { confirming = null },
+            title = { Text(if (deleteFiles) "Delete these files?" else "Remove this download?") },
+            text = {
+                Text(
+                    if (deleteFiles) "${item.name} and its downloaded files are deleted for good."
+                    else "${item.name} leaves Transmission. Downloaded files stay."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirming = null
+                        control(item, if (deleteFiles) "delete" else "remove")
+                    }
+                ) {
+                    Text(if (deleteFiles) "Delete" else "Remove", color = Alles.Coral)
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirming = null }) { Text("Cancel") } },
+            containerColor = Alles.SurfaceHigh,
+        )
+    }
+
+    val data = tv
+    LazyColumn(
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 140.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.fillMaxSize().statusBarsPadding(),
+    ) {
+        item {
+            Row(
+                verticalAlignment = Alignment.Bottom,
+                modifier = Modifier.padding(top = 40.dp, bottom = 8.dp),
+            ) {
+                Text(
+                    "TV",
+                    style = MaterialTheme.typography.displayMedium,
+                    color = Alles.Text,
+                    modifier = Modifier.weight(1f),
+                )
+                val jellyfin = data?.jellyfinUrl
+                if (!jellyfin.isNullOrBlank()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier =
+                            Modifier.clip(RoundedCornerShape(24.dp))
+                                .background(Alles.SurfaceHigh)
+                                .pressable(
+                                    onClick = { openUrl(context, jellyfin) },
+                                    label = "Jellyfin",
+                                )
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.OpenInNew,
+                            null,
+                            tint = Alles.Text,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "Jellyfin",
+                            color = Alles.Text,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
+            }
+        }
+        if (data == null) {
+            item {
+                when {
+                    !attempted -> Muted("Loading…")
+                    !state.online ->
+                        Notice(
+                            "You're offline.",
+                            "This page needs a connection. Your dashboard, tasks and chats " +
+                                "still work from the saved copy.",
+                        )
+                    else -> Notice("Couldn't load TV.", "Try again in a moment.")
+                }
+            }
+            return@LazyColumn
+        }
+
+        if (!write) item { Muted(readOnlyText("tv")) }
+        if (data.unavailable.isNotEmpty()) {
+            item {
+                Muted(
+                    "Couldn't reach ${data.unavailable.joinToString(", ") { tvServices[it] ?: it }}. " +
+                        "Showing what the others report."
+                )
+            }
+        }
+        if (data.canRequest) {
+            item {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it.take(100) },
+                    placeholder = {
+                        Text(
+                            if (write) "Find a movie or show to request" else "Find a movie or show"
+                        )
+                    },
+                    leadingIcon = { Icon(Icons.Rounded.Search, null, tint = Alles.Muted) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(28.dp),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+                    colors =
+                        OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = Alles.Surface,
+                            unfocusedContainerColor = Alles.Surface,
+                            focusedBorderColor = Alles.Lime,
+                            unfocusedBorderColor = Alles.Outline,
+                        ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            searchNote?.let { note -> item { Muted(note) } }
+            val found = results
+            if (query.isNotBlank() && searchNote == null && found != null) {
+                if (found.isEmpty()) item { Muted("Nothing found.") }
+                else
+                    items(found.chunked(3)) { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            row.forEach { result ->
+                                SearchCard(
+                                    result,
+                                    write,
+                                    onRequest = { request(result) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+            }
+        }
+
+        val watching = data.watching
+        val strips =
+            listOf(
+                Triple("Continue watching", watching?.resume.orEmpty(), true),
+                Triple("Next up", watching?.nextUp.orEmpty(), true),
+                Triple("Recently added", watching?.latest.orEmpty(), false),
+            )
+        for ((title, list, wide) in strips) {
+            if (list.isEmpty()) continue
+            item { Heading(title, list.size) }
+            item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(list) { MediaCard(it, wide) }
+                }
+            }
+        }
+
+        val downloads = data.downloads.orEmpty()
+        if (downloads.isNotEmpty()) {
+            val active = downloads.count {
+                it.status in listOf("downloading", "checking", "queued")
+            }
+            item { Heading("Downloads", active.takeIf { it > 0 } ?: downloads.size) }
+            items(downloads.take(15), key = { "download-${it.id}" }) { item ->
+                DownloadRow(
+                    item,
+                    write,
+                    onToggle = { control(item, if (item.status == "stopped") "start" else "stop") },
+                    onRemove = { confirming = item to false },
+                    onDelete = { confirming = item to true },
+                )
+            }
+        }
+
+        val requests = data.requests.orEmpty()
+        if (requests.isNotEmpty()) {
+            item { Heading("Your requests", requests.size) }
+            items(requests, key = { "request-${it.id}" }) { RequestRow(it) }
+        }
+
+        val upcoming = data.upcoming.orEmpty()
+        if (upcoming.isNotEmpty()) {
+            item { Heading("Coming up", upcoming.size) }
+            upcoming
+                .groupBy { dayLabel(it.at) }
+                .forEach { (day, entries) ->
+                    item {
+                        Text(
+                            day,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Alles.TextSoft,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
+                    items(entries) { UpcomingRow(it) }
+                }
+        }
+
+        val nothing =
+            watching?.let { it.resume.isEmpty() && it.nextUp.isEmpty() && it.latest.isEmpty() }
+                ?: true
+        if (nothing && downloads.isEmpty() && requests.isEmpty() && upcoming.isEmpty()) {
+            item {
+                if (
+                    data.watching != null ||
+                        data.requests != null ||
+                        data.downloads != null ||
+                        data.upcoming != null
+                ) {
+                    Notice(
+                        "Nothing here yet.",
+                        if (data.canRequest) "Search above to request a movie or show."
+                        else "Things you watch and download show up here.",
+                    )
+                } else {
+                    Notice("No media services answered.", "Try again in a moment.")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Muted(text: String) {
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = Alles.Muted)
+}
+
+@Composable
+private fun Notice(title: String, text: String) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+    ) {
+        Text(title, style = MaterialTheme.typography.headlineSmall, color = Alles.Muted)
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = Alles.Muted)
+    }
+}
+
+@Composable
+private fun Heading(title: String, count: Int) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.padding(top = 12.dp),
+    ) {
+        SectionLabel(title)
+        Spacer(Modifier.width(8.dp))
+        Text(count.toString(), style = MaterialTheme.typography.labelMedium, color = Alles.Faint)
+    }
+}
+
+@Composable
+private fun StatusBadge(text: String, tone: Color) {
+    Text(
+        text,
+        color = tone,
+        style = MaterialTheme.typography.labelMedium,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier =
+            Modifier.clip(RoundedCornerShape(12.dp))
+                .background(tone.copy(alpha = 0.16f))
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+    )
+}
+
+@Composable
+private fun ProgressBar(fraction: Float, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(Alles.Faint)) {
+        Box(
+            Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f))
+                .height(4.dp)
+                .clip(CircleShape)
+                .background(Alles.Lime)
+        )
+    }
+}
+
+@Composable
+private fun SearchCard(
+    item: TvSearchResult,
+    write: Boolean,
+    onRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = modifier) {
+        Artwork(
+            item.poster,
+            Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(14.dp)),
+            item.title,
+        )
+        Text(
+            item.title,
+            style = MaterialTheme.typography.titleMedium,
+            color = Alles.Text,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            listOfNotNull(item.year, kindLabel(item.mediaType)).joinToString(" · "),
+            style = MaterialTheme.typography.bodyMedium,
+            color = Alles.Muted,
+        )
+        val availability = item.availability
+        if (availability != null) {
+            StatusBadge(
+                availabilityLabels[availability] ?: "Requested",
+                if (availability == "available") Alles.Lime else Alles.Sun,
+            )
+        } else if (write) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier =
+                    Modifier.clip(RoundedCornerShape(20.dp))
+                        .background(Alles.Lime)
+                        .pressable(onClick = onRequest, label = "Request ${item.title}")
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                Icon(Icons.Rounded.Add, null, tint = Alles.Ink, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Request", color = Alles.Ink, style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MediaCard(item: TvItem, wide: Boolean) {
+    val context = LocalContext.current
+    var menu by remember { mutableStateOf(false) }
+    ItemMenu(
+        menu,
+        { menu = false },
+        item.title,
+        listOf(
+            MenuEntry("Open in Jellyfin", Icons.AutoMirrored.Rounded.OpenInNew) {
+                openUrl(context, item.url)
+            }
+        ),
+    )
+    val art = if (wide) item.thumb ?: item.poster else item.poster ?: item.thumb
+    Column(
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier =
+            Modifier.width(if (wide) 220.dp else 120.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .pressable(
+                    onClick = { openUrl(context, item.url) },
+                    label = item.title,
+                    onLongClick = { menu = true },
+                ),
+    ) {
+        Box {
+            Artwork(
+                art,
+                Modifier.fillMaxWidth()
+                    .aspectRatio(if (wide) 16f / 9f else 2f / 3f)
+                    .clip(RoundedCornerShape(14.dp)),
+                item.title,
+            )
+            item.progress
+                ?.takeIf { it > 0 }
+                ?.let {
+                    ProgressBar(
+                        it.toFloat(),
+                        Modifier.align(Alignment.BottomCenter)
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                    )
+                }
+        }
+        Text(
+            item.title,
+            style = MaterialTheme.typography.titleMedium,
+            color = Alles.Text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        item.subtitle?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.bodyMedium,
+                color = Alles.Muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DownloadRow(
+    item: TvDownload,
+    write: Boolean,
+    onToggle: () -> Unit,
+    onRemove: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    var menu by remember { mutableStateOf(false) }
+    val paused = item.status == "stopped"
+    if (write) {
+        ItemMenu(
+            menu,
+            { menu = false },
+            item.name,
+            listOf(
+                MenuEntry(
+                    if (paused) "Resume" else "Pause",
+                    if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                    onClick = onToggle,
+                ),
+                Divider,
+                MenuEntry("Remove", Icons.Rounded.Delete, onClick = onRemove),
+                MenuEntry("Remove and delete files", Icons.Rounded.Delete, danger = true) {
+                    onDelete()
+                },
+            ),
+        )
+    }
+    val facts = buildList {
+        if (item.status == "downloading") {
+            add("${bytes(item.rateDown)}/s")
+            item.eta?.let { add("${duration(it)} left") }
+        } else add(downloadLabels[item.status] ?: item.status)
+        add("${Math.floor(item.progress * 100).toInt()}% of ${bytes(item.size)}")
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier =
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .background(Alles.Surface)
+                .then(
+                    if (write)
+                        Modifier.pressable(
+                            onClick = { menu = true },
+                            label = item.name,
+                            onLongClick = { menu = true },
+                        )
+                    else Modifier
+                )
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                item.name,
+                style = MaterialTheme.typography.titleMedium,
+                color = Alles.Text,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                item.error ?: facts.joinToString(" · "),
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (item.error != null) Alles.Coral else Alles.Muted,
+            )
+            ProgressBar(item.progress.toFloat())
+        }
+        if (write) {
+            Spacer(Modifier.width(8.dp))
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier =
+                    Modifier.size(44.dp)
+                        .clip(CircleShape)
+                        .background(Alles.SurfaceHigh)
+                        .pressable(onClick = onToggle, label = if (paused) "Resume" else "Pause"),
+            ) {
+                Icon(
+                    if (paused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                    contentDescription = if (paused) "Resume" else "Pause",
+                    tint = Alles.Text,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MediaRow(
+    poster: String?,
+    title: String,
+    subtitle: String,
+    badge: (@Composable () -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .background(Alles.Surface)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        Artwork(
+            poster,
+            Modifier.width(44.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)),
+            title,
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium,
+                color = Alles.Text,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (subtitle.isNotEmpty()) {
+                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = Alles.Muted)
+            }
+        }
+        if (badge != null) {
+            Spacer(Modifier.width(8.dp))
+            badge()
+        }
+    }
+}
+
+@Composable
+private fun RequestRow(item: TvRequest) {
+    val context = LocalContext.current
+    var menu by remember { mutableStateOf(false) }
+    ItemMenu(
+        menu,
+        { menu = false },
+        item.title,
+        listOf(
+            MenuEntry("Open in Seerr", Icons.AutoMirrored.Rounded.OpenInNew) {
+                openUrl(context, item.url)
+            }
+        ),
+    )
+    val done = item.status == "approved" || item.status == "completed"
+    val label =
+        if (done) availabilityLabels[item.availability] ?: "Requested"
+        else requestLabels[item.status] ?: item.status
+    val tone =
+        when {
+            item.availability == "available" -> Alles.Lime
+            item.status == "declined" || item.status == "failed" -> Alles.Coral
+            else -> Alles.Sun
+        }
+    MediaRow(
+        item.poster,
+        item.title,
+        listOfNotNull(
+                item.year,
+                kindLabel(item.mediaType),
+                item.requestedAt?.let { "requested ${shortDate(it)}" },
+            )
+            .joinToString(" · "),
+        { StatusBadge(label, tone) },
+        Modifier.pressable(
+            onClick = { openUrl(context, item.url) },
+            label = item.title,
+            onLongClick = { menu = true },
+        ),
+    )
+}
+
+@Composable
+private fun UpcomingRow(item: TvUpcoming) {
+    val whenText =
+        if (item.kind == "movie")
+            when (item.release) {
+                "cinema" -> "In cinemas"
+                "digital" -> "Digital release"
+                "physical" -> "Disc release"
+                else -> "Release"
+            }
+        else Instant.ofEpochMilli(item.at).atZone(ZoneId.systemDefault()).format(clock)
+    MediaRow(
+        item.poster,
+        item.title,
+        listOfNotNull(item.subtitle, whenText).joinToString(" · "),
+        if (item.hasFile) {
+            { StatusBadge("Available", Alles.Lime) }
+        } else null,
+    )
+}

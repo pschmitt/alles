@@ -59,6 +59,7 @@
                 <data android:scheme="alles" android:host="chat" />
                 <data android:scheme="alles" android:host="tasks" />
                 <data android:scheme="alles" android:host="home" />
+                <data android:scheme="alles" android:host="tv" />
             </intent-filter>
         </activity>
 

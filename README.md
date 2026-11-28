@@ -51,6 +51,12 @@ when the network returns.
 - **Editable Home**: add, reorder and edit Home Assistant tiles from either
   app; every user's tiles and settings live in a server-side profile that
   admins can manage. [Server](docs/server.md#profiles)
+- **TV**: what you are watching in Jellyfin, your Seerr requests (search and
+  request from the app), Transmission downloads with pause, resume and
+  remove, and what Sonarr and Radarr expect next. [TV](docs/tv.md)
+- **Tabs and access**: an admin decides per user which tabs they get and
+  whether they are read only; users can hide the tabs they don't use.
+  [Server](docs/server.md#tabs-and-access)
 - **Notification buttons**: notifications can update the app, open a page,
   run a Home tile or complete a task. [Push](docs/push.md#notification-buttons)
 - **Admin tools**: send a push to selected users and request their approximate
@@ -103,6 +109,7 @@ Then install the app, sign in, and pick a UnifiedPush distributor when asked.
 | [Sync](docs/sync.md) | Snapshot, outbox and how offline works |
 | [Push](docs/push.md) | Live events, Web Push via UnifiedPush, notifications from automations |
 | [Web and admin](docs/web.md) | Browser app, admin access, and location requests |
+| [TV](docs/tv.md) | Jellyfin, Seerr, Transmission, Sonarr and Radarr in the TV tab |
 | [Android app](docs/android.md) | Building, signing, releases, F-Droid |
 
 ## License

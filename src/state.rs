@@ -1,12 +1,15 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use anyhow::Context as _;
 use sqlx::SqlitePool;
 
 use crate::auth::{HandoffStore, oidc::Provider};
 use crate::briefing::SummaryCache;
 use crate::config::{Config, read_secret};
-use crate::connectors::{hermes::Hermes, home_assistant::HomeAssistant, todoist::Todoist};
+use crate::connectors::{
+    hermes::Hermes, home_assistant::HomeAssistant, media::Media, todoist::Todoist,
+};
 use crate::events::Hub;
 use crate::push::Pusher;
 
@@ -25,6 +28,7 @@ pub struct AppState {
     pub home_assistant_tokens: Arc<HashMap<String, String>>,
     pub hermeses: Arc<HashMap<String, Arc<Hermes>>>,
     pub todoists: Arc<HashMap<String, Arc<Todoist>>>,
+    pub medias: Arc<HashMap<String, Arc<Media>>>,
     pub summaries: SummaryCache,
     pub service_token: Option<Arc<str>>,
 }
@@ -75,6 +79,13 @@ impl AppState {
                 Arc::new(Todoist::new(read_secret(&t.token_file)?)?),
             );
         }
+        let mut medias = HashMap::new();
+        for (name, m) in &config.media {
+            medias.insert(
+                name.clone(),
+                Arc::new(Media::new(m).with_context(|| format!("media.{name}"))?),
+            );
+        }
         let service_token = config
             .push
             .service_token_file
@@ -94,6 +105,7 @@ impl AppState {
             home_assistant_tokens: Arc::new(home_assistant_tokens),
             hermeses: Arc::new(hermeses),
             todoists: Arc::new(todoists),
+            medias: Arc::new(medias),
             summaries: SummaryCache::default(),
             service_token,
         })
@@ -139,6 +151,20 @@ impl AppState {
     pub fn todoist_for(&self, username: &str) -> Option<&Arc<Todoist>> {
         let name = self.config.users.get(username)?.todoist.as_ref()?;
         self.todoists.get(name)
+    }
+
+    pub fn media_for(&self, username: &str) -> Option<&Arc<Media>> {
+        let name = self.config.users.get(username)?.media.as_ref()?;
+        self.medias.get(name)
+    }
+
+    /// The user's Jellyfin and Seerr account name.
+    pub fn jellyfin_user<'a>(&'a self, username: &'a str) -> &'a str {
+        self.config
+            .users
+            .get(username)
+            .and_then(|u| u.jellyfin_user.as_deref())
+            .unwrap_or(username)
     }
 
     pub fn hermes_for(&self, username: &str) -> Option<&Arc<Hermes>> {

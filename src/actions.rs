@@ -143,6 +143,12 @@ pub async fn handler(
 }
 
 async fn run(state: &AppState, username: &str, action: &Action) -> Result<(), ApiError> {
+    use crate::access::{Access, Tab};
+    let tab = match action {
+        Action::RunShortcut { .. } | Action::HomeToggle { .. } => Tab::Home,
+        Action::TaskClose { .. } | Action::TaskReopen { .. } | Action::TaskAdd { .. } => Tab::Tasks,
+    };
+    crate::access::require(state, username, tab, Access::Write).await?;
     match action {
         Action::RunShortcut { shortcut_id } => {
             let shortcut = crate::profile::load(state, username)

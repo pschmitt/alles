@@ -12,6 +12,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.Call
 import okhttp3.Callback
@@ -27,6 +30,17 @@ import okhttp3.sse.EventSources
 class ApiException(val code: Int, message: String) : IOException(message) {
     val unauthorized: Boolean
         get() = code == 401 || code == 403
+
+    /** The server's `message` (its error bodies are `{"error", "message"}`), else the raw text. */
+    val readable: String
+        get() =
+            runCatching {
+                    Json.parseToJsonElement(message.orEmpty())
+                        .jsonObject["message"]
+                        ?.jsonPrimitive
+                        ?.contentOrNull
+                }
+                .getOrNull() ?: message.orEmpty()
 
     /** Retrying cannot help (validation errors and the like). */
     val permanent: Boolean
@@ -175,6 +189,41 @@ class AllesApi(private val session: SessionStore) {
 
     suspend fun addTaskComment(id: String, content: String): TaskComment =
         post("${taskPath(id)}/comments", NewComment(content))
+
+    // --- TV ----------------------------------------------------------------------
+
+    suspend fun tv(): TvOverview = get("/api/v1/tv")
+
+    suspend fun tvSearch(query: String): List<TvSearchResult> =
+        get("/api/v1/tv/search?q=${java.net.URLEncoder.encode(query, "UTF-8")}")
+
+    suspend fun tvRequest(mediaType: String, tmdbId: Long) {
+        body(
+            Request.Builder()
+                .url(url("/api/v1/tv/requests"))
+                .post(json.encodeToString(TvRequestBody(mediaType, tmdbId)).toRequestBody(jsonType))
+                .build()
+        )
+    }
+
+    /** `start` or `stop` a Transmission download. */
+    suspend fun tvDownload(id: Long, command: String) {
+        body(
+            Request.Builder()
+                .url(url("/api/v1/tv/downloads/$id/$command"))
+                .post(ByteArray(0).toRequestBody())
+                .build()
+        )
+    }
+
+    suspend fun tvRemoveDownload(id: Long, deleteData: Boolean) {
+        body(
+            Request.Builder()
+                .url(url("/api/v1/tv/downloads/$id?deleteData=$deleteData"))
+                .delete()
+                .build()
+        )
+    }
 
     // --- Admin ---------------------------------------------------------------
 

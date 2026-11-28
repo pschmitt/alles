@@ -26,6 +26,15 @@ api_key_file = "/run/secrets/alles/hermes-api-key"
 model = "hermes-agent"
 briefing = true
 
+# The TV tab: every service is optional. See docs/tv.md.
+[media.home]
+headers_file = "/run/secrets/alles/media-headers"
+jellyfin = { url = "https://tv.example.org", api_key_file = "/run/secrets/alles/jellyfin-api-key" }
+seerr = { url = "https://requests.example.org", api_key_file = "/run/secrets/alles/seerr-api-key" }
+sonarr = { url = "https://sonarr.example.org", api_key_file = "/run/secrets/alles/sonarr-api-key" }
+radarr = { url = "https://radarr.example.org", api_key_file = "/run/secrets/alles/radarr-api-key" }
+transmission = { url = "https://torrents.example.org/transmission/rpc", username_file = "/run/secrets/alles/transmission-user", password_file = "/run/secrets/alles/transmission-password" }
+
 [users.alice]
 display_name = "Alice"
 home_assistant = "home"
@@ -33,6 +42,7 @@ home_assistant = "home"
 home_assistant_token_file = "/run/secrets/alles/ha-alice"
 todoist = "alice"
 hermes = "agent"
+media = "home"
 person = "person.alice"
 weather_entity = "weather.home"
 highlights = [

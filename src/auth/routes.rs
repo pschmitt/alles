@@ -250,6 +250,7 @@ pub struct Connectors {
     pub home_assistant: bool,
     pub todoist: bool,
     pub hermes: bool,
+    pub media: bool,
 }
 
 pub async fn me_for(state: &AppState, username: &str) -> ApiResult<Me> {
@@ -266,6 +267,7 @@ pub async fn me_for(state: &AppState, username: &str) -> ApiResult<Me> {
             home_assistant: state.home_assistant_for(username).is_some(),
             todoist: state.todoist_for(username).is_some(),
             hermes: state.hermes_for(username).is_some(),
+            media: state.media_for(username).is_some(),
         },
         avatar: crate::avatar::url_for(state, username).await?,
     })

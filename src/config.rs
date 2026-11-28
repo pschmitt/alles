@@ -2,7 +2,7 @@
 //! credential is a `*_file` path (systemd credentials, SOPS secrets).
 //!
 //! Connectors are named credential sets (`[home_assistant.<name>]`,
-//! `[todoist.<name>]`, `[hermes.<name>]`). Each user maps to the sets they
+//! `[todoist.<name>]`, `[hermes.<name>]`, `[media.<name>]`). Each user maps to the sets they
 //! use, so every user gets their own experience and the app never holds or
 //! chooses upstream credentials.
 
@@ -46,6 +46,10 @@ pub struct Config {
     /// Named Hermes (OpenAI-compatible) endpoints.
     #[serde(default)]
     pub hermes: BTreeMap<String, HermesConfig>,
+    /// Named media stacks for the TV tab (Jellyfin, Seerr, Transmission,
+    /// Sonarr, Radarr; each optional).
+    #[serde(default)]
+    pub media: BTreeMap<String, MediaConfig>,
     #[serde(default)]
     pub shortcuts: Vec<Shortcut>,
     #[serde(default)]
@@ -79,6 +83,11 @@ pub struct UserConfig {
     pub todoist: Option<String>,
     /// Name of the `[hermes.<name>]` endpoint the user chats with.
     pub hermes: Option<String>,
+    /// Name of the `[media.<name>]` stack behind the user's TV tab.
+    pub media: Option<String>,
+    /// The user's Jellyfin (and Seerr) account name; defaults to the
+    /// username. What they watch and request is theirs.
+    pub jellyfin_user: Option<String>,
     /// The user's own `person.*` entity, for presence in briefings.
     pub person: Option<String>,
     /// `weather.*` entity for this user's briefing.
@@ -112,6 +121,42 @@ pub struct PushConfig {
 pub struct HomeAssistantConfig {
     pub url: url::Url,
     pub token_file: PathBuf,
+}
+
+/// One media stack. The API keys stay on the server; apps only ever talk to
+/// alles.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MediaConfig {
+    /// A file of `Name: value` lines sent as headers to every service of
+    /// this stack, for example the secret header that lets server-to-server
+    /// calls past an authenticating proxy.
+    pub headers_file: Option<PathBuf>,
+    pub jellyfin: Option<MediaService>,
+    pub seerr: Option<MediaService>,
+    pub sonarr: Option<MediaService>,
+    pub radarr: Option<MediaService>,
+    pub transmission: Option<TransmissionConfig>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MediaService {
+    /// Where alles reaches the service.
+    pub url: url::Url,
+    pub api_key_file: PathBuf,
+    /// Where people's browsers and phones reach it, for links and images
+    /// (defaults to `url`).
+    pub public_url: Option<url::Url>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TransmissionConfig {
+    /// The RPC endpoint, e.g. `https://torrents.example.org/transmission/rpc`.
+    pub url: url::Url,
+    pub username_file: Option<PathBuf>,
+    pub password_file: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -308,6 +353,13 @@ impl Config {
                 user.hermes
                     .as_ref()
                     .is_some_and(|n| self.hermes.contains_key(n)),
+            )?;
+            check(
+                "media",
+                user.media.as_ref(),
+                user.media
+                    .as_ref()
+                    .is_some_and(|n| self.media.contains_key(n)),
             )?;
         }
         for uri in &self.oidc.native_redirect_uris {

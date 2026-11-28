@@ -2,6 +2,7 @@
 //! app caches it for offline reading). A reply keeps generating when the app
 //! disconnects; it is stored, and the user is pushed if no device is live.
 
+use crate::access::{Access, Tab};
 use std::convert::Infallible;
 use std::time::Duration;
 
@@ -62,6 +63,7 @@ pub async fn conversations(
     user: CurrentUser,
     axum::extract::Query(query): axum::extract::Query<ListQuery>,
 ) -> ApiResult<Json<Vec<Conversation>>> {
+    crate::access::require(&state, &user.username, Tab::Chat, Access::Read).await?;
     let rows = sqlx::query_as::<_, Conversation>(
         "SELECT id, title, created_at, updated_at, archived != 0 AS archived FROM conversations \
          WHERE username = ? AND archived = ? ORDER BY updated_at DESC LIMIT 100",
@@ -78,6 +80,7 @@ pub async fn messages(
     user: CurrentUser,
     Path(id): Path<uuid::Uuid>,
 ) -> ApiResult<Json<Vec<Message>>> {
+    crate::access::require(&state, &user.username, Tab::Chat, Access::Read).await?;
     owned(&state, &user.username, &id.to_string()).await?;
     let rows = sqlx::query_as::<_, Message>(
         "SELECT id, conversation_id, role, content, created_at FROM messages WHERE conversation_id = ? ORDER BY created_at",
@@ -95,6 +98,7 @@ pub async fn archive_conversation(
     Path(id): Path<uuid::Uuid>,
     Json(req): Json<ArchiveRequest>,
 ) -> ApiResult<axum::http::StatusCode> {
+    crate::access::require(&state, &user.username, Tab::Chat, Access::Write).await?;
     owned(&state, &user.username, &id.to_string()).await?;
     sqlx::query("UPDATE conversations SET archived = ? WHERE id = ?")
         .bind(req.archived)
@@ -109,6 +113,7 @@ pub async fn delete_conversation(
     user: CurrentUser,
     Path(id): Path<uuid::Uuid>,
 ) -> ApiResult<axum::http::StatusCode> {
+    crate::access::require(&state, &user.username, Tab::Chat, Access::Write).await?;
     owned(&state, &user.username, &id.to_string()).await?;
     sqlx::query("DELETE FROM conversations WHERE id = ?")
         .bind(id.to_string())
@@ -153,6 +158,7 @@ pub async fn send(
     user: CurrentUser,
     Json(req): Json<SendRequest>,
 ) -> ApiResult<Sse<impl Stream<Item = Result<SseEvent, Infallible>>>> {
+    crate::access::require(&state, &user.username, Tab::Chat, Access::Write).await?;
     let hermes = state
         .hermes_for(&user.username)
         .cloned()

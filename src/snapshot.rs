@@ -31,6 +31,9 @@ pub struct Snapshot {
     pub settings: Settings,
     /// Version of the user's profile, for editors' optimistic updates.
     pub profile_version: i64,
+    /// The tabs the app shows (Today always comes first), with the user's
+    /// access to each.
+    pub tabs: Vec<crate::access::TabView>,
 }
 
 #[derive(Serialize)]
@@ -99,16 +102,23 @@ pub async fn user_watches(state: &AppState, username: &str, entity_id: &str) -> 
 }
 
 pub async fn build(state: &AppState, username: &str) -> ApiResult<Snapshot> {
-    let todoist = state.todoist_for(username);
+    use crate::access::{Access, Tab, level};
+    let profile = crate::profile::load(state, username).await?;
+    let tabs = &profile.profile.tabs;
+    // A tab an admin switched off sends nothing to the app.
+    let todoist = state
+        .todoist_for(username)
+        .filter(|_| level(state, username, tabs, Tab::Tasks) != Access::Off);
     let home_assistant = state.home_assistant_for(username);
+    let home_on = level(state, username, tabs, Tab::Home) != Access::Off;
     let tasks = match todoist {
         Some(client) => client.today().await,
         None => Vec::new(),
     };
     let briefing = crate::briefing::build(state, username, &tasks).await;
-    let profile = crate::profile::load(state, username).await?;
+    let visible_tabs = crate::access::visible(state, username, tabs);
     let mut shortcuts = Vec::new();
-    for shortcut in profile.profile.shortcuts {
+    for shortcut in profile.profile.shortcuts.into_iter().filter(|_| home_on) {
         let entity = shortcut
             .state_entity
             .clone()
@@ -143,6 +153,7 @@ pub async fn build(state: &AppState, username: &str) -> ApiResult<Snapshot> {
         tasks,
         health,
         settings: profile.profile.settings,
+        tabs: visible_tabs,
         profile_version: profile.version,
     })
 }

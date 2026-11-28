@@ -1,0 +1,145 @@
+//! Which tabs a user gets, and whether they may change things there.
+//!
+//! A tab needs its service (Home Assistant for Home, Todoist for Tasks,
+//! Hermes for Chat, a media stack for TV). On top of that an admin can set
+//! each tab to `off`, `read` or `write` for a user (default: `write`), and
+//! the user can hide tabs they don't use. The server enforces `off` and
+//! `read`; hiding is only about what the app shows.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::{ApiError, ApiResult};
+use crate::state::AppState;
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[serde(rename_all = "lowercase")]
+pub enum Tab {
+    Home,
+    Tasks,
+    Chat,
+    Tv,
+}
+
+impl Tab {
+    pub const ALL: [Tab; 4] = [Tab::Home, Tab::Tasks, Tab::Chat, Tab::Tv];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Tab::Home => "Home",
+            Tab::Tasks => "Tasks",
+            Tab::Chat => "Chat",
+            Tab::Tv => "TV",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "lowercase")]
+pub enum Access {
+    Off,
+    Read,
+    Write,
+}
+
+/// The profile section: admins set `access`, the user sets `hidden`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Tabs {
+    /// Per tab; a missing tab means `write`.
+    #[serde(default)]
+    pub access: BTreeMap<Tab, Access>,
+    #[serde(default)]
+    pub hidden: Vec<Tab>,
+}
+
+/// A tab the app shows, with what the user may do there.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TabView {
+    pub id: Tab,
+    pub access: Access,
+    /// The user hid it from their navigation; it still opens from links.
+    pub hidden: bool,
+}
+
+/// The user has the service the tab needs.
+pub fn connected(state: &AppState, username: &str, tab: Tab) -> bool {
+    match tab {
+        Tab::Home => state.home_assistant_for(username).is_some(),
+        Tab::Tasks => state.todoist_for(username).is_some(),
+        Tab::Chat => state.hermes_for(username).is_some(),
+        Tab::Tv => state.media_for(username).is_some(),
+    }
+}
+
+/// Tabs the user could have (their services are set up).
+pub fn available(state: &AppState, username: &str) -> Vec<Tab> {
+    Tab::ALL
+        .into_iter()
+        .filter(|tab| connected(state, username, *tab))
+        .collect()
+}
+
+pub fn level(state: &AppState, username: &str, tabs: &Tabs, tab: Tab) -> Access {
+    if !connected(state, username, tab) {
+        return Access::Off;
+    }
+    tabs.access.get(&tab).copied().unwrap_or(Access::Write)
+}
+
+/// The tabs the user has (not switched off), in order.
+pub fn visible(state: &AppState, username: &str, tabs: &Tabs) -> Vec<TabView> {
+    Tab::ALL
+        .into_iter()
+        .map(|tab| TabView {
+            id: tab,
+            access: level(state, username, tabs, tab),
+            hidden: tabs.hidden.contains(&tab),
+        })
+        .filter(|view| view.access != Access::Off)
+        .collect()
+}
+
+/// The user's access to `tab`.
+pub async fn of(state: &AppState, username: &str, tab: Tab) -> ApiResult<Access> {
+    let profile = crate::profile::load(state, username).await?;
+    Ok(level(state, username, &profile.profile.tabs, tab))
+}
+
+/// Fail unless the user has at least `need` on `tab`.
+pub async fn require(state: &AppState, username: &str, tab: Tab, need: Access) -> ApiResult<()> {
+    let have = of(state, username, tab).await?;
+    if have >= need {
+        return Ok(());
+    }
+    Err(ApiError::Denied(match have {
+        Access::Off => format!("{} isn't available to you.", tab.label()),
+        _ => format!("You can look at {} but not change anything.", tab.label()),
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn levels_order_and_serialize() {
+        assert!(Access::Off < Access::Read && Access::Read < Access::Write);
+        let tabs: Tabs =
+            serde_json::from_str(r#"{"access":{"tv":"read","home":"off"},"hidden":["chat"]}"#)
+                .unwrap();
+        assert_eq!(tabs.access.get(&Tab::Tv), Some(&Access::Read));
+        assert_eq!(tabs.hidden, vec![Tab::Chat]);
+        assert_eq!(
+            serde_json::to_string(&TabView {
+                id: Tab::Tv,
+                access: Access::Read,
+                hidden: false,
+            })
+            .unwrap(),
+            r#"{"id":"tv","access":"read","hidden":false}"#
+        );
+    }
+}

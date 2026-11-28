@@ -295,6 +295,7 @@ mod tests {
             home_assistant_tokens: Default::default(),
             hermeses: Default::default(),
             todoists: Default::default(),
+            medias: Default::default(),
             summaries: Default::default(),
             service_token: None,
         }
@@ -323,6 +324,71 @@ mod tests {
         let status = reply.status();
         let body = to_bytes(reply.into_body(), 64 * 1024).await.unwrap();
         (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
+    }
+
+    #[tokio::test]
+    async fn only_admins_set_access_and_it_is_enforced() {
+        let state = setup().await;
+        let app = crate::api::router(state.clone());
+        let path = "/api/v1/users/bob/profile";
+        let (_, bob) = send(&app, Method::GET, path, "bob", Value::Null).await;
+        assert_eq!(bob["tabs"]["access"], json!({}));
+        // Bob may hide tabs, but not give himself (or take away) access.
+        let (status, body) = send(
+            &app,
+            Method::PUT,
+            path,
+            "bob",
+            json!({"version":1,"tabs":{"access":{"home":"read"},"hidden":[]}}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+        let (status, saved) = send(
+            &app,
+            Method::PUT,
+            path,
+            "admin",
+            json!({"version":1,"tabs":{"access":{"home":"read"},"hidden":[]}}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        assert_eq!(saved["tabs"]["access"]["home"], "read");
+        let (status, saved) = send(
+            &app,
+            Method::PUT,
+            path,
+            "bob",
+            json!({"version":2,"tabs":{"access":{"home":"read"},"hidden":["chat","chat"]}}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        assert_eq!(saved["tabs"]["hidden"], json!(["chat"]));
+        // Read-only Home: no tile changes, and actions are refused for good.
+        let tile = json!([{"id":"lamp","title":"Lamp","icon":"bulb","color":"lime",
+            "action":{"kind":"toggle","entity_id":"light.lamp"}}]);
+        let (status, _) = send(
+            &app,
+            Method::PUT,
+            path,
+            "bob",
+            json!({"version":3,"shortcuts":tile}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let (status, result) = send(
+            &app,
+            Method::POST,
+            "/api/v1/actions",
+            "bob",
+            json!({"id": uuid::Uuid::now_v7(), "createdAt": crate::util::now_ms(),
+                "kind": "home_toggle", "params": {"entityId": "light.lamp"}}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{result}");
+        assert_eq!(result["status"], "failed");
+        // Without a media stack there is no TV tab.
+        let (status, _) = send(&app, Method::GET, "/api/v1/tv", "bob", Value::Null).await;
+        assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
     }
 
     #[tokio::test]

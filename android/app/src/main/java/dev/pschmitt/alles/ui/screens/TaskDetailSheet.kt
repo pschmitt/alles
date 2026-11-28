@@ -57,6 +57,7 @@ import dev.pschmitt.alles.net.Task
 import dev.pschmitt.alles.net.TaskComment
 import dev.pschmitt.alles.net.TaskDetail
 import dev.pschmitt.alles.net.TaskUpdate
+import dev.pschmitt.alles.net.readOnlyText
 import dev.pschmitt.alles.ui.components.Segmented
 import dev.pschmitt.alles.ui.components.allesFieldColors
 import dev.pschmitt.alles.ui.components.pressable
@@ -81,12 +82,15 @@ fun TaskDetailSheet(
     onDismiss: () -> Unit,
     onMessage: (String) -> Unit,
     onChanged: () -> Unit,
+    readOnly: Boolean = false,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var detail by remember(id) { mutableStateOf<TaskDetail?>(null) }
     var offline by remember(id) { mutableStateOf(false) }
     var missing by remember(id) { mutableStateOf(false) }
+    // Offline copies and read-only access look the same: nothing can be changed.
+    val locked = offline || readOnly
     LaunchedEffect(id) {
         try {
             detail = api.task(id)
@@ -146,36 +150,38 @@ fun TaskDetailSheet(
                     var description by
                         remember(current.description) { mutableStateOf(current.description) }
                     Row(verticalAlignment = Alignment.Top) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier =
-                                Modifier.padding(top = 14.dp)
-                                    .size(30.dp)
-                                    .clip(CircleShape)
-                                    .border(
-                                        BorderStroke(2.dp, priorityColor(current.priority)),
-                                        CircleShape,
-                                    )
-                                    .pressable(
-                                        onClick = {
-                                            onComplete(current.id)
-                                            onDismiss()
-                                        },
-                                        label = "Complete task",
-                                    ),
-                        ) {
-                            Icon(
-                                Icons.Rounded.Check,
-                                null,
-                                tint = Alles.Faint,
-                                modifier = Modifier.size(16.dp),
-                            )
+                        if (!readOnly) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier =
+                                    Modifier.padding(top = 14.dp)
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .border(
+                                            BorderStroke(2.dp, priorityColor(current.priority)),
+                                            CircleShape,
+                                        )
+                                        .pressable(
+                                            onClick = {
+                                                onComplete(current.id)
+                                                onDismiss()
+                                            },
+                                            label = "Complete task",
+                                        ),
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Check,
+                                    null,
+                                    tint = Alles.Faint,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                            Spacer(Modifier.width(10.dp))
                         }
-                        Spacer(Modifier.width(10.dp))
                         OutlinedTextField(
                             title,
                             { title = it.take(500) },
-                            readOnly = offline,
+                            readOnly = locked,
                             textStyle = MaterialTheme.typography.headlineSmall,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                             keyboardActions =
@@ -207,7 +213,7 @@ fun TaskDetailSheet(
                     OutlinedTextField(
                         due,
                         { due = it.take(200) },
-                        readOnly = offline,
+                        readOnly = locked,
                         label = { Text("Due") },
                         placeholder = { Text("e.g. tomorrow 9am") },
                         singleLine = true,
@@ -231,14 +237,14 @@ fun TaskDetailSheet(
                         selected = priorities.firstOrNull { it.first == current.priority },
                         label = { it?.second.orEmpty() },
                         onSelect = { choice ->
-                            if (!offline && choice != null && choice.first != current.priority)
+                            if (!locked && choice != null && choice.first != current.priority)
                                 save(TaskUpdate(priority = choice.first))
                         },
                     )
                     OutlinedTextField(
                         description,
                         { description = it.take(16_000) },
-                        readOnly = offline,
+                        readOnly = locked,
                         label = { Text("Description") },
                         minLines = 3,
                         colors = allesFieldColors(),
@@ -261,6 +267,7 @@ fun TaskDetailSheet(
                                     Modifier.fillMaxWidth()
                                         .clip(RoundedCornerShape(16.dp))
                                         .pressable(
+                                            enabled = !readOnly,
                                             onClick = {
                                                 onComplete(sub.id)
                                                 detail =
@@ -297,9 +304,11 @@ fun TaskDetailSheet(
                         )
                     }
                     current.comments.forEach { CommentCard(it) }
-                    if (offline) {
+                    if (locked) {
                         Text(
-                            "You're offline: showing the saved copy. Connect to edit or comment.",
+                            if (offline)
+                                "You're offline: showing the saved copy. Connect to edit or comment."
+                            else readOnlyText("tasks"),
                             color = Alles.Muted,
                             style = MaterialTheme.typography.bodyMedium,
                         )
@@ -379,28 +388,29 @@ fun TaskDetailSheet(
                             )
                         }
                         Spacer(Modifier.weight(1f))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier =
-                                Modifier.clip(RoundedCornerShape(28.dp))
-                                    .background(Alles.Lime)
-                                    .pressable(
-                                        onClick = {
-                                            onComplete(current.id)
-                                            onDismiss()
-                                        },
-                                        label = "Complete",
-                                    )
-                                    .padding(horizontal = 20.dp, vertical = 13.dp),
-                        ) {
-                            Icon(Icons.Rounded.Check, null, tint = Alles.Ink)
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                "Complete",
-                                color = Alles.Ink,
-                                style = MaterialTheme.typography.labelLarge,
-                            )
-                        }
+                        if (!readOnly)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier =
+                                    Modifier.clip(RoundedCornerShape(28.dp))
+                                        .background(Alles.Lime)
+                                        .pressable(
+                                            onClick = {
+                                                onComplete(current.id)
+                                                onDismiss()
+                                            },
+                                            label = "Complete",
+                                        )
+                                        .padding(horizontal = 20.dp, vertical = 13.dp),
+                            ) {
+                                Icon(Icons.Rounded.Check, null, tint = Alles.Ink)
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    "Complete",
+                                    color = Alles.Ink,
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                            }
                     }
                 }
             }

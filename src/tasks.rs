@@ -3,6 +3,7 @@
 //! signed-in user's own Todoist account; these need a connection (the list
 //! and completing tasks work offline through the outbox).
 
+use crate::access::{Access, Tab};
 use axum::extract::{Path, State};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -41,6 +42,7 @@ async fn detail(
     user: CurrentUser,
     Path(id): Path<String>,
 ) -> ApiResult<Json<TaskDetail>> {
+    crate::access::require(&state, &user.username, Tab::Tasks, Access::Read).await?;
     Ok(Json(
         todoist(&state, &user)?.task(&id).await.map_err(upstream)?,
     ))
@@ -53,6 +55,7 @@ async fn update(
     Json(update): Json<TaskUpdate>,
 ) -> ApiResult<Json<TaskDetail>> {
     validate(&update).map_err(ApiError::BadRequest)?;
+    crate::access::require(&state, &user.username, Tab::Tasks, Access::Write).await?;
     let client = todoist(&state, &user)?;
     client.update(&id, &update).await.map_err(upstream)?;
     state.snapshot_changed(&user.username, "tasks").await;
@@ -104,6 +107,7 @@ async fn comment(
     Path(id): Path<String>,
     Json(new): Json<NewComment>,
 ) -> ApiResult<Json<Comment>> {
+    crate::access::require(&state, &user.username, Tab::Tasks, Access::Write).await?;
     let content = new.content.trim();
     if content.is_empty() || content.chars().count() > 15_000 {
         return Err(ApiError::BadRequest(

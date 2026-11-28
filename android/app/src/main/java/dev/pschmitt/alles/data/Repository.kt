@@ -15,6 +15,7 @@ import dev.pschmitt.alles.net.SendMessage
 import dev.pschmitt.alles.net.Snapshot
 import dev.pschmitt.alles.net.SnapshotFetch
 import dev.pschmitt.alles.net.Tile
+import dev.pschmitt.alles.net.TvOverview
 import dev.pschmitt.alles.shortcuts.ShortcutPublisher
 import dev.pschmitt.alles.sync.SyncWorker
 import java.util.UUID
@@ -81,6 +82,29 @@ class Repository(
 
     private val _failedMessages = MutableStateFlow<Set<String>>(emptySet())
     val failedMessages: StateFlow<Set<String>> = _failedMessages.asStateFlow()
+
+    private val _tv =
+        MutableStateFlow(
+            session.tvCache?.let {
+                runCatching { api.json.decodeFromString<TvOverview>(it) }.getOrNull()
+            }
+        )
+
+    /** The last TV overview, kept for offline use; the TV screen and the palette read it. */
+    val tv: StateFlow<TvOverview?> = _tv.asStateFlow()
+
+    /** Fetch the TV overview and keep it. False when it could not be fetched. */
+    suspend fun refreshTv(): Boolean =
+        try {
+            val fresh = api.tv()
+            session.tvCache = api.json.encodeToString(fresh)
+            _tv.value = fresh
+            true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
 
     val state: Flow<AppState> =
         combine(db.snapshots().observe(), db.outbox().observe(), online, serverDown) {
@@ -415,6 +439,7 @@ class Repository(
 
     private suspend fun signOutLocally() {
         session.signOut()
+        _tv.value = null
         db.snapshots().clear()
         db.outbox().clear()
         db.chat().clearMessages()

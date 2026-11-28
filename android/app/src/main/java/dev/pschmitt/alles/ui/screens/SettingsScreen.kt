@@ -45,6 +45,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,10 +63,12 @@ import dev.pschmitt.alles.BuildConfig
 import dev.pschmitt.alles.data.SessionStore
 import dev.pschmitt.alles.net.AllesApi
 import dev.pschmitt.alles.net.Me
+import dev.pschmitt.alles.net.Profile
 import dev.pschmitt.alles.sync.LocationSharing
 import dev.pschmitt.alles.sync.SyncWorker
 import dev.pschmitt.alles.ui.components.AvatarEditor
 import dev.pschmitt.alles.ui.components.SectionLabel
+import dev.pschmitt.alles.ui.components.TabsCard
 import dev.pschmitt.alles.ui.components.pressable
 import dev.pschmitt.alles.ui.theme.Alles
 import dev.pschmitt.alles.update.UpdateDialog
@@ -84,6 +87,7 @@ fun SettingsScreen(
     onMessage: (String) -> Unit,
     onNotificationMode: (direct: Boolean) -> Unit,
     onLocationSharingChanged: () -> Unit,
+    onTabsChanged: () -> Unit,
     onSignOut: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -98,6 +102,10 @@ fun SettingsScreen(
         onPauseOrDispose {}
     }
     if (showUpdates) UpdateDialog { showUpdates = false }
+    var profile by remember { mutableStateOf<Profile?>(null) }
+    LaunchedEffect(user?.username) {
+        user?.let { profile = runCatching { api.profile(it.username) }.getOrNull() }
+    }
 
     LazyColumn(
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 40.dp),
@@ -198,6 +206,21 @@ fun SettingsScreen(
 
         item { Label("Location") }
         item { Card { LocationSharingSettings(session, onLocationSharingChanged) } }
+
+        profile?.let { current ->
+            item {
+                TabsCard(
+                    current,
+                    api,
+                    onProfile = {
+                        profile = it
+                        onTabsChanged()
+                    },
+                    onMessage = onMessage,
+                    modifier = Modifier.padding(top = 14.dp),
+                )
+            }
+        }
 
         item { Label("App") }
         item {

@@ -1,9 +1,13 @@
 package dev.pschmitt.alles
 
 import dev.pschmitt.alles.net.Snapshot
+import dev.pschmitt.alles.net.canWrite
+import dev.pschmitt.alles.net.readOnly
+import dev.pschmitt.alles.net.tabInfo
 import dev.pschmitt.alles.ui.components.ago
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -29,6 +33,35 @@ class ModelsTest {
         assertEquals("10:30", snapshot.briefing.nextTask?.time)
         assertTrue(snapshot.shortcuts.single().pinned)
         assertEquals(4, snapshot.tasks.single().priority)
+    }
+
+    @Test
+    fun oldSnapshotsGiveEveryConnectedTabWriteAccess() {
+        val snapshot =
+            json.decodeFromString<Snapshot>(
+                """
+                {"user":{"username":"alice","displayName":"Alice","connectors":{"todoist":true}},
+                 "briefing":{"greeting":"Hi","dateLabel":"Today","summary":""}}
+                """
+            )
+        assertTrue(snapshot.canWrite("tasks"))
+        assertNull(snapshot.tabInfo("home"))
+        assertNull(snapshot.tabInfo("tv"))
+    }
+
+    @Test
+    fun readsTabAccessFromTheServer() {
+        val snapshot =
+            json.decodeFromString<Snapshot>(
+                """
+                {"user":{"username":"alice","displayName":"Alice","connectors":{"media":true}},
+                 "briefing":{"greeting":"Hi","dateLabel":"Today","summary":""},
+                 "tabs":[{"id":"tv","access":"read","hidden":true}]}
+                """
+            )
+        assertTrue(snapshot.readOnly("tv"))
+        assertTrue(!snapshot.canWrite("tv"))
+        assertEquals(true, snapshot.tabInfo("tv")?.hidden)
     }
 
     @Test

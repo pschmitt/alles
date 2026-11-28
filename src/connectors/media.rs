@@ -1,0 +1,1094 @@
+//! The TV tab's media stack: Jellyfin (what you watch), Seerr (what you
+//! request), Transmission (what is downloading), Sonarr and Radarr (what is
+//! coming). Every call is made here with the stack's keys; the apps only see
+//! the views below.
+//!
+//! Jellyfin's API key is an admin key that acts for a user by id; Seerr's
+//! acts for a user with `X-Api-User`. A user who has no Seerr account yet is
+//! imported from Jellyfin on their first request.
+
+use std::collections::HashMap;
+use std::time::Duration;
+
+use anyhow::{Context, anyhow, bail};
+use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
+use serde::Serialize;
+use serde_json::{Value, json};
+use tokio::sync::RwLock;
+
+use crate::config::{MediaConfig, MediaService, read_secret};
+
+const TMDB_IMAGES: &str = "https://image.tmdb.org/t/p";
+
+/// Seerr declined (already requested, over quota, ...): the user's to read.
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+pub struct Refused(pub String);
+
+pub struct Media {
+    http: reqwest::Client,
+    jellyfin: Option<Service>,
+    seerr: Option<Service>,
+    sonarr: Option<Service>,
+    radarr: Option<Service>,
+    transmission: Option<Transmission>,
+    /// Jellyfin user name (lowercase) to id.
+    jellyfin_users: RwLock<HashMap<String, String>>,
+    /// Jellyfin user id to Seerr user id.
+    seerr_users: RwLock<HashMap<String, i64>>,
+    /// Seerr request lists carry only TMDB ids; titles and posters are
+    /// looked up once.
+    titles: RwLock<HashMap<(String, i64), Title>>,
+}
+
+struct Service {
+    base: url::Url,
+    public: url::Url,
+    key: String,
+}
+
+struct Transmission {
+    url: url::Url,
+    auth: Option<(String, String)>,
+    session: RwLock<Option<String>>,
+}
+
+#[derive(Clone)]
+struct Title {
+    title: String,
+    year: Option<String>,
+    poster: Option<String>,
+}
+
+/// What the TV tab shows. A section is `None` when its service is not set
+/// up; services that failed this time are listed in `unavailable`.
+#[derive(Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Overview {
+    pub watching: Option<Watching>,
+    pub requests: Option<Vec<RequestView>>,
+    pub downloads: Option<Vec<Download>>,
+    pub upcoming: Option<Vec<Upcoming>>,
+    pub unavailable: Vec<&'static str>,
+    /// Seerr is set up, so search and requests work.
+    pub can_request: bool,
+    /// Jellyfin's address for "open in Jellyfin".
+    pub jellyfin_url: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Watching {
+    pub resume: Vec<Item>,
+    pub next_up: Vec<Item>,
+    pub latest: Vec<Item>,
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Item {
+    pub id: String,
+    pub title: String,
+    pub subtitle: Option<String>,
+    /// `movie`, `episode`, `series`, `season` or `other`.
+    pub kind: &'static str,
+    /// 0 to 1 for something started.
+    pub progress: Option<f64>,
+    /// Portrait artwork (poster).
+    pub poster: Option<String>,
+    /// Landscape artwork (episode still, backdrop).
+    pub thumb: Option<String>,
+    pub url: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RequestView {
+    pub id: i64,
+    pub media_type: String,
+    pub tmdb_id: i64,
+    pub title: String,
+    pub year: Option<String>,
+    pub poster: Option<String>,
+    /// The request: `pending`, `approved`, `declined`, `failed` or `completed`.
+    pub status: &'static str,
+    /// The media: `available`, `partial`, `processing`, `pending` or `unknown`.
+    pub availability: &'static str,
+    pub requested_at: Option<i64>,
+    pub url: String,
+}
+
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchResult {
+    pub media_type: String,
+    pub tmdb_id: i64,
+    pub title: String,
+    pub year: Option<String>,
+    pub overview: Option<String>,
+    pub poster: Option<String>,
+    /// `available`, `partial`, `processing`, `pending` or `null` (not requested).
+    pub availability: Option<&'static str>,
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Download {
+    pub id: i64,
+    pub name: String,
+    pub progress: f64,
+    /// `stopped`, `queued`, `checking`, `downloading` or `seeding`.
+    pub status: &'static str,
+    pub rate_down: i64,
+    pub rate_up: i64,
+    /// Seconds left, when Transmission knows.
+    pub eta: Option<i64>,
+    pub size: i64,
+    pub error: Option<String>,
+    pub added_at: Option<i64>,
+}
+
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Upcoming {
+    /// `episode` or `movie`.
+    pub kind: &'static str,
+    pub title: String,
+    pub subtitle: Option<String>,
+    /// Unix milliseconds.
+    pub at: i64,
+    /// For movies: `cinema`, `digital` or `physical`.
+    pub release: Option<&'static str>,
+    pub poster: Option<String>,
+    pub has_file: bool,
+}
+
+impl Media {
+    pub fn new(config: &MediaConfig) -> anyhow::Result<Self> {
+        let mut headers = HeaderMap::new();
+        if let Some(file) = &config.headers_file {
+            let text = read_secret(file)?;
+            for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
+                let (name, value) = line
+                    .split_once(':')
+                    .with_context(|| format!("{}: expected `Name: value`", file.display()))?;
+                let mut value = HeaderValue::from_str(value.trim())
+                    .with_context(|| format!("{}: bad header value", file.display()))?;
+                value.set_sensitive(true);
+                headers.insert(
+                    HeaderName::from_bytes(name.trim().as_bytes())
+                        .with_context(|| format!("{}: bad header name", file.display()))?,
+                    value,
+                );
+            }
+        }
+        let http = crate::util::http_client(|| {
+            reqwest::Client::builder()
+                .timeout(Duration::from_secs(15))
+                .connect_timeout(Duration::from_secs(5))
+                .user_agent(concat!("alles-server/", env!("CARGO_PKG_VERSION")))
+                .default_headers(headers.clone())
+        });
+        let service = |s: &Option<MediaService>| -> anyhow::Result<Option<Service>> {
+            s.as_ref()
+                .map(|s| {
+                    Ok(Service {
+                        base: s.url.clone(),
+                        public: s.public_url.clone().unwrap_or_else(|| s.url.clone()),
+                        key: read_secret(&s.api_key_file)?,
+                    })
+                })
+                .transpose()
+        };
+        let transmission = match &config.transmission {
+            Some(t) => Some(Transmission {
+                url: t.url.clone(),
+                auth: match (&t.username_file, &t.password_file) {
+                    (Some(u), Some(p)) => Some((read_secret(u)?, read_secret(p)?)),
+                    (None, None) => None,
+                    _ => bail!("transmission: set both username_file and password_file"),
+                },
+                session: RwLock::new(None),
+            }),
+            None => None,
+        };
+        Ok(Self {
+            http,
+            jellyfin: service(&config.jellyfin)?,
+            seerr: service(&config.seerr)?,
+            sonarr: service(&config.sonarr)?,
+            radarr: service(&config.radarr)?,
+            transmission,
+            jellyfin_users: RwLock::default(),
+            seerr_users: RwLock::default(),
+            titles: RwLock::default(),
+        })
+    }
+
+    pub fn can_request(&self) -> bool {
+        self.seerr.is_some()
+    }
+
+    /// Everything the TV tab shows for `user` (their Jellyfin name), fetched
+    /// in parallel; a failing service only blanks its own section.
+    pub async fn overview(&self, user: &str) -> Overview {
+        let (watching, requests, downloads, upcoming) = tokio::join!(
+            async {
+                match &self.jellyfin {
+                    Some(_) => Some(self.watching(user).await),
+                    None => None,
+                }
+            },
+            async {
+                match &self.seerr {
+                    Some(_) => Some(self.requests(user).await),
+                    None => None,
+                }
+            },
+            async {
+                match &self.transmission {
+                    Some(_) => Some(self.downloads().await),
+                    None => None,
+                }
+            },
+            async {
+                if self.sonarr.is_some() || self.radarr.is_some() {
+                    Some(self.upcoming().await)
+                } else {
+                    None
+                }
+            },
+        );
+        let mut overview = Overview {
+            can_request: self.can_request(),
+            jellyfin_url: self.jellyfin.as_ref().map(|j| j.public.to_string()),
+            ..Overview::default()
+        };
+        let unavailable = &mut overview.unavailable;
+        let watching = take("jellyfin", watching, unavailable);
+        let requests = take("seerr", requests, unavailable);
+        let downloads = take("transmission", downloads, unavailable);
+        let upcoming = take("upcoming", upcoming, unavailable);
+        overview.watching = watching;
+        overview.requests = requests;
+        overview.downloads = downloads;
+        overview.upcoming = upcoming;
+        overview
+    }
+
+    /* ---------- Jellyfin ---------- */
+
+    async fn jellyfin_get(&self, path: &str, query: &[(&str, &str)]) -> anyhow::Result<Value> {
+        let jf = self.jellyfin.as_ref().context("Jellyfin is not set up")?;
+        let response = self
+            .http
+            .get(jf.base.join(path)?)
+            .query(query)
+            .header(
+                "Authorization",
+                format!(
+                    "MediaBrowser Client=\"alles\", Device=\"alles-server\", DeviceId=\"alles-server\", Version=\"{}\", Token=\"{}\"",
+                    env!("CARGO_PKG_VERSION"),
+                    jf.key
+                ),
+            )
+            .send()
+            .await
+            .context("Jellyfin unreachable")?;
+        if !response.status().is_success() {
+            bail!("Jellyfin answered {}", response.status());
+        }
+        Ok(response.json().await?)
+    }
+
+    async fn jellyfin_user_id(&self, user: &str) -> anyhow::Result<String> {
+        let key = user.to_lowercase();
+        if let Some(id) = self.jellyfin_users.read().await.get(&key) {
+            return Ok(id.clone());
+        }
+        let users = self.jellyfin_get("Users", &[]).await?;
+        let mut map = self.jellyfin_users.write().await;
+        for u in users.as_array().into_iter().flatten() {
+            if let (Some(name), Some(id)) = (u["Name"].as_str(), u["Id"].as_str()) {
+                map.insert(name.to_lowercase(), id.to_owned());
+            }
+        }
+        map.get(&key)
+            .cloned()
+            .ok_or_else(|| anyhow!("no Jellyfin user named {user}"))
+    }
+
+    async fn watching(&self, user: &str) -> anyhow::Result<Watching> {
+        let id = self.jellyfin_user_id(user).await?;
+        let fields = "PrimaryImageAspectRatio,ProductionYear";
+        let images = "Primary,Thumb,Backdrop";
+        let resume_query = [
+            ("userId", id.as_str()),
+            ("Limit", "12"),
+            ("MediaTypes", "Video"),
+            ("Fields", fields),
+            ("EnableImageTypes", images),
+        ];
+        let next_up_query = [
+            ("userId", id.as_str()),
+            ("Limit", "12"),
+            ("Fields", fields),
+            ("EnableImageTypes", images),
+            ("EnableResumable", "false"),
+        ];
+        let latest_query = [
+            ("userId", id.as_str()),
+            ("Limit", "16"),
+            ("Fields", fields),
+            ("EnableImageTypes", images),
+        ];
+        let (resume, next_up, latest) = tokio::join!(
+            self.jellyfin_get("UserItems/Resume", &resume_query),
+            self.jellyfin_get("Shows/NextUp", &next_up_query),
+            self.jellyfin_get("Items/Latest", &latest_query),
+        );
+        let items = |value: Value| -> Vec<Item> {
+            let list = match value {
+                Value::Array(list) => list,
+                mut other => match other["Items"].take() {
+                    Value::Array(list) => list,
+                    _ => Vec::new(),
+                },
+            };
+            list.iter().filter_map(|raw| self.item(raw)).collect()
+        };
+        Ok(Watching {
+            resume: items(resume?),
+            next_up: items(next_up?),
+            latest: items(latest?),
+        })
+    }
+
+    fn item(&self, raw: &Value) -> Option<Item> {
+        let jf = self.jellyfin.as_ref()?;
+        let id = raw["Id"].as_str()?.to_owned();
+        let image = |item: &str, kind: &str, tag: &str, height: u32| {
+            let mut url = jf
+                .public
+                .join(&format!("Items/{item}/Images/{kind}"))
+                .ok()?;
+            url.query_pairs_mut()
+                .append_pair("fillHeight", &height.to_string())
+                .append_pair("quality", "85")
+                .append_pair("tag", tag);
+            Some(url.to_string())
+        };
+        let tag = |value: &Value| value.as_str().map(str::to_owned);
+        let kind = match raw["Type"].as_str()? {
+            "Movie" => "movie",
+            "Episode" => "episode",
+            "Series" => "series",
+            "Season" => "season",
+            _ => "other",
+        };
+        let own_primary = tag(&raw["ImageTags"]["Primary"]);
+        let own_thumb = tag(&raw["ImageTags"]["Thumb"]);
+        let own_backdrop = tag(&raw["BackdropImageTags"][0]);
+        let (title, subtitle, poster, thumb) = match kind {
+            "episode" => {
+                let series = raw["SeriesName"].as_str().unwrap_or_default().to_owned();
+                let mut parts = Vec::new();
+                if let (Some(s), Some(e)) = (
+                    raw["ParentIndexNumber"].as_i64(),
+                    raw["IndexNumber"].as_i64(),
+                ) {
+                    parts.push(format!("S{s} · E{e}"));
+                }
+                if let Some(name) = raw["Name"].as_str() {
+                    parts.push(name.to_owned());
+                }
+                let poster = match (raw["SeriesId"].as_str(), tag(&raw["SeriesPrimaryImageTag"])) {
+                    (Some(series), Some(t)) => image(series, "Primary", &t, 360),
+                    _ => None,
+                };
+                let thumb = own_primary
+                    .as_ref()
+                    .and_then(|t| image(&id, "Primary", t, 270))
+                    .or_else(|| {
+                        match (
+                            raw["ParentThumbItemId"].as_str(),
+                            tag(&raw["ParentThumbImageTag"]),
+                        ) {
+                            (Some(item), Some(t)) => image(item, "Thumb", &t, 270),
+                            _ => None,
+                        }
+                    })
+                    .or_else(|| {
+                        match (
+                            raw["ParentBackdropItemId"].as_str(),
+                            tag(&raw["ParentBackdropImageTags"][0]),
+                        ) {
+                            (Some(item), Some(t)) => image(item, "Backdrop/0", &t, 270),
+                            _ => None,
+                        }
+                    });
+                (
+                    if series.is_empty() {
+                        raw["Name"].as_str()?.to_owned()
+                    } else {
+                        series
+                    },
+                    (!parts.is_empty()).then(|| parts.join(" · ")),
+                    poster,
+                    thumb,
+                )
+            }
+            "season" => {
+                let series = raw["SeriesName"].as_str().map(str::to_owned);
+                let poster = own_primary
+                    .as_ref()
+                    .and_then(|t| image(&id, "Primary", t, 360))
+                    .or_else(|| {
+                        match (raw["SeriesId"].as_str(), tag(&raw["SeriesPrimaryImageTag"])) {
+                            (Some(series), Some(t)) => image(series, "Primary", &t, 360),
+                            _ => None,
+                        }
+                    });
+                let name = raw["Name"].as_str()?.to_owned();
+                match series {
+                    Some(series) => (series, Some(name), poster, None),
+                    None => (name, None, poster, None),
+                }
+            }
+            _ => {
+                let poster = own_primary
+                    .as_ref()
+                    .and_then(|t| image(&id, "Primary", t, 360));
+                let thumb = own_thumb
+                    .as_ref()
+                    .and_then(|t| image(&id, "Thumb", t, 270))
+                    .or_else(|| {
+                        own_backdrop
+                            .as_ref()
+                            .and_then(|t| image(&id, "Backdrop/0", t, 270))
+                    });
+                let year = raw["ProductionYear"].as_i64().map(|y| y.to_string());
+                (raw["Name"].as_str()?.to_owned(), year, poster, thumb)
+            }
+        };
+        let progress = raw["UserData"]["PlayedPercentage"]
+            .as_f64()
+            .map(|p| (p / 100.0).clamp(0.0, 1.0))
+            .filter(|p| *p > 0.0);
+        let mut url = jf.public.join("web/").ok()?;
+        url.set_fragment(Some(&format!(
+            "/details?id={id}&serverId={}",
+            raw["ServerId"].as_str().unwrap_or_default()
+        )));
+        Some(Item {
+            id,
+            title,
+            subtitle,
+            kind,
+            progress,
+            poster,
+            thumb,
+            url: url.to_string(),
+        })
+    }
+
+    /* ---------- Seerr ---------- */
+
+    async fn seerr_call(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        acting_as: Option<i64>,
+        body: Option<Value>,
+    ) -> anyhow::Result<Value> {
+        let seerr = self.seerr.as_ref().context("Seerr is not set up")?;
+        let mut request = self
+            .http
+            .request(method, seerr.base.join(&format!("api/v1/{path}"))?)
+            .header("X-Api-Key", &seerr.key);
+        if let Some(user) = acting_as {
+            request = request.header("X-Api-User", user.to_string());
+        }
+        if let Some(body) = body {
+            request = request.json(&body);
+        }
+        let response = request.send().await.context("Seerr unreachable")?;
+        let status = response.status();
+        let value: Value = response.json().await.unwrap_or(Value::Null);
+        if status.is_client_error() && status != reqwest::StatusCode::UNAUTHORIZED {
+            let message = value["message"]
+                .as_str()
+                .filter(|m| !m.is_empty())
+                .unwrap_or("Seerr declined.");
+            return Err(Refused(message.to_owned()).into());
+        }
+        if !status.is_success() {
+            bail!("Seerr answered {status}");
+        }
+        Ok(value)
+    }
+
+    /// The user's Seerr id, importing them from Jellyfin when Seerr does not
+    /// know them yet.
+    async fn seerr_user(&self, user: &str) -> anyhow::Result<i64> {
+        let jellyfin_id = self.jellyfin_user_id(user).await?;
+        if let Some(id) = self.seerr_users.read().await.get(&jellyfin_id) {
+            return Ok(*id);
+        }
+        let find = |list: &Value| {
+            list["results"]
+                .as_array()
+                .or_else(|| list.as_array())
+                .into_iter()
+                .flatten()
+                .find(|u| {
+                    u["jellyfinUserId"].as_str() == Some(jellyfin_id.as_str())
+                        || u["jellyfinUsername"]
+                            .as_str()
+                            .is_some_and(|n| n.eq_ignore_ascii_case(user))
+                })
+                .and_then(|u| u["id"].as_i64())
+        };
+        let users = self
+            .seerr_call(reqwest::Method::GET, "user?take=1000", None, None)
+            .await?;
+        let id = match find(&users) {
+            Some(id) => id,
+            None => {
+                tracing::info!(user, "importing Jellyfin user into Seerr");
+                let created = self
+                    .seerr_call(
+                        reqwest::Method::POST,
+                        "user/import-from-jellyfin",
+                        None,
+                        Some(json!({ "jellyfinUserIds": [jellyfin_id] })),
+                    )
+                    .await?;
+                find(&created).context("Seerr did not import the user")?
+            }
+        };
+        self.seerr_users.write().await.insert(jellyfin_id, id);
+        Ok(id)
+    }
+
+    async fn requests(&self, user: &str) -> anyhow::Result<Vec<RequestView>> {
+        let seerr = self.seerr.as_ref().context("Seerr is not set up")?;
+        let id = self.seerr_user(user).await?;
+        let list = self
+            .seerr_call(
+                reqwest::Method::GET,
+                &format!("request?take=20&skip=0&filter=all&sort=added&requestedBy={id}"),
+                None,
+                None,
+            )
+            .await?;
+        let mut views = Vec::new();
+        for raw in list["results"].as_array().into_iter().flatten() {
+            let media = &raw["media"];
+            let (Some(media_type), Some(tmdb_id)) =
+                (media["mediaType"].as_str(), media["tmdbId"].as_i64())
+            else {
+                continue;
+            };
+            let title = self.title(media_type, tmdb_id).await.unwrap_or(Title {
+                title: format!("TMDB {tmdb_id}"),
+                year: None,
+                poster: None,
+            });
+            views.push(RequestView {
+                id: raw["id"].as_i64().unwrap_or_default(),
+                media_type: media_type.to_owned(),
+                tmdb_id,
+                title: title.title,
+                year: title.year,
+                poster: title.poster,
+                status: request_status(raw["status"].as_i64()),
+                availability: availability(media["status"].as_i64()).unwrap_or("unknown"),
+                requested_at: raw["createdAt"]
+                    .as_str()
+                    .and_then(|t| t.parse::<jiff::Timestamp>().ok())
+                    .map(|t| t.as_millisecond()),
+                url: seerr
+                    .public
+                    .join(&format!("{media_type}/{tmdb_id}"))
+                    .map(|u| u.to_string())
+                    .unwrap_or_default(),
+            });
+        }
+        Ok(views)
+    }
+
+    async fn title(&self, media_type: &str, tmdb_id: i64) -> Option<Title> {
+        let key = (media_type.to_owned(), tmdb_id);
+        if let Some(title) = self.titles.read().await.get(&key) {
+            return Some(title.clone());
+        }
+        let path = match media_type {
+            "movie" => format!("movie/{tmdb_id}"),
+            "tv" => format!("tv/{tmdb_id}"),
+            _ => return None,
+        };
+        let raw = self
+            .seerr_call(reqwest::Method::GET, &path, None, None)
+            .await
+            .ok()?;
+        let title = Title {
+            title: raw["title"].as_str().or(raw["name"].as_str())?.to_owned(),
+            year: year_of(&raw),
+            poster: poster(&raw["posterPath"], "w342"),
+        };
+        self.titles.write().await.insert(key, title.clone());
+        Some(title)
+    }
+
+    pub async fn search(&self, query: &str) -> anyhow::Result<Vec<SearchResult>> {
+        let raw = self
+            .seerr_call(
+                reqwest::Method::GET,
+                &format!("search?query={}&page=1", encode(query)),
+                None,
+                None,
+            )
+            .await?;
+        Ok(raw["results"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|r| {
+                let media_type = r["mediaType"].as_str()?;
+                if media_type != "movie" && media_type != "tv" {
+                    return None;
+                }
+                Some(SearchResult {
+                    media_type: media_type.to_owned(),
+                    tmdb_id: r["id"].as_i64()?,
+                    title: r["title"].as_str().or(r["name"].as_str())?.to_owned(),
+                    year: year_of(r),
+                    overview: r["overview"]
+                        .as_str()
+                        .filter(|o| !o.is_empty())
+                        .map(|o| truncate(o, 280)),
+                    poster: poster(&r["posterPath"], "w342"),
+                    availability: availability(r["mediaInfo"]["status"].as_i64()),
+                })
+            })
+            .take(20)
+            .collect())
+    }
+
+    /// Request a movie or every season of a show, as `user`.
+    pub async fn request(&self, user: &str, media_type: &str, tmdb_id: i64) -> anyhow::Result<()> {
+        let id = self.seerr_user(user).await?;
+        let mut body = json!({ "mediaType": media_type, "mediaId": tmdb_id });
+        if media_type == "tv" {
+            body["seasons"] = json!("all");
+        }
+        self.seerr_call(reqwest::Method::POST, "request", Some(id), Some(body))
+            .await?;
+        Ok(())
+    }
+
+    /* ---------- Transmission ---------- */
+
+    async fn rpc(&self, method: &str, arguments: Value) -> anyhow::Result<Value> {
+        let t = self
+            .transmission
+            .as_ref()
+            .context("Transmission is not set up")?;
+        let body = json!({ "method": method, "arguments": arguments });
+        for _ in 0..2 {
+            let mut request = self.http.post(t.url.clone()).json(&body);
+            if let Some((user, password)) = &t.auth {
+                request = request.basic_auth(user, Some(password));
+            }
+            if let Some(session) = t.session.read().await.as_deref() {
+                request = request.header("X-Transmission-Session-Id", session);
+            }
+            let response = request.send().await.context("Transmission unreachable")?;
+            if response.status() == reqwest::StatusCode::CONFLICT {
+                let session = response
+                    .headers()
+                    .get("X-Transmission-Session-Id")
+                    .and_then(|v| v.to_str().ok())
+                    .map(str::to_owned);
+                *t.session.write().await = session;
+                continue;
+            }
+            if !response.status().is_success() {
+                bail!("Transmission answered {}", response.status());
+            }
+            let reply: Value = response.json().await?;
+            if reply["result"].as_str() != Some("success") {
+                bail!(
+                    "Transmission: {}",
+                    reply["result"].as_str().unwrap_or("unknown error")
+                );
+            }
+            return Ok(reply["arguments"].clone());
+        }
+        bail!("Transmission kept asking for a new session")
+    }
+
+    async fn downloads(&self) -> anyhow::Result<Vec<Download>> {
+        let reply = self
+            .rpc(
+                "torrent-get",
+                json!({ "fields": [
+                    "id", "name", "percentDone", "status", "rateDownload", "rateUpload",
+                    "eta", "totalSize", "error", "errorString", "addedDate",
+                ] }),
+            )
+            .await?;
+        let mut list: Vec<Download> = reply["torrents"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(download)
+            .collect();
+        // Busy ones first, then the newest.
+        list.sort_by_key(|d| {
+            (
+                !matches!(d.status, "downloading" | "checking" | "queued"),
+                std::cmp::Reverse(d.added_at),
+            )
+        });
+        list.truncate(50);
+        Ok(list)
+    }
+
+    /// `start`, `stop` or `remove` one torrent.
+    pub async fn control(&self, id: i64, command: Control) -> anyhow::Result<()> {
+        let (method, arguments) = match command {
+            Control::Start => ("torrent-start", json!({ "ids": [id] })),
+            Control::Stop => ("torrent-stop", json!({ "ids": [id] })),
+            Control::Remove { delete_data } => (
+                "torrent-remove",
+                json!({ "ids": [id], "delete-local-data": delete_data }),
+            ),
+        };
+        self.rpc(method, arguments).await?;
+        Ok(())
+    }
+
+    pub fn has_transmission(&self) -> bool {
+        self.transmission.is_some()
+    }
+
+    /* ---------- Sonarr and Radarr ---------- */
+
+    async fn arr_get(
+        &self,
+        service: &Service,
+        path: &str,
+        query: &[(&str, String)],
+    ) -> anyhow::Result<Value> {
+        let response = self
+            .http
+            .get(service.base.join(path)?)
+            .query(query)
+            .header("X-Api-Key", &service.key)
+            .send()
+            .await
+            .context("unreachable")?;
+        if !response.status().is_success() {
+            bail!("answered {}", response.status());
+        }
+        Ok(response.json().await?)
+    }
+
+    async fn upcoming(&self) -> anyhow::Result<Vec<Upcoming>> {
+        let now = jiff::Timestamp::now();
+        let start = now - jiff::SignedDuration::from_hours(24);
+        let end = now + jiff::SignedDuration::from_hours(24 * 14);
+        let range = [
+            ("start", start.to_string()),
+            ("end", end.to_string()),
+            ("unmonitored", "false".to_owned()),
+        ];
+        let (episodes, movies) = tokio::join!(
+            async {
+                match &self.sonarr {
+                    Some(s) => {
+                        let mut query = range.to_vec();
+                        query.push(("includeSeries", "true".to_owned()));
+                        self.arr_get(s, "api/v3/calendar", &query)
+                            .await
+                            .context("Sonarr")
+                            .map(Some)
+                    }
+                    None => Ok(None),
+                }
+            },
+            async {
+                match &self.radarr {
+                    Some(r) => self
+                        .arr_get(r, "api/v3/calendar", &range)
+                        .await
+                        .context("Radarr")
+                        .map(Some),
+                    None => Ok(None),
+                }
+            },
+        );
+        let (episodes, movies) = (episodes?, movies?);
+        let mut list = Vec::new();
+        for e in episodes.iter().filter_map(Value::as_array).flatten() {
+            let Some(at) = e["airDateUtc"].as_str().and_then(millis) else {
+                continue;
+            };
+            let mut parts = Vec::new();
+            if let (Some(s), Some(n)) = (e["seasonNumber"].as_i64(), e["episodeNumber"].as_i64()) {
+                parts.push(format!("S{s} · E{n}"));
+            }
+            if let Some(title) = e["title"].as_str().filter(|t| *t != "TBA") {
+                parts.push(title.to_owned());
+            }
+            list.push(Upcoming {
+                kind: "episode",
+                title: e["series"]["title"]
+                    .as_str()
+                    .unwrap_or("Episode")
+                    .to_owned(),
+                subtitle: (!parts.is_empty()).then(|| parts.join(" · ")),
+                at,
+                release: None,
+                poster: arr_poster(&e["series"]["images"]),
+                has_file: e["hasFile"].as_bool().unwrap_or(false),
+            });
+        }
+        let (from, to) = (start.as_millisecond(), end.as_millisecond());
+        for m in movies.iter().filter_map(Value::as_array).flatten() {
+            let release = [
+                ("digitalRelease", "digital"),
+                ("physicalRelease", "physical"),
+                ("inCinemas", "cinema"),
+            ]
+            .into_iter()
+            .filter_map(|(field, kind)| Some((m[field].as_str().and_then(millis)?, kind)))
+            .filter(|(at, _)| (from..=to).contains(at))
+            .min_by_key(|(at, _)| *at);
+            let Some((at, kind)) = release else { continue };
+            list.push(Upcoming {
+                kind: "movie",
+                title: m["title"].as_str().unwrap_or("Movie").to_owned(),
+                subtitle: m["year"].as_i64().map(|y| y.to_string()),
+                at,
+                release: Some(kind),
+                poster: arr_poster(&m["images"]),
+                has_file: m["hasFile"].as_bool().unwrap_or(false),
+            });
+        }
+        list.sort_by_key(|u| u.at);
+        list.truncate(40);
+        Ok(list)
+    }
+}
+
+/// A section's value, or `None` with the service noted as unavailable.
+fn take<T>(
+    name: &'static str,
+    result: Option<anyhow::Result<T>>,
+    unavailable: &mut Vec<&'static str>,
+) -> Option<T> {
+    match result {
+        Some(Ok(value)) => Some(value),
+        Some(Err(error)) => {
+            tracing::warn!(service = name, error = %format!("{error:#}"), "media service failed");
+            unavailable.push(name);
+            None
+        }
+        None => None,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Control {
+    Start,
+    Stop,
+    Remove { delete_data: bool },
+}
+
+fn download(raw: &Value) -> Option<Download> {
+    let status = match raw["status"].as_i64()? {
+        0 => "stopped",
+        1 | 3 | 5 => "queued",
+        2 => "checking",
+        4 => "downloading",
+        6 => "seeding",
+        _ => "stopped",
+    };
+    Some(Download {
+        id: raw["id"].as_i64()?,
+        name: raw["name"].as_str()?.to_owned(),
+        progress: raw["percentDone"].as_f64().unwrap_or(0.0).clamp(0.0, 1.0),
+        status,
+        rate_down: raw["rateDownload"].as_i64().unwrap_or(0),
+        rate_up: raw["rateUpload"].as_i64().unwrap_or(0),
+        eta: raw["eta"].as_i64().filter(|e| *e >= 0),
+        size: raw["totalSize"].as_i64().unwrap_or(0),
+        error: raw["errorString"]
+            .as_str()
+            .filter(|e| !e.is_empty() && raw["error"].as_i64().unwrap_or(0) != 0)
+            .map(str::to_owned),
+        added_at: raw["addedDate"]
+            .as_i64()
+            .filter(|t| *t > 0)
+            .map(|t| t * 1000),
+    })
+}
+
+fn request_status(status: Option<i64>) -> &'static str {
+    match status {
+        Some(1) => "pending",
+        Some(2) => "approved",
+        Some(3) => "declined",
+        Some(4) => "failed",
+        Some(5) => "completed",
+        _ => "pending",
+    }
+}
+
+fn availability(status: Option<i64>) -> Option<&'static str> {
+    match status? {
+        5 => Some("available"),
+        4 => Some("partial"),
+        3 => Some("processing"),
+        2 => Some("pending"),
+        _ => None,
+    }
+}
+
+fn year_of(raw: &Value) -> Option<String> {
+    raw["releaseDate"]
+        .as_str()
+        .or(raw["firstAirDate"].as_str())
+        .and_then(|d| d.get(..4))
+        .filter(|y| y.bytes().all(|b| b.is_ascii_digit()))
+        .map(str::to_owned)
+}
+
+fn poster(path: &Value, size: &str) -> Option<String> {
+    path.as_str()
+        .filter(|p| p.starts_with('/'))
+        .map(|p| format!("{TMDB_IMAGES}/{size}{p}"))
+}
+
+fn arr_poster(images: &Value) -> Option<String> {
+    images
+        .as_array()?
+        .iter()
+        .find(|i| i["coverType"].as_str() == Some("poster"))
+        .and_then(|i| i["remoteUrl"].as_str())
+        .filter(|u| u.starts_with("https://"))
+        .map(str::to_owned)
+}
+
+fn millis(text: &str) -> Option<i64> {
+    text.parse::<jiff::Timestamp>()
+        .ok()
+        .map(|t| t.as_millisecond())
+}
+
+fn truncate(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_owned();
+    }
+    let cut: String = text.chars().take(max).collect();
+    format!("{}…", cut.trim_end())
+}
+
+/// Percent-encode a query value. Seerr rejects `+` for spaces.
+fn encode(value: &str) -> String {
+    let mut out = String::new();
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn media() -> Media {
+        Media {
+            http: reqwest::Client::new(),
+            jellyfin: Some(Service {
+                base: "http://jellyfin.internal/".parse().unwrap(),
+                public: "https://tv.example.org/".parse().unwrap(),
+                key: "k".into(),
+            }),
+            seerr: None,
+            sonarr: None,
+            radarr: None,
+            transmission: None,
+            jellyfin_users: RwLock::default(),
+            seerr_users: RwLock::default(),
+            titles: RwLock::default(),
+        }
+    }
+
+    #[test]
+    fn episodes_show_series_and_episode() {
+        let raw = json!({
+            "Id": "ep1", "Type": "Episode", "Name": "Pilot", "SeriesName": "Show",
+            "SeriesId": "s1", "SeriesPrimaryImageTag": "t1", "ParentIndexNumber": 1,
+            "IndexNumber": 2, "ImageTags": {"Primary": "t2"}, "ServerId": "srv",
+            "UserData": {"PlayedPercentage": 42.0}
+        });
+        let item = media().item(&raw).unwrap();
+        assert_eq!(item.title, "Show");
+        assert_eq!(item.subtitle.as_deref(), Some("S1 · E2 · Pilot"));
+        assert_eq!(item.kind, "episode");
+        assert_eq!(item.progress, Some(0.42));
+        assert!(
+            item.poster
+                .unwrap()
+                .starts_with("https://tv.example.org/Items/s1/Images/Primary?")
+        );
+        assert!(
+            item.thumb
+                .unwrap()
+                .starts_with("https://tv.example.org/Items/ep1/Images/Primary?")
+        );
+        assert_eq!(
+            item.url,
+            "https://tv.example.org/web/#/details?id=ep1&serverId=srv"
+        );
+    }
+
+    #[test]
+    fn movies_use_their_year_and_backdrop() {
+        let raw = json!({
+            "Id": "m1", "Type": "Movie", "Name": "Film", "ProductionYear": 2024,
+            "ImageTags": {"Primary": "p"}, "BackdropImageTags": ["b"], "ServerId": "srv"
+        });
+        let item = media().item(&raw).unwrap();
+        assert_eq!(item.subtitle.as_deref(), Some("2024"));
+        assert!(item.thumb.unwrap().contains("/Images/Backdrop/0?"));
+        assert_eq!(item.progress, None);
+    }
+
+    #[test]
+    fn torrents_map_status_and_eta() {
+        let d = download(&json!({
+            "id": 7, "name": "x", "percentDone": 0.5, "status": 4, "eta": -1,
+            "totalSize": 10, "error": 0, "errorString": "", "addedDate": 2
+        }))
+        .unwrap();
+        assert_eq!(d.status, "downloading");
+        assert_eq!(d.eta, None);
+        assert_eq!(d.added_at, Some(2000));
+        assert_eq!(d.error, None);
+    }
+
+    #[test]
+    fn query_values_are_percent_encoded() {
+        assert_eq!(encode("dune part two"), "dune%20part%20two");
+        assert_eq!(encode("amélie & co"), "am%C3%A9lie%20%26%20co");
+    }
+}

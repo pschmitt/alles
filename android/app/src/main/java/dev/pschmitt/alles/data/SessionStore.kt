@@ -48,6 +48,7 @@ class SessionStore(context: Context) {
             remove(KEY_AUTO_LOCATION)
             remove(KEY_SETTINGS_DIRTY)
             remove(KEY_LAST_RECIPIENT)
+            remove(KEY_TV)
         }
         _token.value = null
     }
@@ -80,6 +81,11 @@ class SessionStore(context: Context) {
     var lastRecipient: String?
         get() = prefs.getString(KEY_LAST_RECIPIENT, null)
         set(value) = prefs.edit { putString(KEY_LAST_RECIPIENT, value) }
+
+    /** The last TV overview the server sent (JSON): the offline copy of the TV tab. */
+    var tvCache: String?
+        get() = prefs.getString(KEY_TV, null)
+        set(value) = prefs.edit { putString(KEY_TV, value) }
 
     /** Profile settings changed on this phone that the server has not received yet. */
     var unsentSettings: Set<String>
@@ -152,5 +158,6 @@ class SessionStore(context: Context) {
         const val KEY_PUSH_ENDPOINT = "push_endpoint"
         const val KEY_SETTINGS_DIRTY = "settings_dirty"
         const val KEY_LAST_RECIPIENT = "last_recipient"
+        const val KEY_TV = "tv_overview"
     }
 }

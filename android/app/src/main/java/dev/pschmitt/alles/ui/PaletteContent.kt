@@ -12,10 +12,14 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.WbSunny
 import dev.pschmitt.alles.data.AppState
 import dev.pschmitt.alles.data.db.ConversationEntity
 import dev.pschmitt.alles.net.Recipient
+import dev.pschmitt.alles.net.TvOverview
+import dev.pschmitt.alles.net.canWrite
+import dev.pschmitt.alles.net.tabInfo
 import dev.pschmitt.alles.ui.components.PaletteItem
 import dev.pschmitt.alles.ui.components.PaletteKind
 import dev.pschmitt.alles.ui.components.Tab
@@ -40,12 +44,14 @@ class PaletteActions(
     val openTask: (String) -> Unit,
     val openChat: (String) -> Unit,
     val manage: (String) -> Unit,
+    val findOnTv: (String) -> Unit,
 )
 
 /** The same rows as the web palette (web/app.js `paletteItems`). */
 fun paletteItems(
     query: String,
     state: AppState,
+    tv: TvOverview?,
     conversations: List<ConversationEntity>,
     recipients: List<Recipient>,
     actions: PaletteActions,
@@ -76,6 +82,19 @@ fun paletteItems(
                 always = true,
             ) {
                 actions.askHermes(typed)
+            }
+    }
+    if (typed.isNotEmpty() && snapshot.tabInfo("tv") != null && tv?.canRequest == true) {
+        items +=
+            PaletteItem(
+                PaletteKind.Action,
+                "Find “$typed” on TV",
+                if (snapshot.canWrite("tv")) "Search movies and shows to request"
+                else "Search movies and shows",
+                Icons.Rounded.Tv,
+                always = true,
+            ) {
+                actions.findOnTv(typed)
             }
     }
     items +=
@@ -133,11 +152,14 @@ fun paletteItems(
             actions.signOut()
         }
 
+    // Only the tabs the user has: a tab they hid still opens from here.
+    fun has(tab: Tab) = snapshot == null || snapshot.tabInfo(tab.route) != null
     val pages = buildList {
         add(Triple(Tab.Today, Icons.Rounded.WbSunny, "Today"))
-        add(Triple(Tab.Home, Icons.Rounded.Home, "Home"))
-        add(Triple(Tab.Tasks, Icons.Rounded.CheckBox, "Tasks"))
-        add(Triple(Tab.Chat, Icons.Rounded.ChatBubble, "Chat"))
+        if (has(Tab.Home)) add(Triple(Tab.Home, Icons.Rounded.Home, "Home"))
+        if (has(Tab.Tasks)) add(Triple(Tab.Tasks, Icons.Rounded.CheckBox, "Tasks"))
+        if (has(Tab.Chat)) add(Triple(Tab.Chat, Icons.Rounded.ChatBubble, "Chat"))
+        if (has(Tab.Tv)) add(Triple(Tab.Tv, Icons.Rounded.Tv, "TV"))
         if (user?.admin == true) add(Triple(Tab.Admin, Icons.Rounded.Shield, "Admin"))
     }
     pages.forEach { (tab, icon, title) ->

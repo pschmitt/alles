@@ -47,6 +47,7 @@ import dev.pschmitt.alles.data.AppState
 import dev.pschmitt.alles.net.AllesApi
 import dev.pschmitt.alles.net.Profile
 import dev.pschmitt.alles.net.Shortcut
+import dev.pschmitt.alles.net.readOnlyText
 import dev.pschmitt.alles.ui.components.Divider
 import dev.pschmitt.alles.ui.components.HomeEditor
 import dev.pschmitt.alles.ui.components.ItemMenu
@@ -66,11 +67,12 @@ fun HomeScreen(
     onShortcut: (String) -> Unit,
     onMessage: (String) -> Unit,
     onProfileChanged: () -> Unit,
+    readOnly: Boolean = false,
 ) {
     val snapshot = state.snapshot
     val shortcuts = snapshot?.shortcuts.orEmpty()
     var editing by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(editRequest) { if (editRequest > 0) editing = true }
+    LaunchedEffect(editRequest) { if (editRequest > 0 && !readOnly) editing = true }
     val scope = rememberCoroutineScope()
     var removing by remember { mutableStateOf<Shortcut?>(null) }
     // Change the tiles from a long-press menu; the editor's rules apply on the server.
@@ -101,6 +103,8 @@ fun HomeScreen(
     fun menuFor(shortcut: Shortcut): List<MenuEntry> {
         val index = shortcuts.indexOfFirst { it.id == shortcut.id }
         val online = state.online
+        if (readOnly)
+            return listOf(MenuEntry("Run", iconFor(shortcut.icon)) { onShortcut(shortcut.id) })
         fun move(delta: Int) =
             saveTiles({ list ->
                 list.toMutableList().also { it.add(index + delta, it.removeAt(index)) }
@@ -200,7 +204,7 @@ fun HomeScreen(
                         color = Alles.Text,
                     )
                 }
-                if (snapshot?.user?.connectors?.homeAssistant == true) {
+                if (snapshot?.user?.connectors?.homeAssistant == true && !readOnly) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier =
@@ -231,6 +235,15 @@ fun HomeScreen(
                 }
             }
         }
+        if (readOnly) {
+            item(span = { GridItemSpan(2) }) {
+                Text(
+                    readOnlyText("home"),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Alles.Muted,
+                )
+            }
+        }
         val current = profile
         if (editing && current != null) {
             item(span = { GridItemSpan(2) }) {
@@ -257,7 +270,9 @@ fun HomeScreen(
         if (shortcuts.isEmpty()) {
             item(span = { GridItemSpan(2) }) {
                 Text(
-                    "No tiles yet. Choose Edit to add lights, scripts and scenes from Home Assistant.",
+                    if (readOnly) "No tiles yet."
+                    else
+                        "No tiles yet. Choose Edit to add lights, scripts and scenes from Home Assistant.",
                     style = MaterialTheme.typography.bodyLarge,
                     color = Alles.Muted,
                 )

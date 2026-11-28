@@ -44,6 +44,13 @@ const icons = {
   camera: "M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1zM8.5 13.5a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0",
   search: "M4 11a7 7 0 1 0 14 0a7 7 0 1 0-14 0M21 21l-4.35-4.35",
   sparkle: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.7 2.3L22 19l-2.3.7L19 22l-.7-2.3L16 19l2.3-.7z",
+  tv: "M3 7a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM8 21h8M8 2l4 4 4-4",
+  play: "M7 4.5v15a.5.5 0 0 0 .8.4l11-7.5a.5.5 0 0 0 0-.8l-11-7.5a.5.5 0 0 0-.8.4z",
+  pause: "M7 4h3.5v16H7zM13.5 4H17v16h-3.5z",
+  download: "M12 3v12M7 10l5 5 5-5M4 20h16",
+  film: "M4 4h16v16H4zM8 4v16M16 4v16M4 9h4M4 15h4M16 9h4M16 15h4",
+  external: "M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5",
+  calendar: "M4 6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM4 10h16M8 3v4M16 3v4",
 };
 const iconAliases = {light: "bulb", heating: "thermometer", ac: "snow", temperature: "thermometer"};
 const svgNs = "http://www.w3.org/2000/svg";
@@ -190,7 +197,26 @@ let managedUser;
 let openTaskId;
 let pendingChatMessage;
 let editingHome = false;
-const views = {"/": "today", "/home": "home", "/tasks": "tasks", "/chat": "chat", "/admin": "admin", "/settings": "settings"};
+const views = {"/": "today", "/home": "home", "/tasks": "tasks", "/chat": "chat", "/tv": "tv", "/admin": "admin", "/settings": "settings"};
+
+/* ---------- Tabs and access (set per user by an admin) ---------- */
+const tabIds = ["home", "tasks", "chat", "tv"];
+const tabLabels = {home: "Home", tasks: "Tasks", chat: "Chat", tv: "TV"};
+const tabIcons = {home: "home", tasks: "tasks", chat: "chat", tv: "tv"};
+// {id, access: "read"|"write", hidden} for a tab the user has, else null.
+// Snapshots from before access levels have no `tabs`: every connected tab, read and write.
+function tabInfo(id) {
+  if (!snapshot) return null;
+  if (!snapshot.tabs) {
+    const connectors = snapshot.user.connectors;
+    const on = {home: connectors.homeAssistant, tasks: connectors.todoist, chat: connectors.hermes, tv: connectors.media}[id];
+    return on ? {id, access: "write", hidden: false} : null;
+  }
+  return snapshot.tabs.find(tab => tab.id === id) ?? null;
+}
+const canWrite = id => tabInfo(id)?.access === "write";
+const readOnlyText = id => `You can look at ${tabLabels[id]} but not change anything.`;
+const actionTabs = {run_shortcut: "home", home_toggle: "home", task_close: "tasks", task_reopen: "tasks", task_add: "tasks"};
 const conversationPath = /^\/chat\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i;
 const managePath = /^\/manage\/([^/]+)$/;
 const taskPath = /^\/tasks\/([A-Za-z0-9]{1,64})$/;
@@ -346,6 +372,7 @@ async function refresh(redraw = true) {
   write("snapshot", snapshot);
   updateAccount();
   updateSync();
+  markNav();
   if (redraw && !["chat", "admin", "settings", "manage"].includes(view) && !editingHome) render();
 }
 
@@ -360,6 +387,12 @@ function describe(action) {
   return "Done";
 }
 function enqueue(kind, params) {
+  const tab = actionTabs[kind];
+  if (tab && tabInfo(tab) && !canWrite(tab)) {
+    toast(readOnlyText(tab), "info");
+    render();
+    return;
+  }
   const queue = outbox();
   queue.push({id: crypto.randomUUID(), createdAt: Date.now(), kind, params});
   write("outbox", queue);
@@ -419,7 +452,9 @@ function placeIndicator(instant = false) {
 }
 function markNav() {
   for (const tab of document.querySelectorAll(".nav a[data-view]")) {
-    tab.hidden = tab.dataset.view === "admin" && !snapshot?.user.admin;
+    const id = tab.dataset.view;
+    if (id === "admin") tab.hidden = !snapshot?.user.admin;
+    else if (tabIds.includes(id) && snapshot) tab.hidden = !tabInfo(id) || tabInfo(id).hidden;
     if (tab.dataset.view === (view === "manage" ? "admin" : view)) tab.setAttribute("aria-current", "page");
     else tab.removeAttribute("aria-current");
   }
@@ -455,6 +490,12 @@ function render() {
 function renderView(content) {
   markNav();
   renderedView = view;
+  if (snapshot && tabIds.includes(view) && !tabInfo(view)) {
+    disposeLocationMaps(content);
+    content.replaceChildren(node("h1", tabLabels[view], "page-title"),
+      empty("lock", `${tabLabels[view]} isn't available to you.`, "Ask an admin if you need it."));
+    return;
+  }
   if (view === "chat" && snapshot?.user.connectors.hermes && content.querySelector(".chat")) {
     void run(renderChat);
     return;
@@ -466,6 +507,7 @@ function renderView(content) {
   if (view === "today") renderToday(content);
   else if (view === "home") renderHome(content);
   else if (view === "tasks") renderTasks(content);
+  else if (view === "tv") renderTv(content);
   else if (view === "settings") renderSettings(content);
   else if (view === "manage") {
     if (snapshot.user.admin) void run(() => renderManage(content));
@@ -604,7 +646,8 @@ const onStates = new Set(["on", "open", "playing", "home", "unlocked", "heat", "
 function renderHome(content) {
   const head = node("div", null, "page-head");
   head.append(node("h1", "Home", "page-title"));
-  if (snapshot.user.connectors.homeAssistant && (online() || editingHome)) {
+  if (!canWrite("home")) editingHome = false;
+  if (snapshot.user.connectors.homeAssistant && canWrite("home") && (online() || editingHome)) {
     head.append(button(editingHome ? "Done" : "Edit", () => {
       editingHome = !editingHome;
       if (!editingHome) void refresh().catch(() => {});
@@ -612,6 +655,7 @@ function renderHome(content) {
     }, editingHome ? "button primary" : "button", editingHome ? "check" : "bulb"));
   }
   content.append(head);
+  if (!canWrite("home")) content.append(node("p", readOnlyText("home"), "muted"));
   if (editingHome) {
     content.append(node("p", "Tap a tile to change it. Your changes reach your other devices right away.", "muted"),
       homeEditor({user: username, tiles: snapshot.shortcuts, admin: snapshot.user.admin}));
@@ -672,7 +716,8 @@ function renderTasks(content) {
     content.append(empty("tasks", "Todoist is not connected.", "Ask the server operator to add a Todoist token for your account."));
     return;
   }
-  content.append(taskComposer());
+  if (canWrite("tasks")) content.append(taskComposer());
+  else content.append(node("p", readOnlyText("tasks"), "muted"));
   const groups = [["overdue", "Overdue", open.filter(isOverdue)], ["today", "Today", open.filter(task => !isOverdue(task))]];
   for (const [id, heading, group] of groups) {
     if (!group.length) continue;
@@ -765,6 +810,8 @@ function taskRow(task) {
 }
 
 /* ---------- Task details ---------- */
+// Offline, or an admin made Tasks read-only for this user.
+const taskLocked = detail => !!detail.offline || !canWrite("tasks");
 // Links in Todoist text become anchors; everything else stays text.
 function linkified(text, className) {
   const element = node("p", null, className);
@@ -836,7 +883,7 @@ async function taskSheet(id) {
     title.rows = 1;
     title.maxLength = 500;
     title.setAttribute("aria-label", "Task");
-    title.readOnly = !!detail.offline;
+    title.readOnly = taskLocked(detail);
     title.addEventListener("keydown", event => { if (event.key === "Enter") { event.preventDefault(); title.blur(); } });
     title.addEventListener("blur", () => {
       const value = title.value.trim();
@@ -858,7 +905,7 @@ async function taskSheet(id) {
     const due = node("input");
     due.value = dueLabel(detail.due);
     due.placeholder = "No due date: type e.g. tomorrow 9am";
-    due.readOnly = !!detail.offline;
+    due.readOnly = taskLocked(detail);
     due.setAttribute("aria-label", "Due date");
     const commitDue = () => {
       const value = due.value.trim();
@@ -879,7 +926,7 @@ async function taskSheet(id) {
       choice.dataset.priority = value;
       choice.setAttribute("role", "radio");
       choice.setAttribute("aria-checked", String(detail.priority === value));
-      choice.disabled = !!detail.offline;
+      choice.disabled = taskLocked(detail);
       choice.onclick = () => { if (detail.priority !== value) void save({priority: value}); };
       priority.append(choice);
     }
@@ -892,7 +939,7 @@ async function taskSheet(id) {
     const description = node("textarea", null, "task-description-edit");
     description.value = detail.description ?? "";
     description.placeholder = "Add a description";
-    description.readOnly = !!detail.offline;
+    description.readOnly = taskLocked(detail);
     description.setAttribute("aria-label", "Description");
     description.addEventListener("blur", () => {
       if (description.value !== (detail.description ?? "")) void save({description: description.value});
@@ -913,7 +960,7 @@ async function taskSheet(id) {
     for (const comment of detail.comments ?? []) thread.append(commentView(comment));
     if (!detail.comments?.length) thread.append(node("p", detail.offline ? "Comments need a connection." : "No comments yet.", "muted"));
     body.append(thread);
-    if (!detail.offline) {
+    if (!taskLocked(detail)) {
       const form = node("form", null, "composer");
       const input = node("textarea");
       input.rows = 1;
@@ -942,7 +989,7 @@ async function taskSheet(id) {
       };
       body.append(form);
     } else {
-      body.append(node("p", "You're offline: showing the saved copy. Connect to edit or comment.", "muted small"));
+      body.append(node("p", detail.offline ? "You're offline: showing the saved copy. Connect to edit or comment." : readOnlyText("tasks"), "muted small"));
     }
 
     const actions = node("div", null, "sheet-actions");
@@ -1098,7 +1145,7 @@ function drawChat({active, conversations, items}) {
     hello.append(node("strong", "Ask Hermes."), node("span", "Plans, questions, the house: start with anything."));
     messages.append(hello);
   }
-  thread.append(head, messages, chatComposer(messages, head));
+  thread.append(head, messages, canWrite("chat") ? chatComposer(messages, head) : node("p", readOnlyText("chat"), "muted chat-readonly"));
   panel.append(sidebar, thread);
 
   if (switched && !reducedMotion.matches) messages.classList.add("swap");
@@ -1185,6 +1232,330 @@ function chatMessage(content, role, fresh = false) {
   const message = node("div", content, `message${fresh ? " new" : ""}`);
   message.dataset.role = role;
   return message;
+}
+
+/* ---------- TV: Jellyfin, Seerr requests, Transmission, Sonarr/Radarr ---------- */
+let tvTimer;
+let tvSearch = {query: "", results: null};
+const tvServices = {jellyfin: "Jellyfin", seerr: "Seerr", transmission: "Transmission", upcoming: "Sonarr/Radarr"};
+const availabilityLabels = {available: "Available", partial: "Partly available", processing: "Downloading", pending: "Requested", unknown: "Requested"};
+const requestLabels = {pending: "Waiting for approval", approved: "Approved", declined: "Declined", failed: "Failed", completed: "Done"};
+const downloadLabels = {stopped: "Paused", queued: "Queued", checking: "Checking", downloading: "Downloading", seeding: "Seeding"};
+
+function bytes(value) {
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let size = value;
+  let unit = 0;
+  while (size >= 1000 && unit < units.length - 1) { size /= 1000; unit += 1; }
+  return `${size >= 100 || unit === 0 ? Math.round(size) : size.toFixed(1)} ${units[unit]}`;
+}
+function duration(seconds) {
+  if (seconds < 60) return "under a minute";
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} h ${minutes % 60} min`;
+  return `${Math.round(hours / 24)} d`;
+}
+function dayLabel(at) {
+  const date = new Date(at);
+  const today = new Date();
+  const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
+  if (date.toDateString() === today.toDateString()) return "Today";
+  if (date.toDateString() === tomorrow.toDateString()) return "Tomorrow";
+  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+  if (date.toDateString() === yesterday.toDateString()) return "Yesterday";
+  return date.toLocaleDateString([], {weekday: "long", day: "numeric", month: "short"});
+}
+function artwork(url, className, alt = "") {
+  const frame = node("span", null, className);
+  if (url) {
+    const image = node("img");
+    image.loading = "lazy";
+    image.decoding = "async";
+    image.alt = alt;
+    image.referrerPolicy = "no-referrer";
+    image.src = url;
+    image.onerror = () => image.remove();
+    frame.append(image);
+  }
+  frame.append(icon("film"));
+  return frame;
+}
+const openExternal = url => window.open(url, "_blank", "noopener,noreferrer");
+
+async function loadTv() {
+  const data = await json("/tv");
+  write("tv", {...data, fetchedAt: Date.now()});
+  return data;
+}
+
+function renderTv(content) {
+  clearTimeout(tvTimer);
+  const cached = read(key("tv"), null);
+  const head = node("div", null, "page-head");
+  head.append(node("h1", "TV", "page-title"));
+  const jellyfin = cached?.jellyfinUrl;
+  if (jellyfin) {
+    const link = node("a", null, "button");
+    link.href = jellyfin;
+    link.target = "_blank";
+    link.rel = "noreferrer";
+    link.append(icon("external"), document.createTextNode("Jellyfin"));
+    head.append(link);
+  }
+  const search = node("section", null, "tv-search");
+  const body = node("div", null, "tv-body");
+  content.append(head, search, body);
+  const draw = data => {
+    if (!body.isConnected) return;
+    drawTvSearch(search, data);
+    drawTv(body, data);
+  };
+  if (cached) draw(cached);
+  else body.append(loading());
+  const poll = async () => {
+    if (view !== "tv" || !body.isConnected) return;
+    if (online() && document.visibilityState === "visible") {
+      try {
+        const fresh = await loadTv();
+        if (JSON.stringify({...fresh, fetchedAt: 0}) !== JSON.stringify({...read(key("tv"), {}), fetchedAt: 0}) || !body.childElementCount || body.querySelector(".skeleton")) draw(fresh);
+        else draw(fresh);
+      } catch (error) {
+        if (!cached && body.querySelector(".skeleton")) body.replaceChildren(online() ? empty("alert", "Couldn't load TV.", error.message) : offlineNotice());
+      }
+    } else if (!cached) {
+      body.replaceChildren(offlineNotice());
+    }
+    // Downloads move; keep them fresh while the tab is open.
+    tvTimer = setTimeout(poll, 15000);
+  };
+  void poll();
+}
+
+function drawTvSearch(section, data) {
+  if (!data.canRequest) { section.replaceChildren(); return; }
+  if (section.querySelector("form")) return;
+  const form = node("form", null, "composer-line");
+  const input = node("input");
+  input.type = "search";
+  input.setAttribute("aria-label", "Find a movie or show");
+  input.placeholder = canWrite("tv") ? "Find a movie or show to request" : "Find a movie or show";
+  input.maxLength = 100;
+  input.enterKeyHint = "search";
+  input.value = tvSearch.query;
+  const submit = node("button", null, "button");
+  submit.append(icon("search"), document.createTextNode("Search"));
+  form.append(input, submit);
+  const results = node("div", null, "tv-results");
+  section.replaceChildren(form, results);
+  let timer;
+  const go = async () => {
+    const query = input.value.trim();
+    tvSearch.query = query;
+    if (!query) { tvSearch.results = null; results.replaceChildren(); return; }
+    if (!online()) { results.replaceChildren(node("p", "Search needs a connection.", "muted")); return; }
+    const found = await json(`/tv/search?q=${encodeURIComponent(query)}`);
+    if (tvSearch.query !== query) return;
+    tvSearch.results = found;
+    drawResults(results, found);
+  };
+  input.oninput = () => { clearTimeout(timer); timer = setTimeout(() => void run(go), 450); };
+  form.onsubmit = event => { event.preventDefault(); clearTimeout(timer); void run(go, submit); };
+  if (tvSearch.results) drawResults(results, tvSearch.results);
+  else if (tvSearch.query) void run(go);
+}
+
+function drawResults(container, found) {
+  container.replaceChildren();
+  if (!found.length) { container.append(node("p", "Nothing found.", "muted")); return; }
+  const grid = node("div", null, "poster-grid");
+  for (const item of found) {
+    const card = node("article", null, "poster-card");
+    card.append(artwork(item.poster, "poster", item.title));
+    const text = node("div", null, "poster-text");
+    text.append(node("strong", item.title), node("small", [item.year, item.mediaType === "tv" ? "Show" : "Movie"].filter(Boolean).join(" · ")));
+    card.append(text);
+    if (item.availability) {
+      const badge = node("span", availabilityLabels[item.availability], "badge");
+      badge.dataset.status = item.availability === "available" ? "shared" : "pending";
+      card.append(badge);
+    } else if (canWrite("tv")) {
+      card.append(button("Request", () => run(async () => {
+        await api("/tv/requests", {method: "POST", body: {mediaType: item.mediaType, tmdbId: item.tmdbId}});
+        item.availability = "pending";
+        toast(`Requested ${item.title}`);
+        drawResults(container, found);
+        void loadTv().then(fresh => { if (view === "tv") render(); }).catch(() => {});
+      }), "button primary small", "plus"));
+    }
+    if (item.overview) card.title = item.overview;
+    grid.append(card);
+  }
+  container.append(grid);
+}
+
+function drawTv(body, data) {
+  body.replaceChildren();
+  if (data.unavailable?.length) {
+    body.append(node("p", `Couldn't reach ${data.unavailable.map(name => tvServices[name] ?? name).join(", ")}. Showing what the others report.`, "muted small"));
+  }
+  if (!canWrite("tv")) body.append(node("p", readOnlyText("tv"), "muted"));
+  const watching = data.watching;
+  const rows = [
+    ["Continue watching", watching?.resume, "wide"],
+    ["Next up", watching?.nextUp, "wide"],
+    ["Recently added", watching?.latest, "tall"],
+  ];
+  for (const [title, items, shape] of rows) {
+    if (!items?.length) continue;
+    const section = node("section", null, "tv-row");
+    section.append(sectionTitle(title, items.length));
+    const strip = node("div", null, `media-strip ${shape}`);
+    for (const item of items) strip.append(mediaCard(item, shape));
+    section.append(strip);
+    body.append(section);
+  }
+
+  if (data.downloads?.length) {
+    const section = node("section", null, "tv-list");
+    const active = data.downloads.filter(item => ["downloading", "checking", "queued"].includes(item.status));
+    section.append(sectionTitle("Downloads", active.length || data.downloads.length));
+    const list = node("ul", null, "list-rows");
+    for (const item of data.downloads.slice(0, 15)) list.append(downloadRow(item));
+    section.append(list);
+    body.append(section);
+  }
+
+  if (data.requests?.length) {
+    const section = node("section", null, "tv-list");
+    section.append(sectionTitle("Your requests", data.requests.length));
+    const list = node("ul", null, "list-rows");
+    for (const item of data.requests) {
+      const row = node("li", null, "media-row");
+      row.append(artwork(item.poster, "poster small", item.title));
+      const text = node("div", null, "row-text");
+      text.append(node("strong", item.title), node("small", [item.year, item.mediaType === "tv" ? "Show" : "Movie", item.requestedAt ? `requested ${shortDate(item.requestedAt)}` : ""].filter(Boolean).join(" · ")));
+      const badge = node("span", item.status === "approved" || item.status === "completed" ? availabilityLabels[item.availability] : requestLabels[item.status], "badge");
+      badge.dataset.status = item.availability === "available" ? "shared" : ["declined", "failed"].includes(item.status) ? item.status : "pending";
+      row.append(text, badge);
+      row.tabIndex = 0;
+      row.onclick = () => openExternal(item.url);
+      attachMenu(row, () => [{label: "Open in Seerr", icon: "external", run: () => openExternal(item.url)}], item.title);
+      list.append(row);
+    }
+    section.append(list);
+    body.append(section);
+  }
+
+  if (data.upcoming?.length) {
+    const section = node("section", null, "tv-list");
+    section.append(sectionTitle("Coming up", data.upcoming.length));
+    let day;
+    let list;
+    for (const item of data.upcoming) {
+      const label = dayLabel(item.at);
+      if (label !== day) {
+        day = label;
+        section.append(node("h3", label, "day-label"));
+        list = node("ul", null, "list-rows");
+        section.append(list);
+      }
+      const row = node("li", null, "media-row");
+      row.append(artwork(item.poster, "poster small", item.title));
+      const text = node("div", null, "row-text");
+      const when = item.kind === "movie"
+        ? {cinema: "In cinemas", digital: "Digital release", physical: "Disc release"}[item.release] ?? "Release"
+        : new Date(item.at).toLocaleTimeString([], clock);
+      text.append(node("strong", item.title), node("small", [item.subtitle, when].filter(Boolean).join(" · ")));
+      row.append(text);
+      if (item.hasFile) {
+        const badge = node("span", "Available", "badge");
+        badge.dataset.status = "shared";
+        row.append(badge);
+      }
+      list.append(row);
+    }
+    body.append(section);
+  }
+
+  const nothing = !body.querySelector("section");
+  if (nothing) {
+    body.append(data.watching || data.requests || data.downloads || data.upcoming
+      ? empty("tv", "Nothing here yet.", data.canRequest ? "Search above to request a movie or show." : "Things you watch and download show up here.")
+      : empty("tv", "No media services answered.", "Try again in a moment."));
+  }
+}
+
+function mediaCard(item, shape) {
+  const card = node("a", null, `media-card ${shape}`);
+  card.href = item.url;
+  card.target = "_blank";
+  card.rel = "noreferrer";
+  card.append(artwork(shape === "wide" ? item.thumb ?? item.poster : item.poster ?? item.thumb, "art", item.title));
+  if (item.progress) {
+    const bar = node("span", null, "progress");
+    bar.style.setProperty("--value", String(item.progress));
+    card.append(bar);
+  }
+  const text = node("span", null, "card-text");
+  text.append(node("strong", item.title));
+  if (item.subtitle) text.append(node("small", item.subtitle));
+  card.append(text);
+  card.setAttribute("aria-label", [item.title, item.subtitle, item.progress ? `${Math.round(item.progress * 100)}% watched` : ""].filter(Boolean).join(", "));
+  attachMenu(card, () => [{label: "Open in Jellyfin", icon: "external", run: () => openExternal(item.url)}], item.title);
+  return card;
+}
+
+function downloadRow(item) {
+  const row = node("li", null, "download-row");
+  row.dataset.status = item.status;
+  const text = node("div", null, "row-text");
+  text.append(node("strong", item.name));
+  const facts = [];
+  if (item.status === "downloading") {
+    facts.push(`${bytes(item.rateDown)}/s`);
+    if (item.eta != null) facts.push(`${duration(item.eta)} left`);
+  } else facts.push(downloadLabels[item.status]);
+  facts.push(`${Math.floor(item.progress * 100)}% of ${bytes(item.size)}`);
+  text.append(node("small", item.error ? `${item.error}` : facts.join(" · ")));
+  const bar = node("span", null, "progress");
+  bar.style.setProperty("--value", String(item.progress));
+  text.append(bar);
+  row.append(text);
+  const controls = downloadControls(item);
+  if (canWrite("tv")) {
+    const paused = item.status === "stopped";
+    row.append(iconButton(paused ? "play" : "pause", paused ? "Resume" : "Pause", () => run(() => controlDownload(item, paused ? "start" : "stop"))));
+  }
+  attachMenu(row, () => controls, item.name);
+  return row;
+}
+
+function downloadControls(item) {
+  if (!canWrite("tv")) return [];
+  const paused = item.status === "stopped";
+  return [
+    {label: paused ? "Resume" : "Pause", icon: paused ? "play" : "pause", run: () => run(() => controlDownload(item, paused ? "start" : "stop"))},
+    {label: "Remove", icon: "trash", run: () => run(async () => {
+      if (await confirmDialog("Remove this download?", `${item.name} leaves Transmission. Downloaded files stay.`, "Remove")) await controlDownload(item, "remove");
+    })},
+    {label: "Remove and delete files", icon: "trash", danger: true, run: () => run(async () => {
+      if (await confirmDialog("Delete these files?", `${item.name} and its downloaded files are deleted for good.`, "Delete")) await controlDownload(item, "delete");
+    })},
+  ];
+}
+
+async function controlDownload(item, command) {
+  const id = encodeURIComponent(item.id);
+  if (command === "remove" || command === "delete") {
+    await api(`/tv/downloads/${id}?deleteData=${command === "delete"}`, {method: "DELETE"});
+  } else {
+    await api(`/tv/downloads/${id}/${command}`, {method: "POST"});
+  }
+  toast({start: "Resumed", stop: "Paused", remove: "Removed", delete: "Deleted"}[command]);
+  await loadTv().catch(() => {});
+  if (view === "tv") render();
 }
 
 /* ---------- Admin ---------- */
@@ -1868,6 +2239,98 @@ function phoneSettings({user, stored, self, displayName: name, onSaved}) {
   return card;
 }
 
+/* ---------- Tabs: what a user sees (theirs) and may do (an admin's call) ---------- */
+const accessLevels = [["off", "Off"], ["read", "Read only"], ["write", "Read & write"]];
+
+/** Settings: the user shows or hides the tabs they have. */
+function tabsPanel({stored, onSaved}) {
+  let current = stored;
+  const card = node("section", null, "panel");
+  const title = node("h2");
+  title.append(icon("collapse"), document.createTextNode("Tabs"));
+  card.append(title, node("p", "Hide tabs you don't use. They still open from links and the palette."));
+  const body = node("div");
+  card.append(body);
+  const draw = () => {
+    body.replaceChildren();
+    const tabs = current.tabs ?? {access: {}, hidden: []};
+    for (const id of current.availableTabs ?? []) {
+      const access = tabs.access?.[id] ?? "write";
+      if (access === "off") continue;
+      const row = node("label", null, "switch-row");
+      const toggle = node("input");
+      toggle.type = "checkbox";
+      toggle.className = "switch";
+      toggle.checked = !(tabs.hidden ?? []).includes(id);
+      const text = node("span");
+      text.append(node("strong", `Show ${tabLabels[id]}`), node("small", access === "read" ? "Read only, set by an admin." : "In the sidebar and the bar on phones."));
+      row.append(text, toggle);
+      toggle.onchange = () => run(async () => {
+        const hidden = new Set(tabs.hidden ?? []);
+        if (toggle.checked) hidden.delete(id); else hidden.add(id);
+        try {
+          current = await saveProfile(current.username, {tabs: {access: tabs.access ?? {}, hidden: [...hidden]}});
+        } catch (error) { toggle.checked = !toggle.checked; throw error; }
+        onSaved?.(current);
+        draw();
+        await refresh().catch(() => {});
+      });
+      body.append(row);
+    }
+    if (!body.childElementCount) body.append(node("p", "Nothing to choose: you only have Today.", "muted small"));
+  };
+  draw();
+  return card;
+}
+
+/** Manage: an admin sets each tab to off, read only or read & write. */
+function accessPanel({user, name, stored, self, onSaved}) {
+  let current = stored;
+  const card = node("section", null, "panel");
+  const title = node("h2");
+  title.append(icon("lock"), document.createTextNode("Access"));
+  card.append(title, node("p", `What ${self ? "you" : name} may use. Read only shows everything but changes nothing; Off hides the tab.`));
+  const body = node("div", null, "access-list");
+  card.append(body);
+  const draw = () => {
+    body.replaceChildren();
+    const tabs = current.tabs ?? {access: {}, hidden: []};
+    const available = current.availableTabs ?? [];
+    if (!available.length) { body.append(node("p", `${self ? "You have" : `${name} has`} no services set up besides Today.`, "muted small")); return; }
+    for (const id of available) {
+      const level = tabs.access?.[id] ?? "write";
+      const row = node("div", null, "access-row");
+      const label = node("span", null, "access-label");
+      label.append(icon(tabIcons[id]), node("strong", tabLabels[id]));
+      if ((tabs.hidden ?? []).includes(id)) label.append(node("small", "hidden by them", "muted"));
+      const choices = node("div", null, "segmented");
+      choices.setAttribute("role", "radiogroup");
+      choices.setAttribute("aria-label", `${tabLabels[id]} access`);
+      for (const [value, text] of accessLevels) {
+        const choice = node("button", text);
+        choice.type = "button";
+        choice.setAttribute("role", "radio");
+        choice.setAttribute("aria-checked", String(level === value));
+        choice.onclick = () => run(async () => {
+          if (value === level) return;
+          const access = {...(tabs.access ?? {})};
+          if (value === "write") delete access[id]; else access[id] = value;
+          current = await saveProfile(user, {tabs: {access, hidden: tabs.hidden ?? []}});
+          onSaved?.(current);
+          draw();
+          toast(`${tabLabels[id]}: ${text.toLowerCase()}`);
+          if (self) await refresh().catch(() => {});
+        }, choice);
+        choices.append(choice);
+      }
+      row.append(label, choices);
+      body.append(row);
+    }
+  };
+  draw();
+  return card;
+}
+
 function renderSettings(content) {
   const user = snapshot.user;
   content.append(node("h1", "Settings", "page-title"));
@@ -1937,7 +2400,8 @@ function renderSettings(content) {
 
   void loadProfile(user.username).then(stored => {
     if (!phones.isConnected) return;
-    phones.replaceChildren(phoneSettings({user: user.username, stored, self: true, displayName: user.displayName}));
+    phones.replaceChildren(phoneSettings({user: user.username, stored, self: true, displayName: user.displayName}),
+      tabsPanel({stored}));
   }).catch(error => {
     phones.replaceChildren(online() ? node("p", error.message, "muted") : offlineNotice("Phone settings need a connection."));
   });
@@ -1979,6 +2443,8 @@ async function renderManage(content) {
   const settingsSlot = node("div");
   settingsSlot.append(phoneSettings({user: target, stored, self, displayName: name}));
   content.append(settingsSlot);
+  content.append(accessPanel({user: target, name, stored, self,
+    onSaved: next => settingsSlot.replaceChildren(phoneSettings({user: target, stored: next, self, displayName: name}))}));
 }
 
 /* ---------- Command palette (Ctrl+K, or swipe up on the bar) ---------- */
@@ -2005,6 +2471,10 @@ function paletteItems(query) {
     add("action", {icon: "plus", title: `Add “${trimmed}” to Todoist`, sub: "Dates and #projects work as in Todoist", always: true,
       run: () => enqueue("task_add", {text: trimmed})});
   }
+  if (trimmed && tabInfo("tv") && read(key("tv"), null)?.canRequest) {
+    add("action", {icon: "tv", title: `Find “${trimmed}” on TV`, sub: canWrite("tv") ? "Search movies and shows to request" : "Search movies and shows", always: true,
+      run: () => { tvSearch = {query: trimmed, results: null}; setRoute("/tv"); void run(renderRoute); }});
+  }
   if (trimmed && user?.connectors.hermes) {
     add("action", {icon: "sparkle", title: `Ask Hermes “${trimmed}”`, sub: "Starts a new chat", always: true,
       run: () => { composingChat = true; setRoute("/chat"); pendingChatMessage = trimmed; void run(renderRoute); }});
@@ -2023,7 +2493,7 @@ function paletteItems(query) {
   if (user?.admin) add("action", {icon: "repeat", title: "Ask someone to update the app", sub: "Admin: pick a person below", kw: "upgrade", run: () => { setRoute("/admin"); void run(renderRoute); }});
   add("action", {icon: "logout", title: "Sign out", sub: user ? `@${user.username}` : "", kw: "log out logout", run: () => run(signOut)});
 
-  const pages = [["/", "sun", "Today"], ["/home", "home", "Home"], ["/tasks", "tasks", "Tasks"], ["/chat", "chat", "Chat"], ["/settings", "sun", "Settings"]];
+  const pages = [["/", "sun", "Today"], ...tabIds.filter(id => tabInfo(id)).map(id => [`/${id}`, tabIcons[id], tabLabels[id]]), ["/settings", "sun", "Settings"]];
   if (user?.admin) pages.push(["/admin", "shield", "Admin"]);
   for (const [path, iconName, title] of pages) {
     add("page", {icon: iconName, title, sub: path === "/settings" ? "Account, notifications, phones" : `Go to ${title}`,

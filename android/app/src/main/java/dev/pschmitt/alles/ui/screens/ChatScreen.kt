@@ -56,6 +56,7 @@ import com.mikepenz.markdown.m3.Markdown
 import dev.pschmitt.alles.data.Repository
 import dev.pschmitt.alles.data.db.ConversationEntity
 import dev.pschmitt.alles.data.db.MessageEntity
+import dev.pschmitt.alles.net.readOnlyText
 import dev.pschmitt.alles.ui.components.Divider
 import dev.pschmitt.alles.ui.components.ItemMenu
 import dev.pschmitt.alles.ui.components.MenuEntry
@@ -70,6 +71,7 @@ fun ChatScreen(
     conversationId: String?,
     onConversation: (String) -> Unit,
     onMessage: (String) -> Unit,
+    readOnly: Boolean = false,
 ) {
     val conversations by
         repository.conversations().collectAsStateWithLifecycle(initialValue = emptyList())
@@ -243,7 +245,7 @@ fun ChatScreen(
                 Bubble(
                     message,
                     failed = message.id in failed,
-                    onRetry = { scope.launch { repository.retry(message) } },
+                    onRetry = { if (!readOnly) scope.launch { repository.retry(message) } },
                 )
             }
             if (draft != null) {
@@ -259,14 +261,25 @@ fun ChatScreen(
             }
         }
 
-        Composer(
-            enabled = draft == null,
-            onSend = { text -> scope.launch { repository.send(id, text) } },
-            modifier =
-                Modifier.navigationBarsPadding()
-                    .imePadding()
-                    .padding(start = 20.dp, end = 20.dp, bottom = 96.dp, top = 8.dp),
-        )
+        if (readOnly) {
+            Text(
+                readOnlyText("chat"),
+                style = MaterialTheme.typography.bodyMedium,
+                color = Alles.Muted,
+                modifier =
+                    Modifier.navigationBarsPadding()
+                        .padding(start = 20.dp, end = 20.dp, bottom = 96.dp, top = 8.dp),
+            )
+        } else {
+            Composer(
+                enabled = draft == null,
+                onSend = { text -> scope.launch { repository.send(id, text) } },
+                modifier =
+                    Modifier.navigationBarsPadding()
+                        .imePadding()
+                        .padding(start = 20.dp, end = 20.dp, bottom = 96.dp, top = 8.dp),
+            )
+        }
     }
 }
 

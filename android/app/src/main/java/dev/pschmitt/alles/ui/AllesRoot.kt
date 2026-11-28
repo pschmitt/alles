@@ -9,16 +9,21 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -33,6 +38,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.pschmitt.alles.data.AppState
 import dev.pschmitt.alles.data.Repository
+import dev.pschmitt.alles.net.canWrite
+import dev.pschmitt.alles.net.readOnly
+import dev.pschmitt.alles.net.readOnlyText
+import dev.pschmitt.alles.net.tabInfo
 import dev.pschmitt.alles.ui.components.CommandPalette
 import dev.pschmitt.alles.ui.components.MenuEntry
 import dev.pschmitt.alles.ui.components.PillNav
@@ -44,6 +53,7 @@ import dev.pschmitt.alles.ui.screens.SettingsScreen
 import dev.pschmitt.alles.ui.screens.SignInScreen
 import dev.pschmitt.alles.ui.screens.TasksScreen
 import dev.pschmitt.alles.ui.screens.TodayScreen
+import dev.pschmitt.alles.ui.screens.TvScreen
 import dev.pschmitt.alles.ui.theme.Alles
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -87,6 +97,31 @@ private fun Main(
     var openConversation by rememberSaveable { mutableStateOf<String?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val snapshot = state.snapshot
+    // What the user may use: the tabs they have, their access, and the ones they hid.
+    val visibleTabs =
+        Tab.entries.filter {
+            when (it) {
+                Tab.Today -> true
+                Tab.Admin -> isAdmin
+                else -> snapshot == null || snapshot.tabInfo(it.route)?.hidden == false
+            }
+        }
+    // A read-only tab shows the reason instead of doing the thing (web/app.js `enqueue`).
+    fun denied(tab: String): Boolean {
+        if (!snapshot.readOnly(tab)) return false
+        scope.launch { snackbar.showSnackbar(readOnlyText(tab)) }
+        return true
+    }
+    val runShortcut: (String) -> Unit = { id ->
+        if (!denied("home")) scope.launch { repository.runShortcut(id) }
+    }
+    val closeTask: (String) -> Unit = { id ->
+        if (!denied("tasks")) scope.launch { repository.closeTask(id) }
+    }
+    var tvSearch by remember { mutableStateOf<String?>(null) }
+    var tvSearchRequest by remember { mutableStateOf(0) }
+    val tv by repository.tv.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) { repository.messages.collect { snackbar.showSnackbar(it) } }
     LaunchedEffect(Unit) {
@@ -115,13 +150,15 @@ private fun Main(
                 tab = it
             },
             settings = { showSettings = true },
-            addTask = { scope.launch { repository.addTask(it) } },
+            addTask = { if (!denied("tasks")) scope.launch { repository.addTask(it) } },
             askHermes = { text ->
-                val id = java.util.UUID.randomUUID().toString()
-                showSettings = false
-                openConversation = id
-                tab = Tab.Chat
-                scope.launch { repository.send(id, text) }
+                if (!denied("chat")) {
+                    val id = java.util.UUID.randomUUID().toString()
+                    showSettings = false
+                    openConversation = id
+                    tab = Tab.Chat
+                    scope.launch { repository.send(id, text) }
+                }
             },
             sync = {
                 scope.launch {
@@ -142,7 +179,13 @@ private fun Main(
             },
             checkUpdates = { showUpdate = true },
             signOut = { scope.launch { repository.signOut() } },
-            runTile = { scope.launch { repository.runShortcut(it) } },
+            runTile = runShortcut,
+            findOnTv = {
+                showSettings = false
+                tvSearch = it
+                tvSearchRequest++
+                tab = Tab.Tv
+            },
             openTask = {
                 showSettings = false
                 tab = Tab.Tasks
@@ -162,7 +205,7 @@ private fun Main(
     if (showPalette) {
         CommandPalette(
             items = { query ->
-                paletteItems(query, state, conversations, recipients, paletteActions)
+                paletteItems(query, state, tv, conversations, recipients, paletteActions)
             },
             onDismiss = { showPalette = false },
         )
@@ -180,6 +223,7 @@ private fun Main(
                 openTaskId = uri.pathSegments.firstOrNull()
             }
             "home" -> tab = Tab.Home
+            "tv" -> tab = Tab.Tv
             "admin" -> tab = Tab.Admin
             "update" -> showUpdate = true
             "location",
@@ -193,13 +237,18 @@ private fun Main(
     Box(Modifier.fillMaxSize()) {
         AnimatedContent(tab, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "tab") {
             current ->
+            // A tab the user doesn't have still opens from links and the palette.
+            if (snapshot != null && current.isUserTab && snapshot.tabInfo(current.route) == null) {
+                NotAvailable(current.label)
+                return@AnimatedContent
+            }
             when (current) {
                 Tab.Today ->
                     TodayScreen(
                         state = state,
                         onRefresh = { repository.refresh() },
-                        onShortcut = { scope.launch { repository.runShortcut(it) } },
-                        onCompleteTask = { scope.launch { repository.closeTask(it) } },
+                        onShortcut = runShortcut,
+                        onCompleteTask = closeTask,
                         onSignOut = { scope.launch { repository.signOut() } },
                         onOpenTasks = { tab = Tab.Tasks },
                         onSettings = { showSettings = true },
@@ -242,9 +291,10 @@ private fun Main(
                         state = state,
                         api = repository.api,
                         editRequest = editHomeRequest,
-                        onShortcut = { scope.launch { repository.runShortcut(it) } },
+                        onShortcut = runShortcut,
                         onMessage = { scope.launch { snackbar.showSnackbar(it) } },
                         onProfileChanged = { scope.launch { repository.refresh() } },
+                        readOnly = snapshot.readOnly("home"),
                     )
                 Tab.Admin ->
                     AdminScreen(
@@ -262,6 +312,16 @@ private fun Main(
                         repository = repository,
                         conversationId = openConversation,
                         onConversation = { openConversation = it },
+                        readOnly = snapshot.readOnly("chat"),
+                    )
+                Tab.Tv ->
+                    TvScreen(
+                        repository = repository,
+                        state = state,
+                        write = snapshot.canWrite("tv"),
+                        searchQuery = tvSearch,
+                        searchRequest = tvSearchRequest,
+                        onMessage = { scope.launch { snackbar.showSnackbar(it) } },
                     )
                 Tab.Tasks ->
                     TasksScreen(
@@ -269,10 +329,11 @@ private fun Main(
                         api = repository.api,
                         openTaskId = openTaskId,
                         onOpenTask = { openTaskId = it },
-                        onComplete = { scope.launch { repository.closeTask(it) } },
-                        onAdd = { scope.launch { repository.addTask(it) } },
+                        onComplete = closeTask,
+                        onAdd = { if (!denied("tasks")) scope.launch { repository.addTask(it) } },
                         onMessage = { scope.launch { snackbar.showSnackbar(it) } },
                         onChanged = { scope.launch { repository.refresh() } },
+                        readOnly = snapshot.readOnly("tasks"),
                     )
             }
         }
@@ -280,7 +341,7 @@ private fun Main(
         PillNav(
             current = tab,
             onSelect = { tab = it },
-            admin = isAdmin,
+            tabs = visibleTabs,
             onSwipeUp = { showPalette = true },
             modifier =
                 Modifier.align(Alignment.BottomCenter)
@@ -309,6 +370,7 @@ private fun Main(
                 onLocationSharingChanged = {
                     scope.launch { repository.pushSettings(Repository.LOCATION_SHARING) }
                 },
+                onTabsChanged = { scope.launch { repository.refresh() } },
                 onSignOut = {
                     showSettings = false
                     scope.launch { repository.signOut() }
@@ -316,5 +378,31 @@ private fun Main(
                 onBack = { showSettings = false },
             )
         }
+    }
+}
+
+/** A tab the user has no access to (switched off by an admin) that was opened anyway. */
+@Composable
+private fun NotAvailable(label: String) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 20.dp),
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.displayMedium,
+            color = Alles.Text,
+            modifier = Modifier.padding(top = 40.dp, bottom = 8.dp),
+        )
+        Text(
+            "$label isn't available to you.",
+            style = MaterialTheme.typography.headlineSmall,
+            color = Alles.Muted,
+        )
+        Text(
+            "Ask an admin if you need it.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = Alles.Muted,
+        )
     }
 }

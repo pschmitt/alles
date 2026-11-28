@@ -32,6 +32,9 @@ pub struct Profile {
     pub shortcuts: Vec<Tile>,
     #[serde(default)]
     pub settings: Settings,
+    /// Which tabs the user gets and may change (see `access.rs`).
+    #[serde(default)]
+    pub tabs: crate::access::Tabs,
 }
 
 /// A Home tile. Same shape as a TOML shortcut, minus the `users` filter.
@@ -97,6 +100,8 @@ pub struct Stored {
     pub updated_by: String,
     #[serde(flatten)]
     pub profile: Profile,
+    /// Tabs whose services this user has, for the admin's access editor.
+    pub available_tabs: Vec<crate::access::Tab>,
 }
 
 /// A change: send the version you read and the sections you change.
@@ -108,6 +113,8 @@ pub struct Update {
     pub shortcuts: Option<Vec<Tile>>,
     #[serde(default)]
     pub settings: Option<Settings>,
+    #[serde(default)]
+    pub tabs: Option<crate::access::Tabs>,
 }
 
 pub fn routes() -> Router<AppState> {
@@ -148,6 +155,7 @@ pub async fn load(state: &AppState, username: &str) -> ApiResult<Stored> {
             .map(Tile::from)
             .collect(),
         settings: Settings::default(),
+        tabs: Default::default(),
     };
     sqlx::query(
         "INSERT OR IGNORE INTO profiles (username, document, version, updated_at, updated_by) VALUES (?, ?, 1, ?, 'config')",
@@ -176,6 +184,7 @@ async fn fetch(state: &AppState, username: &str) -> ApiResult<Option<Stored>> {
             updated_at,
             updated_by,
             profile: serde_json::from_str(&document).map_err(anyhow::Error::from)?,
+            available_tabs: crate::access::available(state, username),
         })
     })
     .transpose()
@@ -195,10 +204,33 @@ pub async fn save(
             "This profile changed in the meantime. Reload it and try again.".into(),
         ));
     }
+    let admin = is_admin(state, actor);
     let mut next = current.profile.clone();
     if let Some(tiles) = update.shortcuts {
-        validate_tiles(&tiles, &current.profile.shortcuts, is_admin(state, actor))?;
+        validate_tiles(&tiles, &current.profile.shortcuts, admin)?;
+        // An admin made Home read-only (or switched it off) for this user.
+        let locked = current
+            .profile
+            .tabs
+            .access
+            .get(&crate::access::Tab::Home)
+            .is_some_and(|access| *access < crate::access::Access::Write);
+        if !admin && locked && tiles != current.profile.shortcuts {
+            return Err(ApiError::Denied(
+                "You can look at Home but not change anything.".into(),
+            ));
+        }
         next.shortcuts = tiles;
+    }
+    if let Some(mut tabs) = update.tabs {
+        if !admin && tabs.access != current.profile.tabs.access {
+            return Err(ApiError::Denied(
+                "Only an admin can change what someone may use.".into(),
+            ));
+        }
+        tabs.hidden.sort();
+        tabs.hidden.dedup();
+        next.tabs = tabs;
     }
     if let Some(settings) = update.settings {
         // Location sharing is consent: nobody else may switch it on.
@@ -441,6 +473,7 @@ mod tests {
                 notification_mode: Some(NotificationMode::Unifiedpush),
                 location_sharing: true,
             },
+            tabs: Default::default(),
         };
         let json = serde_json::to_string(&profile).unwrap();
         assert!(json.contains("\"notificationMode\":\"unifiedpush\""));

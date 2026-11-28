@@ -19,7 +19,8 @@ and the app never holds or chooses an upstream credential.
 | `[home_assistant.<set>]` | A Home Assistant connection: `url`, long-lived `token_file` |
 | `[todoist.<set>]` | A Todoist account: `token_file` |
 | `[hermes.<set>]` | An OpenAI-compatible endpoint: `base_url`, `api_key_file`, `model`, `briefing` |
-| `[users.<name>]` | Who may sign in (matched on `preferred_username`): `display_name`, optional `admin`, the `home_assistant`, `todoist` and `hermes` sets they use, `home_assistant_token_file` (a token of their own Home Assistant user), their `person` entity, `weather_entity`, `highlights`, extra `people` |
+| `[media.<set>]` | A media stack for the TV tab: Jellyfin, Seerr, Sonarr, Radarr, Transmission and `headers_file`, see [tv.md](tv.md) |
+| `[users.<name>]` | Who may sign in (matched on `preferred_username`): `display_name`, optional `admin`, the `home_assistant`, `todoist`, `hermes` and `media` sets they use, `jellyfin_user`, `home_assistant_token_file` (a token of their own Home Assistant user), their `person` entity, `weather_entity`, `highlights`, extra `people` |
 | `users_file` | More `[<name>]` user tables from a separate file read at start, to keep names out of the main config |
 | `[push]` | VAPID subject, `allowed_hosts` for push endpoints, `service_token_file` for `/notify` |
 | `[[shortcuts]]` | Starting Home tiles: `id`, `title`, `icon`, `color`, `pinned`, `users`, `state_entity`, `action` |
@@ -34,8 +35,8 @@ Shortcut actions are `script`, `scene`, `toggle` (an `entity_id`), `service`
 ## Profiles
 
 Everything a user can configure about their app lives in their profile on the
-server: their Home tiles and the settings their phones apply (notification
-delivery and location sharing). New configurable features add a section to
+server: their Home tiles, the settings their phones apply (notification
+delivery and location sharing) and which tabs they get. New configurable features add a section to
 the profile. The user edits their own profile in the app; admins can edit
 anyone's from the Admin tab or page. Every save notifies the user's devices,
 which pick up the change right away or at their next sync.
@@ -48,6 +49,23 @@ changes nothing for that user.
 Users can add toggle, script and scene tiles; only admins can add or change
 tiles that call an arbitrary Home Assistant service. Only the user can turn
 on location sharing; an admin can turn it off.
+
+## Tabs and access
+
+Today is always there. Home, Tasks, Chat and TV each need their service (Home
+Assistant, Todoist, Hermes, a media stack); a user without it doesn't get
+the tab. On top of that, the profile's `tabs` section holds:
+
+- `access`, set only by admins: per tab `off`, `read` or `write` (the
+  default). `off` removes the tab and its data from the user's snapshot.
+  `read` shows everything but refuses changes: tiles don't run, tasks can't
+  be added, completed or edited, chat can't be sent, and on TV nothing can be
+  requested or paused. The server enforces both; the apps hide the controls.
+- `hidden`, set by the user: tabs they don't want in their navigation. A
+  hidden tab still opens from links and the palette.
+
+Admins set access on the Manage page (web) or in the Admin tab (Android);
+users hide tabs in Settings.
 
 ## Avatars
 

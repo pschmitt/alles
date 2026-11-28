@@ -5,8 +5,9 @@ OIDC client and account allow list as Android. It shows your briefing, Home
 Assistant shortcuts, Todoist tasks, and Hermes conversations. The browser
 keeps the last dashboard and chat history locally and replays queued shortcuts
 and task actions when connected. Signing out clears those caches and the
-stored session. Home, Tasks, Chat, individual conversations, and Admin have
-bookmarkable URLs.
+stored session. Home, Tasks, Chat, TV, individual conversations, and Admin
+have bookmarkable URLs. The TV tab is described in [tv.md](tv.md); in
+Settings, **Tabs** hides the tabs you don't use.
 
 Alles is an installable web app: choose **Install Alles** in Settings (or your
 browser's Install or Add to Home Screen item) to get its own window, icon and
@@ -69,7 +70,9 @@ file to grant admin access. Admin access defaults to off and is checked on
 every admin API request. The Admin tab can send notifications and request a
 location from an Alles user. It remembers the last recipient you picked.
 **Manage apps** opens a person's Home tiles and phone settings in the same
-editors you use for your own; Alles for Android has the same Admin tab.
+editors you use for your own, and **Access**, where you set each of their
+tabs to Off, Read only or Read & write; Alles for Android has the same Admin
+tab.
 
 Location requests are answered by Alles for Android after the recipient
 enables automatic sharing on their device. A request expires after 15 minutes.

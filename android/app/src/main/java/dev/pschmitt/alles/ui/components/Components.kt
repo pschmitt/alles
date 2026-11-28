@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.Thermostat
+import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -82,7 +83,12 @@ enum class Tab(val route: String, val label: String, val icon: ImageVector) {
     Home("home", "Home", Icons.Rounded.Home),
     Chat("chat", "Chat", Icons.Rounded.ChatBubble),
     Tasks("tasks", "Tasks", Icons.Rounded.CheckBox),
-    Admin("admin", "Admin", Icons.Rounded.Shield),
+    Tv("tv", "TV", Icons.Rounded.Tv),
+    Admin("admin", "Admin", Icons.Rounded.Shield);
+
+    /** Home, Tasks, Chat and TV: the tabs a user may or may not have. */
+    val isUserTab: Boolean
+        get() = this != Today && this != Admin
 }
 
 /** The floating pill navigation: the selected tab grows into a labelled lime pill. */
@@ -90,7 +96,7 @@ enum class Tab(val route: String, val label: String, val icon: ImageVector) {
 fun PillNav(
     current: Tab,
     onSelect: (Tab) -> Unit,
-    admin: Boolean,
+    tabs: List<Tab>,
     onSwipeUp: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -129,49 +135,47 @@ fun PillNav(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(horizontal = 8.dp),
         ) {
-            Tab.entries
-                .filter { admin || it != Tab.Admin }
-                .forEach { tab ->
-                    val selected = tab == current
-                    val background by
-                        animateColorAsState(
-                            if (selected) Alles.Lime else Color.Transparent,
-                            label = "tab",
-                        )
-                    val content by
-                        animateColorAsState(
-                            if (selected) Alles.Ink else Alles.TextSoft,
-                            label = "tabContent",
-                        )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier =
-                            Modifier.height(52.dp)
-                                .clip(RoundedCornerShape(26.dp))
-                                .background(background)
-                                .pressable(onClick = { onSelect(tab) }, label = tab.label)
-                                .padding(horizontal = if (selected) 18.dp else 14.dp),
-                    ) {
-                        Icon(
-                            tab.icon,
-                            contentDescription = null,
-                            tint = content,
-                            modifier = Modifier.size(24.dp),
-                        )
-                        AnimatedContent(selected, label = "tabLabel") { show ->
-                            if (show) {
-                                Row {
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        tab.label,
-                                        color = content,
-                                        style = MaterialTheme.typography.labelLarge,
-                                    )
-                                }
+            tabs.forEach { tab ->
+                val selected = tab == current
+                val background by
+                    animateColorAsState(
+                        if (selected) Alles.Lime else Color.Transparent,
+                        label = "tab",
+                    )
+                val content by
+                    animateColorAsState(
+                        if (selected) Alles.Ink else Alles.TextSoft,
+                        label = "tabContent",
+                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier =
+                        Modifier.height(52.dp)
+                            .clip(RoundedCornerShape(26.dp))
+                            .background(background)
+                            .pressable(onClick = { onSelect(tab) }, label = tab.label)
+                            .padding(horizontal = if (selected) 18.dp else 14.dp),
+                ) {
+                    Icon(
+                        tab.icon,
+                        contentDescription = null,
+                        tint = content,
+                        modifier = Modifier.size(24.dp),
+                    )
+                    AnimatedContent(selected, label = "tabLabel") { show ->
+                        if (show) {
+                            Row {
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    tab.label,
+                                    color = content,
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
                             }
                         }
                     }
                 }
+            }
         }
     }
 }

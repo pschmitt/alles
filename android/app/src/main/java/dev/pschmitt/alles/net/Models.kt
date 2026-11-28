@@ -21,6 +21,7 @@ data class Connectors(
     val homeAssistant: Boolean = false,
     val todoist: Boolean = false,
     val hermes: Boolean = false,
+    val media: Boolean = false,
 )
 
 @Serializable
@@ -33,7 +34,46 @@ data class Snapshot(
     /** From the user's profile on the server; every device applies them. */
     val settings: ProfileSettings = ProfileSettings(),
     val profileVersion: Long = 0,
+    /** The tabs the user has; null from servers that predate access levels. */
+    val tabs: List<TabInfo>? = null,
 )
+
+/** One tab the user has: `access` is `read` or `write`; `hidden` is the user's own choice. */
+@Serializable
+data class TabInfo(val id: String, val access: String = "write", val hidden: Boolean = false)
+
+/** The tab ids, the same as the server's and the web app's. */
+val TAB_IDS = listOf("home", "tasks", "chat", "tv")
+
+val TAB_LABELS = mapOf("home" to "Home", "tasks" to "Tasks", "chat" to "Chat", "tv" to "TV")
+
+fun readOnlyText(tab: String) = "You can look at ${TAB_LABELS[tab] ?: tab} but not change anything."
+
+/**
+ * The tab's access and visibility, or null when the user doesn't have it. Snapshots from before
+ * access levels have no `tabs`: every connected tab counts as read and write.
+ */
+fun Snapshot?.tabInfo(id: String): TabInfo? {
+    if (this == null) return null
+    tabs?.let { list ->
+        return list.firstOrNull { it.id == id }
+    }
+    val connected =
+        when (id) {
+            "home" -> user.connectors.homeAssistant
+            "tasks" -> user.connectors.todoist
+            "chat" -> user.connectors.hermes
+            "tv" -> user.connectors.media
+            else -> false
+        }
+    return if (connected) TabInfo(id) else null
+}
+
+/** Can the user change things on this tab? False when it is read only or missing. */
+fun Snapshot?.canWrite(id: String): Boolean = this?.tabInfo(id)?.access == "write"
+
+/** True when the user has the tab but may only look. */
+fun Snapshot?.readOnly(id: String): Boolean = this?.tabInfo(id)?.access == "read"
 
 /** Settings in the user's server-side profile (the user and admins edit them). */
 @Serializable
@@ -64,6 +104,16 @@ data class Profile(
     val updatedBy: String = "",
     val shortcuts: List<Tile> = emptyList(),
     val settings: ProfileSettings = ProfileSettings(),
+    val tabs: ProfileTabs = ProfileTabs(),
+    /** The tabs whose services the user has (read only). */
+    val availableTabs: List<String> = emptyList(),
+)
+
+/** `access`: tab to `off`, `read` or `write` (a missing entry means write); `hidden`: tab ids. */
+@Serializable
+data class ProfileTabs(
+    val access: Map<String, String> = emptyMap(),
+    val hidden: List<String> = emptyList(),
 )
 
 @Serializable
@@ -71,6 +121,7 @@ data class ProfileUpdate(
     val version: Long,
     val shortcuts: List<Tile>? = null,
     val settings: ProfileSettings? = null,
+    val tabs: ProfileTabs? = null,
 )
 
 /** A user's picture: uploaded in Alles, else Gravatar, else Home Assistant. */
@@ -312,3 +363,88 @@ data class LocationResponse(
 )
 
 @Serializable data class InboxEntry(val id: Long, val payload: PushPayload)
+
+// --- TV (Jellyfin, Seerr, Transmission, Sonarr/Radarr) -----------------------------
+
+@Serializable
+data class TvOverview(
+    val watching: TvWatching? = null,
+    val requests: List<TvRequest>? = null,
+    val downloads: List<TvDownload>? = null,
+    val upcoming: List<TvUpcoming>? = null,
+    val unavailable: List<String> = emptyList(),
+    val canRequest: Boolean = false,
+    val jellyfinUrl: String? = null,
+    val access: String = "write",
+)
+
+@Serializable
+data class TvWatching(
+    val resume: List<TvItem> = emptyList(),
+    val nextUp: List<TvItem> = emptyList(),
+    val latest: List<TvItem> = emptyList(),
+)
+
+@Serializable
+data class TvItem(
+    val id: String,
+    val title: String,
+    val subtitle: String? = null,
+    val kind: String = "",
+    val progress: Double? = null,
+    val poster: String? = null,
+    val thumb: String? = null,
+    val url: String = "",
+)
+
+@Serializable
+data class TvRequest(
+    val id: Long,
+    val mediaType: String,
+    val tmdbId: Long,
+    val title: String,
+    val year: String? = null,
+    val poster: String? = null,
+    val status: String = "pending",
+    val availability: String = "unknown",
+    val requestedAt: Long? = null,
+    val url: String = "",
+)
+
+@Serializable
+data class TvDownload(
+    val id: Long,
+    val name: String,
+    val progress: Double = 0.0,
+    val status: String = "queued",
+    val rateDown: Long = 0,
+    val rateUp: Long = 0,
+    val eta: Long? = null,
+    val size: Long = 0,
+    val error: String? = null,
+    val addedAt: Long? = null,
+)
+
+@Serializable
+data class TvUpcoming(
+    val kind: String,
+    val title: String,
+    val subtitle: String? = null,
+    val at: Long,
+    val release: String? = null,
+    val poster: String? = null,
+    val hasFile: Boolean = false,
+)
+
+@Serializable
+data class TvSearchResult(
+    val mediaType: String,
+    val tmdbId: Long,
+    val title: String,
+    val year: String? = null,
+    val overview: String? = null,
+    val poster: String? = null,
+    val availability: String? = null,
+)
+
+@Serializable data class TvRequestBody(val mediaType: String, val tmdbId: Long)

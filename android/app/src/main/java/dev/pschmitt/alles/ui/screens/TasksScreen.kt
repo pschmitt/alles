@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import dev.pschmitt.alles.data.AppState
 import dev.pschmitt.alles.net.AllesApi
 import dev.pschmitt.alles.net.Task
+import dev.pschmitt.alles.net.readOnlyText
 import dev.pschmitt.alles.ui.components.Divider
 import dev.pschmitt.alles.ui.components.ItemMenu
 import dev.pschmitt.alles.ui.components.MenuEntry
@@ -71,6 +72,7 @@ fun TasksScreen(
     onAdd: (String) -> Unit,
     onMessage: (String) -> Unit,
     onChanged: () -> Unit,
+    readOnly: Boolean = false,
 ) {
     val tasks = state.snapshot?.tasks.orEmpty()
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -91,6 +93,21 @@ fun TasksScreen(
     // The same entries as the web app's task menu.
     fun menuFor(task: Task): List<MenuEntry> {
         val online = state.online
+        val openInTodoist =
+            MenuEntry("Open in Todoist", Icons.AutoMirrored.Rounded.OpenInNew) {
+                context.startActivity(
+                    android.content.Intent(
+                        android.content.Intent.ACTION_VIEW,
+                        android.net.Uri.parse("https://app.todoist.com/app/task/${task.id}"),
+                    )
+                )
+            }
+        if (readOnly)
+            return listOf(
+                MenuEntry("Open", Icons.Rounded.CheckBox) { onOpenTask(task.id) },
+                Divider,
+                openInTodoist,
+            )
         return listOf(
             MenuEntry("Open", Icons.Rounded.CheckBox) { onOpenTask(task.id) },
             MenuEntry("Complete", Icons.Rounded.Check) { onComplete(task.id) },
@@ -122,14 +139,7 @@ fun TasksScreen(
                     update(task, dev.pschmitt.alles.net.TaskUpdate(dueString = "no date"))
                 },
                 Divider,
-                MenuEntry("Open in Todoist", Icons.AutoMirrored.Rounded.OpenInNew) {
-                    context.startActivity(
-                        android.content.Intent(
-                            android.content.Intent.ACTION_VIEW,
-                            android.net.Uri.parse("https://app.todoist.com/app/task/${task.id}"),
-                        )
-                    )
-                },
+                openInTodoist,
             )
     }
     openTaskId?.let { id ->
@@ -141,6 +151,7 @@ fun TasksScreen(
             onDismiss = { onOpenTask(null) },
             onMessage = onMessage,
             onChanged = onChanged,
+            readOnly = readOnly,
         )
     }
     val today = LocalDate.now().toString()
@@ -176,6 +187,16 @@ fun TasksScreen(
                 }
                 Spacer(Modifier.height(18.dp))
                 Progress(if (tasks.isEmpty()) 0f else done.toFloat() / tasks.size)
+            }
+            if (readOnly) {
+                item {
+                    Text(
+                        readOnlyText("tasks"),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Alles.Muted,
+                        modifier = Modifier.padding(top = 16.dp),
+                    )
+                }
             }
             if (state.snapshot?.user?.connectors?.todoist == false) {
                 item {
@@ -233,7 +254,9 @@ fun TasksScreen(
             }
         }
 
-        if (adding) {
+        if (readOnly) {
+            // Nothing to add to: the read-only text above says why.
+        } else if (adding) {
             QuickAdd(
                 onSubmit = {
                     onAdd(it)

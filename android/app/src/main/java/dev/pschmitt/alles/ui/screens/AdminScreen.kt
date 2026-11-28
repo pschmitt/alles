@@ -68,6 +68,7 @@ import dev.pschmitt.alles.net.Profile
 import dev.pschmitt.alles.net.PushAction
 import dev.pschmitt.alles.net.Recipient
 import dev.pschmitt.alles.net.SentLocation
+import dev.pschmitt.alles.ui.components.AccessCard
 import dev.pschmitt.alles.ui.components.Avatar
 import dev.pschmitt.alles.ui.components.AvatarEditor
 import dev.pschmitt.alles.ui.components.HomeEditor
@@ -329,6 +330,7 @@ fun AdminScreen(
                     api = api,
                     onMessage = onMessage,
                     onChanged = { if (user == me) onOwnProfileChanged() },
+                    self = user == me,
                     onBack = { managing = null },
                 )
             }
@@ -345,6 +347,7 @@ private fun ManageScreen(
     api: AllesApi,
     onMessage: (String) -> Unit,
     onChanged: () -> Unit,
+    self: Boolean,
     onBack: () -> Unit,
 ) {
     BackHandler(onBack = onBack)
@@ -437,6 +440,16 @@ private fun ManageScreen(
             }
             item {
                 ManagedSettingsCard(current, name, api, onProfile = update, onMessage = onMessage)
+            }
+            item {
+                AccessCard(
+                    current,
+                    name,
+                    self,
+                    api,
+                    onProfile = update,
+                    onMessage = onMessage,
+                )
             }
         }
     }

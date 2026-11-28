@@ -5,6 +5,7 @@
 //! screen, takes the app's offline outbox, and pushes changes to devices
 //! (live over SSE, in the background over Web Push / UnifiedPush).
 
+mod access;
 mod actions;
 mod admin;
 mod api;
@@ -22,6 +23,7 @@ mod push;
 mod snapshot;
 mod state;
 mod tasks;
+mod tv;
 mod util;
 mod web;
 

@@ -11,12 +11,12 @@ All `/api/v1` routes except `/auth/token` need `Authorization: Bearer
 | `POST` | `/api/v1/auth/token` | `{code, codeVerifier, deviceName}` → `{token, user}` |
 | `POST` | `/api/v1/auth/logout` | Forget this device |
 | `GET` | `/api/v1/me` | User, which connectors are set up, and their `avatar` URL |
-| `GET` | `/api/v1/snapshot` | Briefing, shortcuts, tasks, health, profile `settings` and `profileVersion`; honours `If-None-Match` |
+| `GET` | `/api/v1/snapshot` | Briefing, shortcuts, tasks, health, profile `settings` and `profileVersion`, and `tabs` (`[{id, access, hidden}]`); honours `If-None-Match` |
 | `GET` | `/api/v1/tasks/{id}` | The caller's Todoist task with `projectName`, `url`, open `subtasks` and `comments` |
 | `PATCH` | `/api/v1/tasks/{id}` | Edit it: `{content?, description?, dueString?, priority?, labels?}`; `dueString` takes natural language, `"no date"` clears it |
 | `POST` | `/api/v1/tasks/{id}/comments` | `{content}`: comment on the task |
-| `GET` | `/api/v1/users/{username}/profile` | That user or an admin: `{username, version, updatedAt, updatedBy, shortcuts, settings}` |
-| `PUT` | `/api/v1/users/{username}/profile` | That user or an admin: `{version, shortcuts?, settings?}` replaces the given sections; a stale `version` answers 409 |
+| `GET` | `/api/v1/users/{username}/profile` | That user or an admin: `{username, version, updatedAt, updatedBy, shortcuts, settings, tabs, availableTabs}` |
+| `PUT` | `/api/v1/users/{username}/profile` | That user or an admin: `{version, shortcuts?, settings?, tabs?}` replaces the given sections; only admins may change `tabs.access`; a stale `version` answers 409 |
 | `GET` | `/api/v1/users/{username}/avatar` | That user or an admin: `{url, uploaded}` |
 | `PUT` | `/api/v1/users/{username}/avatar` | That user or an admin: the photo as the body (PNG, JPEG, WebP or GIF, up to 512 KB) |
 | `DELETE` | `/api/v1/users/{username}/avatar` | That user or an admin: drop the photo; Gravatar or Home Assistant take over |
@@ -29,6 +29,11 @@ All `/api/v1` routes except `/auth/token` need `Authorization: Bearer
 | `DELETE` | `/api/v1/chat/conversations/{id}` | Delete a conversation |
 | `POST` | `/api/v1/chat/conversations/{id}/archive` | `{archived}`: archive or bring back; a new reply also brings it back |
 | `POST` | `/api/v1/chat/messages` | `{id, conversationId, content}`; replies as SSE `delta` events, then `done` |
+| `GET` | `/api/v1/tv` | TV read access: `{watching, requests, downloads, upcoming, unavailable, canRequest, jellyfinUrl, access}`, see [tv.md](tv.md) |
+| `GET` | `/api/v1/tv/search?q=` | TV read access: Seerr search, `[{mediaType, tmdbId, title, year, overview, poster, availability}]` |
+| `POST` | `/api/v1/tv/requests` | TV write access: `{mediaType, tmdbId}` requests it as the user; Seerr's refusals answer 409 with its message |
+| `POST` | `/api/v1/tv/downloads/{id}/start` | TV write access: resume a torrent (`/stop` pauses it) |
+| `DELETE` | `/api/v1/tv/downloads/{id}` | TV write access: remove a torrent; `?deleteData=true` deletes its files too |
 | `GET` | `/api/v1/push/vapid` | The VAPID public key |
 | `POST` | `/api/v1/push/subscriptions` | `{endpoint, p256dh, auth}` for this device |
 | `DELETE` | `/api/v1/push/subscriptions` | Drop this device's subscription |
