@@ -158,7 +158,8 @@ pub async fn build(state: &AppState, username: &str, tasks: &[Task]) -> Briefing
     let mut weather = None;
     let mut people = Vec::new();
     let mut highlights = Vec::new();
-    if let (Some(ha), Some(config)) = (&state.home_assistant, &state.config.home_assistant) {
+    let user = state.config.users.get(username);
+    if let (Some(ha), Some(config)) = (state.home_assistant_for(username), user) {
         if let Some(entity) = &config.weather_entity
             && let Some(w) = ha.state(entity).await
         {
@@ -175,13 +176,16 @@ pub async fn build(state: &AppState, username: &str, tasks: &[Task]) -> Briefing
                     .map(str::to_owned),
             });
         }
-        // Users' own person entities (named by their display name), then any
-        // further `people` from the Home Assistant section.
+        // Everyone on the same Home Assistant who named their person entity
+        // (shown by display name), then this user's extra `people`.
+        let shared = config.home_assistant.as_deref().unwrap_or_default();
         let mut entities: Vec<(String, Option<String>)> = state
             .config
-            .users
-            .values()
-            .filter_map(|u| u.person.clone().map(|p| (p, Some(u.display_name.clone()))))
+            .users_of_home_assistant(shared)
+            .filter_map(|name| {
+                let u = &state.config.users[name];
+                u.person.clone().map(|p| (p, Some(u.display_name.clone())))
+            })
             .collect();
         for person in &config.people {
             if !entities.iter().any(|(e, _)| e == person) {
@@ -190,7 +194,7 @@ pub async fn build(state: &AppState, username: &str, tasks: &[Task]) -> Briefing
         }
         for (person, display_name) in entities {
             if let Some(p) = ha.state(&person).await {
-                // First names read better ("Anika is out").
+                // First names read better ("Bob is out").
                 let name = display_name.unwrap_or_else(|| {
                     p.friendly_name
                         .as_deref()
@@ -294,7 +298,7 @@ fn facts_text(
 /// A cached Hermes phrasing of `facts`, or `None` while one is being
 /// written in the background (the app is told when it is ready).
 async fn hermes_summary(state: &AppState, username: &str, facts: &str) -> Option<String> {
-    let hermes = state.hermes.as_ref().filter(|h| h.briefing)?.clone();
+    let hermes = state.hermes_for(username).filter(|h| h.briefing)?.clone();
     let digest = sha256(facts.as_bytes());
     let ttl = Duration::from_secs(u64::from(state.config.briefing.summary_minutes) * 60);
     {
@@ -388,11 +392,11 @@ mod tests {
     fn facts_read_naturally() {
         let people = vec![
             Person {
-                name: "Philipp".into(),
+                name: "Alice".into(),
                 home: true,
             },
             Person {
-                name: "Anika".into(),
+                name: "Bob".into(),
                 home: false,
             },
         ];
@@ -402,9 +406,9 @@ mod tests {
             unit: Some("°C".into()),
         };
         assert_eq!(
-            facts_text(Some(&weather), 3, 1, &people, "Philipp"),
-            "Cloudy, 4°C. 3 due today, 1 overdue. Anika is out."
+            facts_text(Some(&weather), 3, 1, &people, "Alice"),
+            "Cloudy, 4°C. 3 due today, 1 overdue. Bob is out."
         );
-        assert_eq!(greeting(8, "Anika"), "Morning, Anika.");
+        assert_eq!(greeting(8, "Bob"), "Morning, Bob.");
     }
 }

@@ -234,8 +234,8 @@ mod tests {
             .unwrap();
         assert!(store.take_login("s").is_some());
         assert!(store.take_login("s").is_none());
-        store.insert_handoff("code", "pschmitt".into(), "c".into());
-        assert_eq!(store.take_handoff("code").unwrap().username, "pschmitt");
+        store.insert_handoff("code", "alice".into(), "c".into());
+        assert_eq!(store.take_handoff("code").unwrap().username, "alice");
         assert!(store.take_handoff("code").is_none());
     }
 }

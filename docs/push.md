@@ -46,4 +46,4 @@ rest_command:
     payload: '{"title": "{{ title }}", "body": "{{ body }}"}'
 ```
 
-Omit `users` to reach everyone; pass `"users": ["anika"]` to pick.
+Omit `users` to reach everyone; pass `"users": ["bob"]` to pick.

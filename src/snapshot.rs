@@ -45,30 +45,43 @@ pub struct HealthView {
     pub hermes: bool,
 }
 
-/// Entities whose live state the app needs.
-pub fn watched_entities(config: &Config) -> HashSet<String> {
+/// Entities a Home Assistant connection must keep live: what the briefings
+/// and shortcuts of the users mapped to it show.
+pub fn watched_entities(config: &Config, home_assistant: &str) -> HashSet<String> {
     let mut entities = HashSet::new();
-    if let Some(ha) = &config.home_assistant {
-        entities.extend(ha.weather_entity.iter().cloned());
-        entities.extend(ha.people.iter().cloned());
-        entities.extend(ha.highlights.iter().map(|h| h.entity_id.clone()));
-    }
-    for shortcut in &config.shortcuts {
-        entities.extend(shortcut.state_entity.iter().cloned());
-        match &shortcut.action {
-            ShortcutAction::Toggle { entity_id }
-            | ShortcutAction::Script { entity_id }
-            | ShortcutAction::Scene { entity_id } => {
-                entities.insert(entity_id.clone());
+    for username in config.users_of_home_assistant(home_assistant) {
+        let user = &config.users[username];
+        entities.extend(user.weather_entity.iter().cloned());
+        entities.extend(user.person.iter().cloned());
+        entities.extend(user.people.iter().cloned());
+        entities.extend(user.highlights.iter().map(|h| h.entity_id.clone()));
+        for shortcut in config.shortcuts_for(username) {
+            entities.extend(shortcut.state_entity.iter().cloned());
+            match &shortcut.action {
+                ShortcutAction::Toggle { entity_id }
+                | ShortcutAction::Script { entity_id }
+                | ShortcutAction::Scene { entity_id } => {
+                    entities.insert(entity_id.clone());
+                }
+                _ => {}
             }
-            _ => {}
         }
     }
     entities
 }
 
+/// Whether `username` may toggle `entity_id` directly (it is on their screens).
+pub fn user_watches(config: &Config, username: &str, entity_id: &str) -> bool {
+    config
+        .users
+        .get(username)
+        .and_then(|u| u.home_assistant.as_deref())
+        .is_some_and(|ha| watched_entities(config, ha).contains(entity_id))
+}
+
 pub async fn build(state: &AppState, username: &str) -> ApiResult<Snapshot> {
-    let todoist = state.todoist.get(username);
+    let todoist = state.todoist_for(username);
+    let home_assistant = state.home_assistant_for(username);
     let tasks = match todoist {
         Some(client) => client.today().await,
         None => Vec::new(),
@@ -83,7 +96,7 @@ pub async fn build(state: &AppState, username: &str) -> ApiResult<Snapshot> {
                 ShortcutAction::Toggle { entity_id } => Some(entity_id.clone()),
                 _ => None,
             });
-        let entity_state = match (&state.home_assistant, entity) {
+        let entity_state = match (home_assistant, entity) {
             (Some(ha), Some(entity)) => ha.state(&entity).await,
             _ => None,
         };
@@ -93,7 +106,7 @@ pub async fn build(state: &AppState, username: &str) -> ApiResult<Snapshot> {
         });
     }
     let health = HealthView {
-        home_assistant: match &state.home_assistant {
+        home_assistant: match home_assistant {
             Some(ha) => Some(ha.health().await),
             None => None,
         },
@@ -101,7 +114,7 @@ pub async fn build(state: &AppState, username: &str) -> ApiResult<Snapshot> {
             Some(client) => Some(client.health().await),
             None => None,
         },
-        hermes: state.hermes.is_some(),
+        hermes: state.hermes_for(username).is_some(),
     };
     Ok(Snapshot {
         user: me_for(state, username)?,

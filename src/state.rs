@@ -19,10 +19,10 @@ pub struct AppState {
     pub oidc: Arc<Provider>,
     pub handoffs: HandoffStore,
     pub push: Arc<Pusher>,
-    pub home_assistant: Option<Arc<HomeAssistant>>,
-    pub hermes: Option<Arc<Hermes>>,
-    /// Per-user Todoist clients.
-    pub todoist: Arc<HashMap<String, Arc<Todoist>>>,
+    /// One client per named credential set; users are mapped to them.
+    pub home_assistants: Arc<HashMap<String, Arc<HomeAssistant>>>,
+    pub hermeses: Arc<HashMap<String, Arc<Hermes>>>,
+    pub todoists: Arc<HashMap<String, Arc<Todoist>>>,
     pub summaries: SummaryCache,
     pub service_token: Option<Arc<str>>,
 }
@@ -38,25 +38,26 @@ impl AppState {
             config.callback_url(),
         )?);
         let push = Arc::new(Pusher::new(&config.push, db.clone())?);
-        let home_assistant = match &config.home_assistant {
-            Some(ha) => Some(Arc::new(HomeAssistant::new(
-                ha,
-                read_secret(&ha.token_file)?,
-            )?)),
-            None => None,
-        };
-        let hermes = match &config.hermes {
-            Some(h) => Some(Arc::new(Hermes::new(h, read_secret(&h.api_key_file)?)?)),
-            None => None,
-        };
-        let mut todoist = HashMap::new();
-        for (username, user) in &config.users {
-            if let Some(path) = &user.todoist_token_file {
-                todoist.insert(
-                    username.clone(),
-                    Arc::new(Todoist::new(read_secret(path)?)?),
-                );
-            }
+        let mut home_assistants = HashMap::new();
+        for (name, ha) in &config.home_assistant {
+            home_assistants.insert(
+                name.clone(),
+                Arc::new(HomeAssistant::new(name, ha, read_secret(&ha.token_file)?)?),
+            );
+        }
+        let mut hermeses = HashMap::new();
+        for (name, h) in &config.hermes {
+            hermeses.insert(
+                name.clone(),
+                Arc::new(Hermes::new(h, read_secret(&h.api_key_file)?)?),
+            );
+        }
+        let mut todoists = HashMap::new();
+        for (name, t) in &config.todoist {
+            todoists.insert(
+                name.clone(),
+                Arc::new(Todoist::new(read_secret(&t.token_file)?)?),
+            );
         }
         let service_token = config
             .push
@@ -73,9 +74,9 @@ impl AppState {
             oidc,
             handoffs: HandoffStore::default(),
             push,
-            home_assistant,
-            hermes,
-            todoist: Arc::new(todoist),
+            home_assistants: Arc::new(home_assistants),
+            hermeses: Arc::new(hermeses),
+            todoists: Arc::new(todoists),
             summaries: SummaryCache::default(),
             service_token,
         })
@@ -84,18 +85,33 @@ impl AppState {
     /// Home Assistant's live subscription and the periodic Todoist refresh
     /// that turns upstream changes into events and background pushes.
     pub fn spawn_background_tasks(&self) {
-        if let Some(ha) = &self.home_assistant {
-            let watched = crate::snapshot::watched_entities(&self.config);
+        for (name, ha) in self.home_assistants.iter() {
+            let watched = crate::snapshot::watched_entities(&self.config, name);
             tokio::spawn(ha.clone().run(watched, self.clone()));
         }
-        for (username, client) in self.todoist.iter() {
+        for (name, client) in self.todoists.iter() {
             tokio::spawn(crate::connectors::todoist::watch(
-                username.clone(),
+                name.clone(),
                 client.clone(),
                 self.clone(),
             ));
         }
         tokio::spawn(crate::auth::prune_sessions(self.db.clone()));
+    }
+
+    pub fn home_assistant_for(&self, username: &str) -> Option<&Arc<HomeAssistant>> {
+        let name = self.config.users.get(username)?.home_assistant.as_ref()?;
+        self.home_assistants.get(name)
+    }
+
+    pub fn todoist_for(&self, username: &str) -> Option<&Arc<Todoist>> {
+        let name = self.config.users.get(username)?.todoist.as_ref()?;
+        self.todoists.get(name)
+    }
+
+    pub fn hermes_for(&self, username: &str) -> Option<&Arc<Hermes>> {
+        let name = self.config.users.get(username)?.hermes.as_ref()?;
+        self.hermeses.get(name)
     }
 
     /// Tell a user's devices that their snapshot changed: live over SSE, and

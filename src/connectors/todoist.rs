@@ -223,8 +223,8 @@ fn task_id(id: &str) -> anyhow::Result<&str> {
 }
 
 /// Poll Todoist and tell the user's devices when the list changed upstream
-/// (edits in Todoist's own apps, Anika assigning something).
-pub async fn watch(username: String, client: Arc<Todoist>, app: AppState) {
+/// (edits in Todoist's own apps, Bob assigning something).
+pub async fn watch(account: String, client: Arc<Todoist>, app: AppState) {
     let mut last: Option<Vec<Task>> = None;
     let mut interval = tokio::time::interval(POLL_EVERY);
     loop {
@@ -232,7 +232,14 @@ pub async fn watch(username: String, client: Arc<Todoist>, app: AppState) {
         match client.refresh().await {
             Ok(tasks) => {
                 if last.as_ref().is_some_and(|previous| previous != &tasks) {
-                    app.snapshot_changed(&username, "tasks").await;
+                    let users: Vec<String> = app
+                        .config
+                        .users_of_todoist(&account)
+                        .map(str::to_owned)
+                        .collect();
+                    for user in users {
+                        app.snapshot_changed(&user, "tasks").await;
+                    }
                 }
                 last = Some(tasks);
             }

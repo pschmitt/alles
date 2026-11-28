@@ -15,17 +15,17 @@ class ModelsTest {
         val snapshot =
             json.decodeFromString<Snapshot>(
                 """
-                {"user":{"username":"pschmitt","displayName":"Philipp","connectors":{"homeAssistant":true,"todoist":true,"hermes":true}},
-                 "briefing":{"greeting":"Morning, Philipp.","dateLabel":"Saturday, 28 November","summary":"Cloudy.","summarySource":"facts",
+                {"user":{"username":"alice","displayName":"Alice","connectors":{"homeAssistant":true,"todoist":true,"hermes":true}},
+                 "briefing":{"greeting":"Morning, Alice.","dateLabel":"Saturday, 28 November","summary":"Cloudy.","summarySource":"facts",
                    "weather":{"condition":"cloudy","temperature":4.5,"unit":"°C"},"tasksToday":3,"tasksOverdue":1,
-                   "nextTask":{"id":"1","content":"Call the plumber","time":"10:30"},"people":[{"name":"Anika","home":false}],"highlights":[]},
+                   "nextTask":{"id":"1","content":"Call the plumber","time":"10:30"},"people":[{"name":"Bob","home":false}],"highlights":[]},
                  "shortcuts":[{"id":"good-night","title":"Good night","icon":"moon","color":"coral","pinned":true,"users":[],
                    "action":{"kind":"script","entity_id":"script.good_night"},"state":null}],
                  "tasks":[{"id":"1","content":"Call the plumber","description":"","priority":4,"due":{"date":"2026-11-28T10:30:00","string":"today 10:30","isRecurring":false},"labels":[],"projectId":"p"}],
                  "health":{"homeAssistant":"ok","todoist":"ok","hermes":true},"futureField":1}
                 """
             )
-        assertEquals("Philipp", snapshot.user.displayName)
+        assertEquals("Alice", snapshot.user.displayName)
         assertEquals("10:30", snapshot.briefing.nextTask?.time)
         assertTrue(snapshot.shortcuts.single().pinned)
         assertEquals(4, snapshot.tasks.single().priority)

@@ -121,8 +121,8 @@ pub async fn send(
     Json(req): Json<SendRequest>,
 ) -> ApiResult<Sse<impl Stream<Item = Result<SseEvent, Infallible>>>> {
     let hermes = state
-        .hermes
-        .clone()
+        .hermes_for(&user.username)
+        .cloned()
         .ok_or(ApiError::NotConfigured("hermes"))?;
     let content = req.content.trim().to_owned();
     if content.is_empty() || content.len() > MAX_MESSAGE {

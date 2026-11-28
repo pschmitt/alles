@@ -8,16 +8,25 @@ It listens on loopback; put a TLS reverse proxy in front of it.
 [`examples/config.toml`](../examples/config.toml) lists every key. Credentials
 are never inline: each one is a `*_file` path, read at start.
 
+Upstream connectors are named credential sets. Every user maps to the sets
+they use, so each user gets their own briefing, tasks, shortcuts and chat,
+and the app never holds or chooses an upstream credential.
+
 | Section | Purpose |
 | --- | --- |
 | top level | `listen`, `public_url`, `database`, `timezone` |
 | `[oidc]` | Issuer, client id, `client_secret_file`, allowed native redirect URIs |
-| `[users.<name>]` | Who may sign in (matched on `preferred_username`), display name, personal `todoist_token_file`, `person` entity for presence |
-| `users_file` | The same `[<name>]` tables from a separate file read at start, for user lists you keep out of the main config |
+| `[home_assistant.<set>]` | A Home Assistant connection: `url`, long-lived `token_file` |
+| `[todoist.<set>]` | A Todoist account: `token_file` |
+| `[hermes.<set>]` | An OpenAI-compatible endpoint: `base_url`, `api_key_file`, `model`, `briefing` |
+| `[users.<name>]` | Who may sign in (matched on `preferred_username`): `display_name`, the `home_assistant`, `todoist` and `hermes` sets they use, their `person` entity, `weather_entity`, `highlights`, extra `people` |
+| `users_file` | More `[<name>]` user tables from a separate file read at start, to keep names out of the main config |
 | `[push]` | VAPID subject, `allowed_hosts` for push endpoints, `service_token_file` for `/notify` |
-| `[home_assistant]` | URL, long-lived `token_file`, weather and person entities, briefing highlights |
-| `[hermes]` | OpenAI-compatible `base_url`, `api_key_file`, model, `briefing` |
 | `[[shortcuts]]` | Tiles: `id`, `title`, `icon`, `color`, `pinned`, `users`, `state_entity`, `action` |
+
+A user without a set for a connector simply has no such screen data; a
+shortcut runs against the Home Assistant set of the user who taps it. Users
+on the same Home Assistant set see each other's presence.
 
 Shortcut actions are `script`, `scene`, `toggle` (an `entity_id`), `service`
 (`domain`, `service`, `data`) and `todoist_quick_add` (`text`).

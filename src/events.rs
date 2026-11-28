@@ -73,10 +73,6 @@ impl Hub {
         });
     }
 
-    pub fn to_all(&self, event: Event) {
-        let _ = self.sender.send(Envelope { user: None, event });
-    }
-
     pub fn subscribe(&self, user: &str) -> Subscription {
         *self
             .live
@@ -133,16 +129,16 @@ mod tests {
     #[tokio::test]
     async fn routes_events_and_tracks_liveness() {
         let hub = Hub::default();
-        assert!(!hub.is_live("pschmitt"));
-        let mut sub = hub.subscribe("pschmitt");
-        assert!(hub.is_live("pschmitt"));
-        hub.to_user("anika", Event::SnapshotChanged { reason: "x".into() });
-        hub.to_user("pschmitt", Event::SnapshotChanged { reason: "y".into() });
+        assert!(!hub.is_live("alice"));
+        let mut sub = hub.subscribe("alice");
+        assert!(hub.is_live("alice"));
+        hub.to_user("bob", Event::SnapshotChanged { reason: "x".into() });
+        hub.to_user("alice", Event::SnapshotChanged { reason: "y".into() });
         let first = sub.receiver.recv().await.unwrap();
         assert!(!sub.wants(&first));
         let second = sub.receiver.recv().await.unwrap();
         assert!(sub.wants(&second));
         drop(sub);
-        assert!(!hub.is_live("pschmitt"));
+        assert!(!hub.is_live("alice"));
     }
 }

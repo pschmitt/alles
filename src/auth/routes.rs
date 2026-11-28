@@ -246,9 +246,9 @@ pub fn me_for(state: &AppState, username: &str) -> ApiResult<Me> {
         username: username.to_owned(),
         display_name: user.display_name.clone(),
         connectors: Connectors {
-            home_assistant: state.home_assistant.is_some(),
-            todoist: state.todoist.contains_key(username),
-            hermes: state.hermes.is_some(),
+            home_assistant: state.home_assistant_for(username).is_some(),
+            todoist: state.todoist_for(username).is_some(),
+            hermes: state.hermes_for(username).is_some(),
         },
     })
 }

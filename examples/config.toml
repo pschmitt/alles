@@ -1,4 +1,7 @@
 # Example alles-server configuration. Every credential is a file path.
+#
+# Connectors are named credential sets; each user maps to the sets they use.
+# The app never sees or picks upstream credentials.
 listen = "127.0.0.1:7781"
 public_url = "https://alles.example.org"
 database = "/var/lib/alles/alles.sqlite3"
@@ -10,33 +13,41 @@ client_id = "alles"
 client_secret_file = "/run/secrets/alles/oidc-client-secret"
 native_redirect_uris = ["alles://auth"]
 
-[users.pschmitt]
-display_name = "Philipp"
-todoist_token_file = "/run/secrets/alles/todoist/pschmitt"
-person = "person.philipp"
-
-[users.anika]
-display_name = "Anika"
-person = "person.anika"
-
-[push]
-subject = "https://github.com/pschmitt/alles"
-allowed_hosts = ["ntfy.sh", "fcm.googleapis.com"]
-service_token_file = "/run/secrets/alles/service-token"
-
-[home_assistant]
+[home_assistant.home]
 url = "https://ha.example.org"
 token_file = "/run/secrets/alles/home-assistant-token"
+
+[todoist.alice]
+token_file = "/run/secrets/alles/todoist/alice"
+
+[hermes.agent]
+base_url = "http://127.0.0.1:8642/v1"
+api_key_file = "/run/secrets/alles/hermes-api-key"
+model = "hermes-agent"
+briefing = true
+
+[users.alice]
+display_name = "Alice"
+home_assistant = "home"
+todoist = "alice"
+hermes = "agent"
+person = "person.alice"
 weather_entity = "weather.home"
 highlights = [
   { entity_id = "sensor.living_room_temperature", label = "Living room", icon = "thermometer" },
 ]
 
-[hermes]
-base_url = "http://127.0.0.1:8642/v1"
-api_key_file = "/run/secrets/alles/hermes-api-key"
-model = "hermes-agent"
-briefing = true
+[users.bob]
+display_name = "Bob"
+home_assistant = "home"
+hermes = "agent"
+person = "person.bob"
+weather_entity = "weather.home"
+
+[push]
+subject = "https://github.com/pschmitt/alles"
+allowed_hosts = ["ntfy.sh", "fcm.googleapis.com"]
+service_token_file = "/run/secrets/alles/service-token"
 
 [[shortcuts]]
 id = "good-night"
@@ -60,5 +71,5 @@ id = "buy-milk"
 title = "Buy milk"
 icon = "cart"
 color = "sun"
-users = ["pschmitt"]
+users = ["alice"]
 action = { kind = "todoist_quick_add", text = "Buy milk today" }
