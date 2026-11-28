@@ -33,6 +33,10 @@ pub fn router(state: AppState) -> Router {
             delete(crate::chat::delete_conversation),
         )
         .route(
+            "/chat/conversations/{id}/archive",
+            post(crate::chat::archive_conversation),
+        )
+        .route(
             "/chat/conversations/{id}/messages",
             get(crate::chat::messages),
         )

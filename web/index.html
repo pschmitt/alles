@@ -49,6 +49,7 @@
     <header class="topbar">
       <a class="wordmark topbar-mark" href="/" data-view="today" aria-label="alles. Today">alles<span class="dot">.</span></a>
       <div class="sync" id="sync" role="status" aria-live="polite"><span class="sync-dot"></span><span class="sync-text">Connecting…</span></div>
+      <button class="search" id="search" type="button" aria-label="Search everything" aria-keyshortcuts="Control+K" title="Search everything (Ctrl+K)"><span>Search</span><kbd>Ctrl K</kbd></button>
       <button class="avatar" id="account" type="button" popovertarget="account-menu" aria-label="Account"></button>
       <div class="menu" id="account-menu" popover>
         <p class="menu-name" id="account-name"></p>
@@ -65,6 +66,24 @@
   </div>
 
   <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+  <dialog class="palette" id="palette" aria-label="Search everything">
+    <div class="pal">
+      <span class="pal-grab" aria-hidden="true"></span>
+      <div class="pal-bar">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a7 7 0 1 0 14 0a7 7 0 1 0-14 0M21 21l-4.35-4.35"/></svg>
+        <input id="pal-input" type="text" role="combobox" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list"
+          placeholder="Search tiles, tasks, chats, people, actions…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go">
+        <kbd>esc</kbd>
+      </div>
+      <div class="pal-scopes" id="pal-scopes" role="toolbar" aria-label="Narrow to one kind"></div>
+      <div class="pal-list" id="pal-list" role="listbox" aria-label="Results"></div>
+      <div class="pal-foot">
+        <span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>↵</kbd> open</span>
+        <span id="pal-alt" hidden><kbd>⇧</kbd><kbd>↵</kbd> <span id="pal-alt-label"></span></span>
+        <span><kbd>Tab</kbd> next kind</span><span class="spacer"><kbd>Ctrl</kbd><kbd>K</kbd> toggle</span>
+      </div>
+    </div>
+  </dialog>
   <dialog class="confirm" id="confirm">
     <form method="dialog">
       <p class="confirm-title"></p>

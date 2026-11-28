@@ -39,8 +39,10 @@ const icons = {
   repeat: "M17 2l3 3-3 3M4 11V9a4 4 0 0 1 4-4h12M7 22l-3-3 3-3M20 13v2a4 4 0 0 1-4 4H4",
   alert: "M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0M12 8v5M12 16.5v.01",
   collapse: "M11 17l-5-5 5-5M18 17l-5-5 5-5",
+  archive: "M3 4h18v4H3zM5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4",
   clip: "M21 11l-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L15 7",
   camera: "M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1zM8.5 13.5a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0",
+  search: "M4 11a7 7 0 1 0 14 0a7 7 0 1 0-14 0M21 21l-4.35-4.35",
   sparkle: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.7 2.3L22 19l-2.3.7L19 22l-.7-2.3L16 19l2.3-.7z",
 };
 const iconAliases = {light: "bulb", heating: "thermometer", ac: "snow", temperature: "thermometer"};
@@ -177,6 +179,7 @@ let composingChat = false;
 let selectedRecipient;
 let managedUser;
 let openTaskId;
+let pendingChatMessage;
 let editingHome = false;
 const views = {"/": "today", "/home": "home", "/tasks": "tasks", "/chat": "chat", "/admin": "admin", "/settings": "settings"};
 const conversationPath = /^\/chat\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i;
@@ -536,6 +539,7 @@ function renderToday(content) {
       }, "chip-button", shortcut.icon);
       chip.dataset.slot = shortcut.color;
       chip.classList.toggle("queued", queuedShortcuts.has(shortcut.id));
+      attachMenu(chip, () => tileMenu(shortcut), shortcut.title);
       row.append(chip);
     }
     rest.append(row);
@@ -547,6 +551,7 @@ function renderToday(content) {
       const people = node("div", null, "people");
       for (const person of briefing.people) {
         const chip = node("span", null, `person${person.home ? " home" : ""}`);
+        attachMenu(chip, () => personMenu(person), person.name);
         chip.append(face(node("span", null, "initial"), person.name, person.avatar), node("span", person.name), node("small", person.home ? "home" : "away"));
         people.append(chip);
       }
@@ -621,6 +626,7 @@ function renderHome(content) {
       tileButton.append(node("span", null, "spinner"));
     }
     tileButton.setAttribute("aria-label", [shortcut.title, shortcut.subtitle, shortcut.state?.state].filter(Boolean).join(", "));
+    attachMenu(tileButton, () => tileMenu(shortcut), shortcut.title);
     tileButton.onclick = event => {
       const box = tileButton.getBoundingClientRect();
       const x = event.clientX ? event.clientX - box.left : box.width / 2;
@@ -689,6 +695,7 @@ function taskComposer() {
 function taskRow(task) {
   const item = node("li", null, "task");
   item.dataset.priority = task.priority;
+  attachMenu(item, () => taskMenu(task), task.content);
   const row = node("div", null, "task-row");
   const wrapper = node("div");
   const check = node("button", null, "task-check");
@@ -1018,11 +1025,34 @@ function drawChat({active, conversations, items}) {
     link.dataset.route = "";
     if (item.id === active) link.setAttribute("aria-current", "true");
     link.append(node("span", item.title || "Untitled", "conversation-title"), node("time", shortDate(item.updatedAt)));
+    attachMenu(link, () => chatMenu(item), item.title || "Untitled");
     entry.append(link);
     list.append(entry);
   }
   if (!conversations.length) list.append(node("li", "No conversations yet.", "muted"));
-  sidebar.append(list);
+  // Archived conversations, folded away below the list.
+  const archived = node("details", null, "archived");
+  archived.append(node("summary", "Archived"));
+  archived.addEventListener("toggle", () => {
+    if (!archived.open || archived.dataset.loaded) return;
+    archived.dataset.loaded = "1";
+    void json("/chat/conversations?archived=true").then(items => {
+      const inner = node("ul", null, "conversations");
+      for (const item of items) {
+        const entry = node("li");
+        const link = node("a");
+        link.href = `/chat/${item.id}`;
+        link.dataset.route = "";
+        link.append(node("span", item.title || "Untitled", "conversation-title"), node("time", shortDate(item.updatedAt)));
+        attachMenu(link, () => chatMenu(item), item.title || "Untitled");
+        entry.append(link);
+        inner.append(entry);
+      }
+      if (!items.length) inner.append(node("li", "Nothing archived.", "muted"));
+      archived.append(inner);
+    }).catch(error => archived.append(node("p", error.message, "muted")));
+  });
+  sidebar.append(list, archived);
 
   const thread = node("section", null, "thread");
   const head = node("div", null, "thread-head");
@@ -1090,6 +1120,11 @@ function chatComposer(messages, head) {
     }
   });
   form.append(input, send);
+  if (pendingChatMessage) {
+    input.value = pendingChatMessage;
+    pendingChatMessage = undefined;
+    setTimeout(() => { resize(); input.focus(); input.setSelectionRange(input.value.length, input.value.length); }, 0);
+  }
   form.onsubmit = event => {
     event.preventDefault();
     const content = input.value.trim();
@@ -1929,6 +1964,482 @@ async function renderManage(content) {
   content.append(settingsSlot);
 }
 
+/* ---------- Command palette (Ctrl+K, or swipe up on the bar) ---------- */
+// One search over everything: pages, actions, Home tiles, tasks, chats and
+// people. Like browser-daemon's: rows say what they are (badge and icon colour)
+// and the matched words are marked. Typing also offers "Add … to Todoist" and
+// "Ask Hermes …". Alles for Android has the same palette.
+const palTypes = {
+  action: {label: "Action", plural: "Actions", slot: "lime", cap: 6},
+  page: {label: "Page", plural: "Go to", slot: "sky", cap: 7},
+  tile: {label: "Tile", plural: "Home", slot: "sun", cap: 6},
+  task: {label: "Task", plural: "Tasks", slot: "coral", cap: 6},
+  chat: {label: "Chat", plural: "Chats", slot: "sky", cap: 4},
+  person: {label: "Person", plural: "People", slot: "surface", cap: 5},
+};
+const pal = {items: [], q: "", scope: "all", active: 0, flat: [], counts: {}};
+
+function paletteItems(query) {
+  const items = [];
+  const add = (type, item) => items.push({type, sub: "", kw: "", ...item});
+  const user = snapshot?.user;
+  const trimmed = query.trim();
+  if (trimmed && user?.connectors.todoist) {
+    add("action", {icon: "plus", title: `Add “${trimmed}” to Todoist`, sub: "Dates and #projects work as in Todoist", always: true,
+      run: () => enqueue("task_add", {text: trimmed})});
+  }
+  if (trimmed && user?.connectors.hermes) {
+    add("action", {icon: "sparkle", title: `Ask Hermes “${trimmed}”`, sub: "Starts a new chat", always: true,
+      run: () => { composingChat = true; setRoute("/chat"); pendingChatMessage = trimmed; void run(renderRoute); }});
+  }
+  add("action", {icon: "repeat", title: "Sync now", sub: "Fetch the latest dashboard", kw: "refresh reload update",
+    run: () => run(async () => { await refresh(); toast("Up to date"); })});
+  if (user?.connectors.homeAssistant) add("action", {icon: "bulb", title: "Edit Home tiles", sub: "Add, reorder or change tiles", kw: "customize shortcuts",
+    run: () => { editingHome = true; setRoute("/home"); void run(renderRoute); }});
+  if (user?.connectors.hermes) add("action", {icon: "chat", title: "New chat", sub: "Start a conversation with Hermes", kw: "hermes message",
+    run: () => { composingChat = true; setRoute("/chat"); void run(renderRoute); }});
+  add("action", {icon: "bell", title: store.getItem("alles.push") === "enabled" ? "Turn off notifications" : "Turn on notifications",
+    sub: "In this browser", kw: "push alerts", run: () => run(toggleNotifications)});
+  add("action", {icon: "collapse", title: $("#app").classList.contains("rail-collapsed") ? "Expand the sidebar" : "Compact sidebar", sub: "Wide screens", kw: "rail collapse",
+    run: () => setRail(!$("#app").classList.contains("rail-collapsed"))});
+  if (installPrompt) add("action", {icon: "plus", title: "Install Alles", sub: "Its own window, works offline", kw: "pwa app", run: install});
+  if (user?.admin) add("action", {icon: "repeat", title: "Ask someone to update the app", sub: "Admin: pick a person below", kw: "upgrade", run: () => { setRoute("/admin"); void run(renderRoute); }});
+  add("action", {icon: "logout", title: "Sign out", sub: user ? `@${user.username}` : "", kw: "log out logout", run: () => run(signOut)});
+
+  const pages = [["/", "sun", "Today"], ["/home", "home", "Home"], ["/tasks", "tasks", "Tasks"], ["/chat", "chat", "Chat"], ["/settings", "sun", "Settings"]];
+  if (user?.admin) pages.push(["/admin", "shield", "Admin"]);
+  for (const [path, iconName, title] of pages) {
+    add("page", {icon: iconName, title, sub: path === "/settings" ? "Account, notifications, phones" : `Go to ${title}`,
+      run: () => { setRoute(path); void run(renderRoute); }});
+  }
+
+  const queued = queuedShortcutIds();
+  for (const tile of snapshot?.shortcuts ?? []) {
+    const state = tile.state?.state ? [tile.state.state, tile.state.unit].filter(Boolean).join(" ") : "";
+    add("tile", {icon: tile.icon, slot: tile.color, title: tile.title, sub: [tile.subtitle, state].filter(Boolean).join(" · ") || "Run this tile",
+      kw: `${tile.action?.entity_id ?? ""} run ${tile.pinned ? "pinned quick" : ""}`, pinned: tile.pinned, queued: queued.has(tile.id),
+      run: () => { enqueue("run_shortcut", {shortcutId: tile.id}); }});
+  }
+
+  const closing = queuedTaskIds();
+  for (const task of snapshot?.tasks ?? []) {
+    if (closing.has(task.id)) continue;
+    add("task", {icon: "tasks", title: task.content, sub: [dueLabel(task.due), ...(task.labels ?? []).map(label => `@${label}`), task.commentCount ? `${task.commentCount} comments` : ""].filter(Boolean).join(" · "),
+      kw: task.description ?? "", priority: task.priority, overdue: isOverdue(task),
+      run: () => { setRoute(`/tasks/${task.id}`); void run(renderRoute); },
+      alt: {label: "complete", run: () => { enqueue("task_close", {taskId: task.id}); }}});
+  }
+
+  for (const chat of read(key("conversations"), []).slice(0, 30)) {
+    add("chat", {icon: "chat", title: chat.title || "Untitled", sub: `Hermes · ${shortDate(chat.updatedAt)}`,
+      run: () => { setRoute(`/chat/${chat.id}`); void run(renderRoute); }});
+  }
+
+  const people = new Map();
+  for (const person of snapshot?.briefing.people ?? []) people.set(person.name, {name: person.name, avatar: person.avatar, home: person.home});
+  if (user?.admin) {
+    for (const recipient of recipients) {
+      const known = [...people.values()].find(person => recipient.displayName.startsWith(person.name));
+      add("person", {face: recipient.avatar, title: recipient.displayName, sub: known ? (known.home ? "Home · Manage their app" : "Away · Manage their app") : "Manage their app",
+        kw: `${recipient.username} admin manage location notify`,
+        run: () => { setRoute(`/manage/${encodeURIComponent(recipient.username)}`); void run(renderRoute); },
+        alt: {label: "ask for location", run: () => run(async () => {
+          await api("/admin/location", {method: "POST", body: {recipient: recipient.username}});
+          toast(`Location requested from ${recipient.displayName}`, "info");
+        })}});
+      if (known) people.delete(known.name);
+    }
+  }
+  for (const person of people.values()) {
+    add("person", {face: person.avatar, title: person.name, sub: person.home ? "At home" : "Away", run: () => { setRoute("/"); void run(renderRoute); }});
+  }
+  return items;
+}
+
+// Every word must appear; titles that start with the words rank first.
+function palCompute() {
+  const words = pal.q.toLowerCase().split(/\s+/).filter(Boolean);
+  pal.items = paletteItems(pal.q);
+  const scored = [];
+  for (const item of pal.items) {
+    if (item.always) { scored.push({item, score: 1000}); continue; }
+    const title = item.title.toLowerCase();
+    const hay = `${title} ${item.sub.toLowerCase()} ${item.kw.toLowerCase()} ${palTypes[item.type].label.toLowerCase()}`;
+    if (!words.every(word => hay.includes(word))) continue;
+    let score = 0;
+    for (const word of words) {
+      if (title.startsWith(word)) score += 30;
+      else if (title.includes(` ${word}`)) score += 20;
+      else if (title.includes(word)) score += 10;
+    }
+    if (item.pinned) score += 2;
+    if (item.overdue) score += 1;
+    scored.push({item, score});
+  }
+  pal.counts = {};
+  for (const {item} of scored) pal.counts[item.type] = (pal.counts[item.type] ?? 0) + 1;
+  const visible = scored.filter(({item}) => pal.scope === "all" || item.type === pal.scope);
+  // Empty: your things first. Typing: the typed actions ("Add …", "Ask …") lead.
+  const order = words.length ? ["action", "tile", "task", "chat", "person", "page"] : ["tile", "task", "page", "chat", "person", "action"];
+  pal.groups = order.map(type => {
+    const rows = visible.filter(({item}) => item.type === type);
+    if (words.length) rows.sort((a, b) => b.score - a.score);
+    const cap = pal.scope === "all" ? (words.length ? palTypes[type].cap : Math.min(palTypes[type].cap, type === "action" ? 4 : 5)) : 200;
+    return {type, rows: rows.slice(0, cap).map(({item}) => item), more: rows.length - Math.min(rows.length, cap)};
+  }).filter(group => group.rows.length);
+  pal.flat = pal.groups.flatMap(group => group.rows);
+  pal.words = words;
+  pal.active = 0;
+}
+
+function marked(text, words) {
+  const span = node("span");
+  if (!words.length || !text) { span.textContent = text ?? ""; return span; }
+  const pattern = new RegExp(`(${words.map(word => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "gi");
+  for (const part of text.split(pattern)) {
+    if (!part) continue;
+    span.append(words.some(word => part.toLowerCase() === word) ? node("mark", part) : document.createTextNode(part));
+  }
+  return span;
+}
+
+function palRender() {
+  const scopes = $("#pal-scopes");
+  scopes.replaceChildren();
+  const total = Object.values(pal.counts).reduce((sum, count) => sum + count, 0);
+  for (const [scope, label, count] of [["all", "All", total], ...Object.entries(palTypes).map(([type, meta]) => [type, meta.plural, pal.counts[type] ?? 0])]) {
+    const chip = node("button", null, "pal-scope");
+    chip.type = "button";
+    chip.dataset.scope = scope;
+    if (scope !== "all") chip.dataset.slot = palTypes[scope].slot;
+    chip.classList.toggle("on", pal.scope === scope);
+    chip.classList.toggle("none", !count);
+    chip.append(document.createTextNode(label), node("b", String(count)));
+    chip.onclick = () => { pal.scope = scope; palCompute(); palRender(); $("#pal-input").focus(); };
+    scopes.append(chip);
+  }
+  const list = $("#pal-list");
+  list.replaceChildren();
+  let index = 0;
+  for (const group of pal.groups) {
+    const heading = node("div", null, "pal-group");
+    heading.dataset.slot = palTypes[group.type].slot;
+    heading.append(document.createTextNode(palTypes[group.type].plural));
+    if (group.more > 0) {
+      const more = node("button", `+${group.more} more`, "pal-more");
+      more.type = "button";
+      more.onclick = () => { pal.scope = group.type; palCompute(); palRender(); $("#pal-input").focus(); };
+      heading.append(more);
+    }
+    list.append(heading);
+    for (const item of group.rows) {
+      const row = node("div", null, "pal-row");
+      row.id = `pal-${index}`;
+      row.dataset.index = index;
+      row.setAttribute("role", "option");
+      row.setAttribute("aria-selected", String(index === pal.active));
+      const tile = node("span", null, "pal-icon");
+      tile.dataset.slot = item.slot ?? palTypes[item.type].slot;
+      if (item.type === "task") tile.dataset.priority = item.priority;
+      if (item.type === "person") tile.append(face(node("span", null, "face"), item.title, item.face));
+      else tile.append(icon(item.icon));
+      const main = node("span", null, "pal-main");
+      main.append(marked(item.title, pal.words));
+      main.firstChild.className = "pal-title";
+      if (item.sub) { const sub = marked(item.sub, pal.words); sub.className = "pal-sub"; main.append(sub); }
+      const badge = node("span", item.queued ? "queued" : item.overdue ? "overdue" : palTypes[item.type].label, "pal-badge");
+      badge.dataset.slot = item.overdue ? "coral" : tile.dataset.slot;
+      row.append(tile, main, badge);
+      list.append(row);
+      index += 1;
+    }
+  }
+  if (!pal.flat.length) {
+    const none = node("div", null, "pal-empty");
+    none.append(node("strong", `Nothing matches “${pal.q.trim()}”`), node("span", pal.scope === "all" ? "Try fewer or shorter words." : "Try the All filter."));
+    list.append(none);
+  }
+  list.scrollTop = 0;
+  palFoot();
+}
+function palFoot() {
+  const item = pal.flat[pal.active];
+  $("#pal-alt").hidden = !item?.alt;
+  if (item?.alt) $("#pal-alt-label").textContent = item.alt.label;
+  $("#pal-input").setAttribute("aria-activedescendant", item ? `pal-${pal.active}` : "");
+}
+function palSetActive(index, scroll = true) {
+  if (!pal.flat.length) return;
+  pal.active = (index + pal.flat.length) % pal.flat.length;
+  for (const row of document.querySelectorAll("#pal-list .pal-row")) row.setAttribute("aria-selected", String(Number(row.dataset.index) === pal.active));
+  if (scroll) document.getElementById(`pal-${pal.active}`)?.scrollIntoView({block: "nearest"});
+  palFoot();
+}
+function palRun(item, alt = false) {
+  if (!item) return;
+  const action = alt ? item.alt?.run : item.run;
+  if (!action) return;
+  $("#palette").close();
+  setTimeout(() => void action(), 0);
+}
+function openPalette() {
+  if (!token || $("#app").hidden) return;
+  const dialog = $("#palette");
+  if (dialog.open) return;
+  document.querySelector("dialog.sheet[open]")?.close();
+  $("#account-menu").hidePopover?.();
+  pal.q = "";
+  pal.scope = "all";
+  $("#pal-input").value = "";
+  palCompute();
+  palRender();
+  dialog.showModal();
+  $("#pal-input").focus();
+  // Admins get people from the server; refresh them in the background.
+  if (snapshot?.user.admin && !recipients.length && navigator.onLine) {
+    void json("/admin/users").then(list => { recipients = list; if (dialog.open) { palCompute(); palRender(); } }).catch(() => {});
+  }
+}
+function setUpPalette() {
+  const dialog = $("#palette");
+  const input = $("#pal-input");
+  input.addEventListener("input", () => { pal.q = input.value; palCompute(); palRender(); });
+  input.addEventListener("keydown", event => {
+    if (event.isComposing) return;
+    const ctrl = event.ctrlKey && !event.metaKey && !event.altKey;
+    if (event.key === "ArrowDown" || (ctrl && (event.key === "n" || event.key === "j"))) { event.preventDefault(); palSetActive(pal.active + 1); }
+    else if (event.key === "ArrowUp" || (ctrl && event.key === "p")) { event.preventDefault(); palSetActive(pal.active - 1); }
+    else if (event.key === "PageDown") { event.preventDefault(); palSetActive(Math.min(pal.active + 6, pal.flat.length - 1)); }
+    else if (event.key === "PageUp") { event.preventDefault(); palSetActive(Math.max(pal.active - 6, 0)); }
+    else if (event.key === "Enter") { event.preventDefault(); palRun(pal.flat[pal.active], event.shiftKey); }
+    else if (event.key === "Tab") {
+      event.preventDefault();
+      const order = ["all", ...Object.keys(palTypes).filter(type => pal.counts[type])];
+      pal.scope = order[(Math.max(0, order.indexOf(pal.scope)) + (event.shiftKey ? -1 : 1) + order.length) % order.length];
+      palCompute();
+      palRender();
+    }
+  });
+  $("#pal-list").addEventListener("click", event => {
+    const row = event.target.closest(".pal-row");
+    if (row) palRun(pal.flat[Number(row.dataset.index)], event.shiftKey);
+  });
+  $("#pal-list").addEventListener("mousemove", event => {
+    const row = event.target.closest(".pal-row");
+    if (row && Number(row.dataset.index) !== pal.active) palSetActive(Number(row.dataset.index), false);
+  });
+  dialog.addEventListener("click", event => { if (event.target === dialog) dialog.close(); });
+  $("#search").onclick = openPalette;
+  // Ctrl+K / Cmd+K from anywhere, also while typing.
+  window.addEventListener("keydown", event => {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "k") return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (dialog.open) dialog.close(); else openPalette();
+  }, true);
+  // Phones: swipe up on the bottom bar opens it (a tap on a tab still works).
+  const bar = $(".rail");
+  let gesture = null;
+  bar.addEventListener("touchstart", event => {
+    const phone = getComputedStyle(bar).position === "fixed";
+    gesture = phone && event.touches.length === 1 ? {x: event.touches[0].clientX, y: event.touches[0].clientY} : null;
+  }, {passive: true});
+  bar.addEventListener("touchmove", event => {
+    if (!gesture) return;
+    const dy = gesture.y - event.touches[0].clientY;
+    const dx = Math.abs(event.touches[0].clientX - gesture.x);
+    if (dx > 40 + Math.max(0, dy) * 0.6 || dy < -20) { gesture = null; return; }
+    if (dy > 20 && event.cancelable) event.preventDefault();
+    if (dy > 48) { gesture = null; navigator.vibrate?.(8); openPalette(); }
+  }, {passive: false});
+  bar.addEventListener("touchend", () => { gesture = null; }, {passive: true});
+  // Phones: pull the palette down to close it.
+  const card = dialog.querySelector(".pal");
+  const list = $("#pal-list");
+  let start = null;
+  let pulled = 0;
+  card.addEventListener("touchstart", event => {
+    start = matchMedia("(max-width: 860px)").matches && event.touches.length === 1 && (!list.contains(event.target) || list.scrollTop <= 0)
+      ? event.touches[0].clientY : null;
+    pulled = 0;
+  }, {passive: true});
+  card.addEventListener("touchmove", event => {
+    if (start === null) return;
+    pulled = event.touches[0].clientY - start;
+    card.style.transform = pulled > 0 ? `translateY(${pulled}px)` : "";
+  }, {passive: true});
+  const finish = () => {
+    if (start === null) return;
+    start = null;
+    card.style.transform = "";
+    if (pulled > 80) dialog.close();
+  };
+  card.addEventListener("touchend", finish, {passive: true});
+  card.addEventListener("touchcancel", () => { pulled = 0; finish(); }, {passive: true});
+}
+
+/* ---------- Context menus (right-click, or long-press on touch) ---------- */
+// Items: {label, icon, run, danger, checked, disabled} or "-" for a divider.
+// Alles for Android shows the same menus on a long-press.
+function contextMenu(x, y, items, title) {
+  document.querySelector(".ctx")?.remove();
+  const menu = node("div", null, "ctx");
+  menu.setAttribute("popover", "auto");
+  menu.setAttribute("role", "menu");
+  if (title) menu.append(node("div", title, "ctx-title"));
+  for (const item of items.filter(Boolean)) {
+    if (item === "-") { menu.append(node("div", null, "ctx-sep")); continue; }
+    const entry = node("button", null, `ctx-item${item.danger ? " danger" : ""}`);
+    entry.type = "button";
+    entry.setAttribute("role", item.checked == null ? "menuitem" : "menuitemradio");
+    if (item.checked != null) entry.setAttribute("aria-checked", String(item.checked));
+    entry.disabled = !!item.disabled;
+    entry.append(icon(item.checked ? "check" : item.icon ?? "bolt"), node("span", item.label));
+    entry.onclick = () => { menu.hidePopover(); void run(async () => item.run()); };
+    menu.append(entry);
+  }
+  menu.addEventListener("toggle", event => { if (event.newState === "closed") menu.remove(); });
+  menu.addEventListener("keydown", event => {
+    const entries = [...menu.querySelectorAll(".ctx-item:not(:disabled)")];
+    const at = entries.indexOf(document.activeElement);
+    if (event.key === "ArrowDown") { event.preventDefault(); entries[(at + 1) % entries.length]?.focus(); }
+    if (event.key === "ArrowUp") { event.preventDefault(); entries[(at - 1 + entries.length) % entries.length]?.focus(); }
+  });
+  document.body.append(menu);
+  menu.showPopover();
+  const box = menu.getBoundingClientRect();
+  menu.style.left = `${Math.max(8, Math.min(x, innerWidth - box.width - 8))}px`;
+  menu.style.top = `${Math.max(8, Math.min(y, innerHeight - box.height - 8))}px`;
+  menu.querySelector(".ctx-item:not(:disabled)")?.focus({preventScroll: true});
+}
+/** Right-click and long-press on `element` open the menu `items()` builds. */
+function attachMenu(element, items, title) {
+  element.classList.add("has-menu");
+  element.addEventListener("contextmenu", event => {
+    event.preventDefault();
+    contextMenu(event.clientX, event.clientY, items(), typeof title === "function" ? title() : title);
+  });
+  let timer = null;
+  let origin = null;
+  let fired = false;
+  element.addEventListener("pointerdown", event => {
+    if (event.pointerType !== "touch") return;
+    fired = false;
+    origin = {x: event.clientX, y: event.clientY};
+    timer = setTimeout(() => {
+      fired = true;
+      navigator.vibrate?.(12);
+      contextMenu(origin.x, origin.y, items(), typeof title === "function" ? title() : title);
+    }, 480);
+  });
+  const cancel = () => { clearTimeout(timer); timer = null; };
+  element.addEventListener("pointermove", event => {
+    if (timer && origin && Math.hypot(event.clientX - origin.x, event.clientY - origin.y) > 10) cancel();
+  });
+  element.addEventListener("pointerup", cancel);
+  element.addEventListener("pointercancel", cancel);
+  // The tap that ends a long-press must not also run the element.
+  element.addEventListener("click", event => {
+    if (fired) { event.preventDefault(); event.stopImmediatePropagation(); fired = false; }
+  }, true);
+}
+
+// Change your own Home tiles from a menu (the editor's rules apply).
+async function saveOwnTiles(change, message) {
+  profileVersions.set(username, snapshot.profileVersion);
+  const tiles = snapshot.shortcuts.map(bareTile);
+  try {
+    await saveProfile(username, {shortcuts: change(tiles)});
+  } finally {
+    await refresh().catch(() => {});
+  }
+  if (message) toast(message);
+}
+function tileMenu(shortcut) {
+  const tiles = snapshot.shortcuts;
+  const index = tiles.findIndex(tile => tile.id === shortcut.id);
+  const move = delta => saveOwnTiles(list => {
+    const next = [...list];
+    const [item] = next.splice(index, 1);
+    next.splice(index + delta, 0, item);
+    return next;
+  });
+  const online = navigator.onLine;
+  return [
+    {label: "Run", icon: shortcut.icon, run: () => enqueue("run_shortcut", {shortcutId: shortcut.id})},
+    "-",
+    {label: "Edit tile…", icon: "bulb", disabled: !online, run: () => editTile({user: username, tile: bareTile(shortcut), admin: snapshot.user.admin,
+      onSave: tile => saveOwnTiles(list => list.map(item => item.id === tile.id ? tile : item), "Tile saved"),
+      onDelete: () => saveOwnTiles(list => list.filter(item => item.id !== shortcut.id), "Tile removed")})},
+    {label: shortcut.pinned ? "Unpin from Quick actions" : "Pin to Quick actions", icon: "sun", disabled: !online,
+      run: () => saveOwnTiles(list => list.map(item => item.id === shortcut.id ? {...item, pinned: !item.pinned} : item))},
+    {label: "Move earlier", icon: "back", disabled: !online || index <= 0, run: () => move(-1)},
+    {label: "Move later", icon: "repeat", disabled: !online || index >= tiles.length - 1, run: () => move(1)},
+    "-",
+    {label: "Remove from Home", icon: "trash", danger: true, disabled: !online, run: async () => {
+      if (!await confirmDialog(`Remove ${shortcut.title}?`, "The tile disappears from Home on all your devices. Add it again with Edit.", "Remove")) return;
+      await saveOwnTiles(list => list.filter(item => item.id !== shortcut.id), "Tile removed");
+    }},
+  ];
+}
+function taskMenu(task) {
+  const online = navigator.onLine;
+  const patch = changes => run(async () => {
+    await json(`/tasks/${encodeURIComponent(task.id)}`, {method: "PATCH", body: changes});
+    await refresh().catch(() => {});
+    toast("Task saved");
+  });
+  return [
+    {label: "Open", icon: "tasks", run: () => { setRoute(`/tasks/${task.id}`); void taskSheet(task.id); }},
+    {label: "Complete", icon: "check", run: () => enqueue("task_close", {taskId: task.id})},
+    "-",
+    ...priorityLabels.map(([value, label]) => ({label: `Priority ${label}`, icon: "alert", checked: task.priority === value,
+      disabled: !online, run: () => patch({priority: value})})),
+    "-",
+    {label: "Due today", icon: "clock", disabled: !online, run: () => patch({dueString: "today"})},
+    {label: "Due tomorrow", icon: "clock", disabled: !online, run: () => patch({dueString: "tomorrow"})},
+    {label: "Remove due date", icon: "clock", disabled: !online || !task.due, run: () => patch({dueString: "no date"})},
+    "-",
+    {label: "Open in Todoist", icon: "send", run: () => window.open(`https://app.todoist.com/app/task/${task.id}`, "_blank", "noopener")},
+  ];
+}
+function chatMenu(item) {
+  const online = navigator.onLine;
+  return [
+    {label: "Open", icon: "chat", run: () => { composingChat = false; setRoute(`/chat/${item.id}`); void run(renderRoute); }},
+    {label: item.archived ? "Unarchive" : "Archive", icon: "archive", disabled: !online, run: async () => {
+      await api(`/chat/conversations/${encodeURIComponent(item.id)}/archive`, {method: "POST", body: {archived: !item.archived}});
+      toast(item.archived ? "Conversation unarchived" : "Conversation archived");
+      if (conversation === item.id && !item.archived) setRoute("/chat");
+      await renderChat();
+    }},
+    "-",
+    {label: "Delete", icon: "trash", danger: true, disabled: !online, run: async () => {
+      if (!await confirmDialog("Delete this conversation?", "Hermes forgets it on every device. This cannot be undone.", "Delete")) return;
+      await api(`/chat/conversations/${encodeURIComponent(item.id)}`, {method: "DELETE"});
+      store.removeItem(key(`chat.${item.id}`));
+      if (conversation === item.id) setRoute("/chat", true);
+      toast("Conversation deleted");
+      await renderChat();
+    }},
+  ];
+}
+function personMenu(person) {
+  const recipient = recipients.find(item => item.displayName.startsWith(person.name));
+  if (!snapshot.user.admin || !recipient) return [{label: person.home ? "At home" : "Away", icon: "home", disabled: true, run: () => {}}];
+  return [
+    {label: "Manage their app", icon: "users", run: () => { setRoute(`/manage/${encodeURIComponent(recipient.username)}`); void run(renderRoute); }},
+    {label: "Ask for their location", icon: "pin", disabled: !navigator.onLine, run: async () => {
+      await api("/admin/location", {method: "POST", body: {recipient: recipient.username}});
+      toast(`Location requested from ${recipient.displayName}`, "info");
+    }},
+    {label: "Ask to update the app", icon: "repeat", disabled: !navigator.onLine, run: async () => {
+      await api("/admin/notify", {method: "POST", body: updateRequest(recipient.username)});
+      toast(`Asked ${recipient.displayName} to update`);
+    }},
+  ];
+}
+
 /* ---------- Installed app (PWA) ---------- */
 let installPrompt = null;
 window.addEventListener("beforeinstallprompt", event => {
@@ -2078,6 +2589,8 @@ $("#menu-settings").prepend(icon("sun"));
 $("#menu-admin").prepend(icon("shield"));
 for (const item of document.querySelectorAll("#account-menu a")) item.addEventListener("click", () => $("#account-menu").hidePopover?.());
 decorateNav();
+setUpPalette();
+$("#search").prepend(icon("search"));
 
 /* ---------- Collapsible sidebar (wide screens) ---------- */
 const railKey = "alles.rail";

@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -30,6 +33,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.pschmitt.alles.data.AppState
 import dev.pschmitt.alles.data.Repository
+import dev.pschmitt.alles.ui.components.CommandPalette
+import dev.pschmitt.alles.ui.components.MenuEntry
 import dev.pschmitt.alles.ui.components.PillNav
 import dev.pschmitt.alles.ui.components.Tab
 import dev.pschmitt.alles.ui.screens.AdminScreen
@@ -91,6 +96,77 @@ private fun Main(
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showUpdate by rememberSaveable { mutableStateOf(false) }
     var openTaskId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showPalette by rememberSaveable { mutableStateOf(false) }
+    var editHomeRequest by remember { mutableStateOf(0) }
+    var manageRequest by remember { mutableStateOf<String?>(null) }
+    val conversations by
+        repository.conversations().collectAsStateWithLifecycle(initialValue = emptyList())
+    var recipients by remember {
+        mutableStateOf<List<dev.pschmitt.alles.net.Recipient>>(emptyList())
+    }
+    LaunchedEffect(showPalette, isAdmin) {
+        if (isAdmin && recipients.isEmpty())
+            recipients = runCatching { repository.api.recipients() }.getOrDefault(emptyList())
+    }
+    val paletteActions =
+        PaletteActions(
+            go = {
+                showSettings = false
+                tab = it
+            },
+            settings = { showSettings = true },
+            addTask = { scope.launch { repository.addTask(it) } },
+            askHermes = { text ->
+                val id = java.util.UUID.randomUUID().toString()
+                showSettings = false
+                openConversation = id
+                tab = Tab.Chat
+                scope.launch { repository.send(id, text) }
+            },
+            sync = {
+                scope.launch {
+                    snackbar.showSnackbar(
+                        if (repository.refresh()) "Up to date" else "Couldn't reach Alles"
+                    )
+                }
+            },
+            editHome = {
+                showSettings = false
+                tab = Tab.Home
+                editHomeRequest++
+            },
+            newChat = {
+                showSettings = false
+                openConversation = java.util.UUID.randomUUID().toString()
+                tab = Tab.Chat
+            },
+            checkUpdates = { showUpdate = true },
+            signOut = { scope.launch { repository.signOut() } },
+            runTile = { scope.launch { repository.runShortcut(it) } },
+            openTask = {
+                showSettings = false
+                tab = Tab.Tasks
+                openTaskId = it
+            },
+            openChat = {
+                showSettings = false
+                openConversation = it
+                tab = Tab.Chat
+            },
+            manage = {
+                showSettings = false
+                manageRequest = it
+                tab = Tab.Admin
+            },
+        )
+    if (showPalette) {
+        CommandPalette(
+            items = { query ->
+                paletteItems(query, state, conversations, recipients, paletteActions)
+            },
+            onDismiss = { showPalette = false },
+        )
+    }
     val link by deepLink.collectAsStateWithLifecycle()
     LaunchedEffect(link) {
         val uri = link ?: return@LaunchedEffect
@@ -128,11 +204,44 @@ private fun Main(
                         onOpenTasks = { tab = Tab.Tasks },
                         onSettings = { showSettings = true },
                         onAdmin = { tab = Tab.Admin }.takeIf { isAdmin },
+                        onSearch = { showPalette = true },
+                        personMenu = { person ->
+                            val recipient = recipients.firstOrNull {
+                                it.displayName.startsWith(person.name)
+                            }
+                            if (!isAdmin || recipient == null) emptyList()
+                            else
+                                listOf(
+                                    MenuEntry("Manage their app", Icons.Rounded.Group) {
+                                        paletteActions.manage(recipient.username)
+                                    },
+                                    MenuEntry("Ask for their location", Icons.Rounded.Place) {
+                                        scope.launch {
+                                            runCatching {
+                                                    repository.api.requestLocation(
+                                                        recipient.username
+                                                    )
+                                                }
+                                                .onSuccess {
+                                                    snackbar.showSnackbar(
+                                                        "Location requested from ${recipient.displayName}"
+                                                    )
+                                                }
+                                                .onFailure {
+                                                    snackbar.showSnackbar(
+                                                        it.message ?: "Couldn't request"
+                                                    )
+                                                }
+                                        }
+                                    },
+                                )
+                        },
                     )
                 Tab.Home ->
                     HomeScreen(
                         state = state,
                         api = repository.api,
+                        editRequest = editHomeRequest,
                         onShortcut = { scope.launch { repository.runShortcut(it) } },
                         onMessage = { scope.launch { snackbar.showSnackbar(it) } },
                         onProfileChanged = { scope.launch { repository.refresh() } },
@@ -142,11 +251,14 @@ private fun Main(
                         api = repository.api,
                         session = repository.session,
                         me = state.snapshot?.user?.username.orEmpty(),
+                        manageRequest = manageRequest,
+                        onManageHandled = { manageRequest = null },
                         onMessage = { scope.launch { snackbar.showSnackbar(it) } },
                         onOwnProfileChanged = { scope.launch { repository.refresh() } },
                     )
                 Tab.Chat ->
                     ChatScreen(
+                        onMessage = { scope.launch { snackbar.showSnackbar(it) } },
                         repository = repository,
                         conversationId = openConversation,
                         onConversation = { openConversation = it },
@@ -169,6 +281,7 @@ private fun Main(
             current = tab,
             onSelect = { tab = it },
             admin = isAdmin,
+            onSwipeUp = { showPalette = true },
             modifier =
                 Modifier.align(Alignment.BottomCenter)
                     .navigationBarsPadding()

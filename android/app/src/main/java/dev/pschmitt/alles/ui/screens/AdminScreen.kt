@@ -99,12 +99,20 @@ fun AdminScreen(
     me: String,
     onMessage: (String) -> Unit,
     onOwnProfileChanged: () -> Unit,
+    manageRequest: String? = null,
+    onManageHandled: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     var recipients by remember { mutableStateOf<List<Recipient>?>(null) }
     var selected by rememberSaveable { mutableStateOf(session.lastRecipient) }
     var sent by remember { mutableStateOf<List<SentLocation>>(emptyList()) }
     var managing by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(manageRequest) {
+        manageRequest?.let {
+            managing = it
+            onManageHandled()
+        }
+    }
     var title by rememberSaveable { mutableStateOf("") }
     var body by rememberSaveable { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }

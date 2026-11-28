@@ -49,6 +49,12 @@ are stored in your profile on the server: the web Settings page shows them
 too, an admin can change them, and the phone applies changes at its next sync.
 A change made on the phone while offline is sent when it is back online.
 
+## Palette and menus
+
+Flick up on the tab bar, or tap the search button on Today, for the same
+command palette as the web app. Long-press a Home tile, a task, a chat or a
+person for their menu; the chat row ends with **Archived**.
+
 ## Home and Admin
 
 Tap a task to see and edit its details, subtasks and comments, as in the web

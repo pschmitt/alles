@@ -24,9 +24,10 @@ All `/api/v1` routes except `/auth/token` need `Authorization: Bearer
 | `GET` | `/api/v1/users/{username}/entities` | That user or an admin: `[{entityId, name, state}]` from their Home Assistant, for tile editors |
 | `POST` | `/api/v1/actions` | One outbox entry, see [sync.md](sync.md) |
 | `GET` | `/api/v1/events` | Server-sent events, see [push.md](push.md) |
-| `GET` | `/api/v1/chat/conversations` | Recent conversations |
+| `GET` | `/api/v1/chat/conversations` | Recent conversations; `?archived=true` lists the archived ones |
 | `GET` | `/api/v1/chat/conversations/{id}/messages` | A conversation's messages |
 | `DELETE` | `/api/v1/chat/conversations/{id}` | Delete a conversation |
+| `POST` | `/api/v1/chat/conversations/{id}/archive` | `{archived}`: archive or bring back; a new reply also brings it back |
 | `POST` | `/api/v1/chat/messages` | `{id, conversationId, content}`; replies as SSE `delta` events, then `done` |
 | `GET` | `/api/v1/push/vapid` | The VAPID public key |
 | `POST` | `/api/v1/push/subscriptions` | `{endpoint, p256dh, auth}` for this device |

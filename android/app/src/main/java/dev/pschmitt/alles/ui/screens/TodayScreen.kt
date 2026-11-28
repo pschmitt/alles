@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -53,6 +54,8 @@ import androidx.compose.ui.unit.sp
 import dev.pschmitt.alles.data.AppState
 import dev.pschmitt.alles.net.Snapshot
 import dev.pschmitt.alles.ui.components.Avatar
+import dev.pschmitt.alles.ui.components.ItemMenu
+import dev.pschmitt.alles.ui.components.MenuEntry
 import dev.pschmitt.alles.ui.components.SectionLabel
 import dev.pschmitt.alles.ui.components.SyncPill
 import dev.pschmitt.alles.ui.components.pressable
@@ -71,6 +74,8 @@ fun TodayScreen(
     onOpenTasks: () -> Unit,
     onSettings: () -> Unit,
     onAdmin: (() -> Unit)?,
+    onSearch: () -> Unit,
+    personMenu: (dev.pschmitt.alles.net.Person) -> List<MenuEntry>,
 ) {
     val scope = rememberCoroutineScope()
     var refreshing by remember { mutableStateOf(false) }
@@ -98,6 +103,17 @@ fun TodayScreen(
                 ) {
                     SyncPill(state.online, state.fetchedAt, state.pending.size)
                     Spacer(Modifier.weight(1f))
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier =
+                            Modifier.size(44.dp)
+                                .clip(CircleShape)
+                                .background(Alles.Surface)
+                                .pressable(onClick = onSearch, label = "Search everything"),
+                    ) {
+                        Icon(Icons.Rounded.Search, "Search everything", tint = Alles.TextSoft)
+                    }
+                    Spacer(Modifier.width(10.dp))
                     ProfileButton(
                         name = snapshot?.user?.displayName ?: "",
                         avatar = snapshot?.user?.avatar,
@@ -125,7 +141,7 @@ fun TodayScreen(
                 }
             item { Tiles(snapshot, state, onOpenTasks) }
             if (snapshot.briefing.people.isNotEmpty()) {
-                item { People(snapshot.briefing.people) }
+                item { People(snapshot.briefing.people, personMenu) }
             }
             val quick =
                 snapshot.shortcuts.filter { it.pinned }.ifEmpty { snapshot.shortcuts.take(3) }
@@ -260,7 +276,10 @@ private fun Tiles(snapshot: Snapshot, state: AppState, onOpenTasks: () -> Unit) 
 
 /** Who is home, with their Gravatar where they have an Alles account (as on the web). */
 @Composable
-private fun People(people: List<dev.pschmitt.alles.net.Person>) {
+private fun People(
+    people: List<dev.pschmitt.alles.net.Person>,
+    personMenu: (dev.pschmitt.alles.net.Person) -> List<MenuEntry>,
+) {
     Column(Modifier.padding(top = 8.dp)) {
         SectionLabel("Around the house")
         Spacer(Modifier.height(10.dp))
@@ -269,39 +288,49 @@ private fun People(people: List<dev.pschmitt.alles.net.Person>) {
             modifier = Modifier.horizontalScroll(rememberScrollState()),
         ) {
             people.forEach { person ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier =
-                        Modifier.clip(CircleShape)
-                            .background(Alles.Surface)
-                            .padding(start = 5.dp, end = 14.dp, top = 5.dp, bottom = 5.dp),
-                ) {
-                    Avatar(
-                        person.name,
-                        person.avatar,
-                        34.dp,
+                var menu by remember { mutableStateOf(false) }
+                val entries = personMenu(person)
+                Box {
+                    ItemMenu(menu, { menu = false }, person.name, entries)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier =
-                            Modifier.border(
-                                    BorderStroke(
-                                        2.dp,
-                                        if (person.home) Alles.Lime else Alles.Faint,
-                                    ),
-                                    CircleShape,
+                            Modifier.clip(CircleShape)
+                                .background(Alles.Surface)
+                                .pressable(
+                                    onClick = { if (entries.isNotEmpty()) menu = true },
+                                    label = person.name,
+                                    onLongClick = { if (entries.isNotEmpty()) menu = true },
                                 )
-                                .graphicsLayer { alpha = if (person.home) 1f else 0.6f },
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        person.name,
-                        color = Alles.Text,
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        if (person.home) "home" else "away",
-                        color = Alles.Muted,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
+                                .padding(start = 5.dp, end = 14.dp, top = 5.dp, bottom = 5.dp),
+                    ) {
+                        Avatar(
+                            person.name,
+                            person.avatar,
+                            34.dp,
+                            modifier =
+                                Modifier.border(
+                                        BorderStroke(
+                                            2.dp,
+                                            if (person.home) Alles.Lime else Alles.Faint,
+                                        ),
+                                        CircleShape,
+                                    )
+                                    .graphicsLayer { alpha = if (person.home) 1f else 0.6f },
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            person.name,
+                            color = Alles.Text,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            if (person.home) "home" else "away",
+                            color = Alles.Muted,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
                 }
             }
         }

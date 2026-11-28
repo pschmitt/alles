@@ -248,7 +248,21 @@ class AllesApi(private val session: SessionStore) {
         return post("/api/v1/actions", payload)
     }
 
-    suspend fun conversations(): List<Conversation> = get("/api/v1/chat/conversations")
+    suspend fun conversations(archived: Boolean = false): List<Conversation> =
+        get("/api/v1/chat/conversations" + if (archived) "?archived=true" else "")
+
+    suspend fun archiveConversation(id: String, archived: Boolean) {
+        body(
+            Request.Builder()
+                .url(url("/api/v1/chat/conversations/$id/archive"))
+                .post("""{"archived":$archived}""".toRequestBody(jsonType))
+                .build()
+        )
+    }
+
+    suspend fun deleteConversation(id: String) {
+        body(Request.Builder().url(url("/api/v1/chat/conversations/$id")).delete().build())
+    }
 
     suspend fun messages(conversationId: String): List<ChatMessage> =
         get("/api/v1/chat/conversations/$conversationId/messages")

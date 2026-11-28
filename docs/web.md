@@ -24,6 +24,19 @@ your avatar shows whether the dashboard is live, offline, or still sending
 queued actions. In Chat, Enter sends and Shift+Enter starts a new line on a
 keyboard.
 
+Press Ctrl+K (⌘K on a Mac), the search button, or swipe up on the bar at the
+bottom of a phone for the command palette: one search over pages, actions,
+Home tiles, tasks, chats and people, each marked with its own icon and colour.
+Typing also offers to add the text to Todoist or ask Hermes about it. Arrow
+keys move, Enter opens, Shift+Enter completes a task (or, for admins, asks a
+person for their location), Tab switches between kinds, and a pull down closes
+it on a phone.
+
+Right-click, or long-press on a touch screen, for actions on a thing: run,
+edit, pin, move or remove a Home tile; complete a task, change its priority or
+due date; archive or delete a chat (archived chats are under **Archived** in
+the chat list); manage a person or ask for their location (admins).
+
 Tap a task to open it like in Todoist: edit its title, due date (in words,
 such as "tomorrow 9am"), priority and description, tick off subtasks, read and
 add comments, or open it in Todoist. Each task has its own address

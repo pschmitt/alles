@@ -43,6 +43,9 @@ when the network returns.
   [Web and admin](docs/web.md)
 - **Avatars**: your own photo, else your Gravatar, else your Home Assistant
   picture, served by the server. [Server](docs/server.md#avatars)
+- **Command palette and menus**: Ctrl+K (or a flick up on phones) searches
+  pages, actions, tiles, tasks, chats and people; right-click or long-press
+  for actions on them. [Web and admin](docs/web.md)
 - **Task details**: open a Todoist task to edit it, tick off subtasks and
   read or add comments, in both apps. [API](docs/api.md)
 - **Editable Home**: add, reorder and edit Home Assistant tiles from either

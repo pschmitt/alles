@@ -8,8 +8,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -27,6 +29,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.ChatBubble
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -48,14 +54,23 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mikepenz.markdown.m3.Markdown
 import dev.pschmitt.alles.data.Repository
+import dev.pschmitt.alles.data.db.ConversationEntity
 import dev.pschmitt.alles.data.db.MessageEntity
+import dev.pschmitt.alles.ui.components.Divider
+import dev.pschmitt.alles.ui.components.ItemMenu
+import dev.pschmitt.alles.ui.components.MenuEntry
 import dev.pschmitt.alles.ui.components.pressable
 import dev.pschmitt.alles.ui.theme.Alles
 import java.util.UUID
 import kotlinx.coroutines.launch
 
 @Composable
-fun ChatScreen(repository: Repository, conversationId: String?, onConversation: (String) -> Unit) {
+fun ChatScreen(
+    repository: Repository,
+    conversationId: String?,
+    onConversation: (String) -> Unit,
+    onMessage: (String) -> Unit,
+) {
     val conversations by
         repository.conversations().collectAsStateWithLifecycle(initialValue = emptyList())
     // No conversation picked: continue the latest, or start a fresh one.
@@ -118,14 +133,58 @@ fun ChatScreen(repository: Repository, conversationId: String?, onConversation: 
                 Icon(Icons.Rounded.Add, contentDescription = "New chat", tint = Alles.Text)
             }
         }
-        if (conversations.size > 1) {
+        var showArchived by remember { mutableStateOf(false) }
+        if (showArchived) {
+            ArchivedSheet(
+                repository = repository,
+                onOpen = {
+                    showArchived = false
+                    current = it
+                    onConversation(it)
+                },
+                onMessage = onMessage,
+                onDismiss = { showArchived = false },
+            )
+        }
+        // The same entries as the web app's chat menu.
+        fun menuFor(conversation: ConversationEntity) =
+            listOf(
+                MenuEntry("Open", Icons.Rounded.ChatBubble) {
+                    current = conversation.id
+                    onConversation(conversation.id)
+                },
+                MenuEntry("Archive", Icons.Rounded.Archive) {
+                    scope.launch {
+                        runCatching { repository.archiveConversation(conversation.id, true) }
+                            .onSuccess {
+                                onMessage("Conversation archived")
+                                if (conversation.id == id) current = null
+                            }
+                            .onFailure { onMessage(it.message ?: "Couldn't archive") }
+                    }
+                },
+                Divider,
+                MenuEntry("Delete", Icons.Rounded.Delete, danger = true) {
+                    scope.launch {
+                        runCatching { repository.deleteConversation(conversation.id) }
+                            .onSuccess {
+                                onMessage("Conversation deleted")
+                                if (conversation.id == id) current = null
+                            }
+                            .onFailure { onMessage(it.message ?: "Couldn't delete") }
+                    }
+                },
+            )
+        if (conversations.isNotEmpty()) {
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 20.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.padding(bottom = 8.dp),
             ) {
-                items(conversations.take(8), key = { it.id }) { conversation ->
+                items(conversations.take(12), key = { it.id }) { conversation ->
                     val selected = conversation.id == id
+                    var menu by remember { mutableStateOf(false) }
+                    ItemMenu(menu, { menu = false }, conversation.title, menuFor(conversation))
                     Text(
                         conversation.title,
                         maxLines = 1,
@@ -139,7 +198,24 @@ fun ChatScreen(repository: Repository, conversationId: String?, onConversation: 
                                     onClick = {
                                         current = conversation.id
                                         onConversation(conversation.id)
-                                    }
+                                    },
+                                    onLongClick = { menu = true },
+                                )
+                                .padding(horizontal = 14.dp, vertical = 9.dp),
+                    )
+                }
+                item(key = "archived") {
+                    Text(
+                        "Archived",
+                        maxLines = 1,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Alles.Muted,
+                        modifier =
+                            Modifier.clip(CircleShape)
+                                .border(BorderStroke(1.dp, Alles.Outline), CircleShape)
+                                .pressable(
+                                    onClick = { showArchived = true },
+                                    label = "Archived chats",
                                 )
                                 .padding(horizontal = 14.dp, vertical = 9.dp),
                     )
@@ -289,6 +365,99 @@ private fun Composer(enabled: Boolean, onSend: (String) -> Unit, modifier: Modif
                 contentDescription = "Send",
                 tint = Alles.Ink,
             )
+        }
+    }
+}
+
+/** Archived conversations, fetched on demand; open one or bring it back. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun ArchivedSheet(
+    repository: Repository,
+    onOpen: (String) -> Unit,
+    onMessage: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var items by remember { mutableStateOf<List<dev.pschmitt.alles.net.Conversation>?>(null) }
+    LaunchedEffect(Unit) {
+        items =
+            runCatching { repository.api.conversations(archived = true) }
+                .onFailure { onMessage("Archived chats need a connection.") }
+                .getOrDefault(emptyList())
+    }
+    androidx.compose.material3.ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = Alles.Surface,
+    ) {
+        Column(
+            Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp).navigationBarsPadding()
+        ) {
+            Text("Archived", style = MaterialTheme.typography.headlineSmall, color = Alles.Text)
+            Spacer(Modifier.height(12.dp))
+            val list = items
+            when {
+                list == null -> Text("Loading…", color = Alles.Muted)
+                list.isEmpty() -> Text("Nothing archived.", color = Alles.Muted)
+                else ->
+                    list.forEach { conversation ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                        ) {
+                            Text(
+                                conversation.title.ifBlank { "Untitled" },
+                                color = Alles.Text,
+                                maxLines = 1,
+                                modifier =
+                                    Modifier.weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .pressable(
+                                            onClick = {
+                                                scope.launch {
+                                                    repository.syncChat(conversation.id)
+                                                    onOpen(conversation.id)
+                                                }
+                                            },
+                                            label = "Open",
+                                        )
+                                        .padding(vertical = 8.dp),
+                            )
+                            Text(
+                                "Unarchive",
+                                color = Alles.Lime,
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier =
+                                    Modifier.clip(RoundedCornerShape(12.dp))
+                                        .pressable(
+                                            onClick = {
+                                                scope.launch {
+                                                    runCatching {
+                                                            repository.archiveConversation(
+                                                                conversation.id,
+                                                                false,
+                                                            )
+                                                        }
+                                                        .onSuccess {
+                                                            items = list.filterNot {
+                                                                it.id == conversation.id
+                                                            }
+                                                            onMessage("Conversation unarchived")
+                                                        }
+                                                        .onFailure {
+                                                            onMessage(
+                                                                it.message ?: "Couldn't unarchive"
+                                                            )
+                                                        }
+                                                }
+                                            },
+                                            label = "Unarchive",
+                                        )
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
+            }
         }
     }
 }

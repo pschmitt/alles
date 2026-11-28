@@ -31,6 +31,20 @@ pub struct Conversation {
     pub title: String,
     pub created_at: i64,
     pub updated_at: i64,
+    pub archived: bool,
+}
+
+#[derive(Deserialize, Default)]
+pub struct ListQuery {
+    /// `true` lists the archived conversations instead.
+    #[serde(default)]
+    archived: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ArchiveRequest {
+    archived: bool,
 }
 
 #[derive(Serialize, Clone, sqlx::FromRow)]
@@ -46,11 +60,14 @@ pub struct Message {
 pub async fn conversations(
     State(state): State<AppState>,
     user: CurrentUser,
+    axum::extract::Query(query): axum::extract::Query<ListQuery>,
 ) -> ApiResult<Json<Vec<Conversation>>> {
     let rows = sqlx::query_as::<_, Conversation>(
-        "SELECT id, title, created_at, updated_at FROM conversations WHERE username = ? ORDER BY updated_at DESC LIMIT 100",
+        "SELECT id, title, created_at, updated_at, archived != 0 AS archived FROM conversations \
+         WHERE username = ? AND archived = ? ORDER BY updated_at DESC LIMIT 100",
     )
     .bind(&user.username)
+    .bind(query.archived)
     .fetch_all(&state.db)
     .await?;
     Ok(Json(rows))
@@ -69,6 +86,22 @@ pub async fn messages(
     .fetch_all(&state.db)
     .await?;
     Ok(Json(rows))
+}
+
+/// `POST /api/v1/chat/conversations/{id}/archive`: `{archived}`.
+pub async fn archive_conversation(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Path(id): Path<uuid::Uuid>,
+    Json(req): Json<ArchiveRequest>,
+) -> ApiResult<axum::http::StatusCode> {
+    owned(&state, &user.username, &id.to_string()).await?;
+    sqlx::query("UPDATE conversations SET archived = ? WHERE id = ?")
+        .bind(req.archived)
+        .bind(id.to_string())
+        .execute(&state.db)
+        .await?;
+    Ok(axum::http::StatusCode::NO_CONTENT)
 }
 
 pub async fn delete_conversation(
@@ -289,7 +322,8 @@ async fn generate(
     .bind(message.created_at)
     .execute(&state.db)
     .await;
-    let _ = sqlx::query("UPDATE conversations SET updated_at = ? WHERE id = ?")
+    // A new reply brings an archived conversation back.
+    let _ = sqlx::query("UPDATE conversations SET updated_at = ?, archived = 0 WHERE id = ?")
         .bind(message.created_at)
         .bind(&conversation_id)
         .execute(&state.db)

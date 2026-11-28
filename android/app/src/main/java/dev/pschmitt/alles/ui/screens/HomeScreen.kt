@@ -21,8 +21,12 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -31,6 +35,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -42,17 +47,22 @@ import dev.pschmitt.alles.data.AppState
 import dev.pschmitt.alles.net.AllesApi
 import dev.pschmitt.alles.net.Profile
 import dev.pschmitt.alles.net.Shortcut
+import dev.pschmitt.alles.ui.components.Divider
 import dev.pschmitt.alles.ui.components.HomeEditor
+import dev.pschmitt.alles.ui.components.ItemMenu
+import dev.pschmitt.alles.ui.components.MenuEntry
 import dev.pschmitt.alles.ui.components.SectionLabel
 import dev.pschmitt.alles.ui.components.iconFor
 import dev.pschmitt.alles.ui.components.pressable
 import dev.pschmitt.alles.ui.theme.Alles
+import kotlinx.coroutines.launch
 
 /** Shortcut tiles: Home Assistant scripts, scenes, toggles, quick adds. */
 @Composable
 fun HomeScreen(
     state: AppState,
     api: AllesApi,
+    editRequest: Int,
     onShortcut: (String) -> Unit,
     onMessage: (String) -> Unit,
     onProfileChanged: () -> Unit,
@@ -60,6 +70,102 @@ fun HomeScreen(
     val snapshot = state.snapshot
     val shortcuts = snapshot?.shortcuts.orEmpty()
     var editing by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(editRequest) { if (editRequest > 0) editing = true }
+    val scope = rememberCoroutineScope()
+    var removing by remember { mutableStateOf<Shortcut?>(null) }
+    // Change the tiles from a long-press menu; the editor's rules apply on the server.
+    fun saveTiles(
+        change: (List<dev.pschmitt.alles.net.Tile>) -> List<dev.pschmitt.alles.net.Tile>,
+        done: String? = null,
+    ) {
+        val current = snapshot ?: return
+        scope.launch {
+            try {
+                api.saveProfile(
+                    current.user.username,
+                    dev.pschmitt.alles.net.ProfileUpdate(
+                        current.profileVersion,
+                        shortcuts = change(shortcuts.mapNotNull { it.toTile() }),
+                    ),
+                )
+                done?.let(onMessage)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onMessage(e.message ?: "Couldn't change the tiles")
+            } finally {
+                onProfileChanged()
+            }
+        }
+    }
+    fun menuFor(shortcut: Shortcut): List<MenuEntry> {
+        val index = shortcuts.indexOfFirst { it.id == shortcut.id }
+        val online = state.online
+        fun move(delta: Int) =
+            saveTiles({ list ->
+                list.toMutableList().also { it.add(index + delta, it.removeAt(index)) }
+            })
+        return listOf(
+            MenuEntry("Run", iconFor(shortcut.icon)) { onShortcut(shortcut.id) },
+            Divider,
+            MenuEntry("Edit tiles", Icons.Rounded.Edit, enabled = online) { editing = true },
+            MenuEntry(
+                if (shortcut.pinned) "Unpin from Quick actions" else "Pin to Quick actions",
+                Icons.Rounded.PushPin,
+                enabled = online,
+            ) {
+                saveTiles({ list ->
+                    list.map { if (it.id == shortcut.id) it.copy(pinned = !it.pinned) else it }
+                })
+            },
+            MenuEntry(
+                "Move earlier",
+                Icons.AutoMirrored.Rounded.ArrowBack,
+                enabled = online && index > 0,
+            ) {
+                move(-1)
+            },
+            MenuEntry(
+                "Move later",
+                Icons.AutoMirrored.Rounded.ArrowForward,
+                enabled = online && index < shortcuts.lastIndex,
+            ) {
+                move(1)
+            },
+            Divider,
+            MenuEntry("Remove from Home", Icons.Rounded.Delete, danger = true, enabled = online) {
+                removing = shortcut
+            },
+        )
+    }
+    removing?.let { shortcut ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { removing = null },
+            title = { Text("Remove ${shortcut.title}?") },
+            text = {
+                Text("The tile disappears from Home on all your devices. Add it again with Edit.")
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        removing = null
+                        saveTiles(
+                            { list -> list.filterNot { it.id == shortcut.id } },
+                            "Tile removed",
+                        )
+                    }
+                ) {
+                    Text("Remove", color = Alles.Coral)
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { removing = null }) {
+                    Text("Cancel")
+                }
+            },
+            containerColor = Alles.SurfaceHigh,
+        )
+    }
     // The profile being edited; saved versions replace it so edits chain without conflicts.
     var profile by remember { mutableStateOf<Profile?>(null) }
     LaunchedEffect(editing) {
@@ -161,7 +267,7 @@ fun HomeScreen(
             .firstOrNull { it.pinned }
             ?.let { hero ->
                 item(span = { GridItemSpan(2) }, key = hero.id) {
-                    Tile(hero, hero.id in state.pendingShortcutIds, wide = true) {
+                    Tile(hero, hero.id in state.pendingShortcutIds, wide = true, menuFor(hero)) {
                         onShortcut(hero.id)
                     }
                 }
@@ -170,7 +276,12 @@ fun HomeScreen(
             shortcuts.filterNot { it == shortcuts.firstOrNull { s -> s.pinned } },
             key = { it.id },
         ) { shortcut ->
-            Tile(shortcut, shortcut.id in state.pendingShortcutIds, wide = false) {
+            Tile(
+                shortcut,
+                shortcut.id in state.pendingShortcutIds,
+                wide = false,
+                menuFor(shortcut),
+            ) {
                 onShortcut(shortcut.id)
             }
         }
@@ -205,7 +316,15 @@ fun HomeScreen(
 }
 
 @Composable
-private fun Tile(shortcut: Shortcut, queued: Boolean, wide: Boolean, onClick: () -> Unit) {
+private fun Tile(
+    shortcut: Shortcut,
+    queued: Boolean,
+    wide: Boolean,
+    menu: List<MenuEntry>,
+    onClick: () -> Unit,
+) {
+    var showMenu by remember { mutableStateOf(false) }
+    ItemMenu(showMenu, { showMenu = false }, shortcut.title, menu)
     // A toggle that is on lights up in lime, whatever its configured colour.
     val slot = if (shortcut.isOn) "lime" else shortcut.color
     val background = Alles.slot(slot)
@@ -223,7 +342,11 @@ private fun Tile(shortcut: Shortcut, queued: Boolean, wide: Boolean, onClick: ()
                 .height(if (wide) 132.dp else 150.dp)
                 .clip(RoundedCornerShape(32.dp))
                 .background(background)
-                .pressable(onClick = onClick, label = shortcut.title)
+                .pressable(
+                    onClick = onClick,
+                    label = shortcut.title,
+                    onLongClick = { showMenu = true },
+                )
                 .padding(if (wide) 20.dp else 18.dp),
     ) {
         Icon(

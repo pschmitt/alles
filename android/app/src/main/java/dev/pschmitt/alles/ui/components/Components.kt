@@ -7,6 +7,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -49,6 +51,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -88,13 +91,38 @@ fun PillNav(
     current: Tab,
     onSelect: (Tab) -> Unit,
     admin: Boolean,
+    onSwipeUp: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // Flick up on the bar for the command palette (taps on tabs still work).
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val gesture =
+        Modifier.pointerInput(Unit) {
+            var travelled = 0f
+            var fired = false
+            detectVerticalDragGestures(
+                onDragStart = {
+                    travelled = 0f
+                    fired = false
+                },
+                onVerticalDrag = { change, amount ->
+                    travelled += amount
+                    if (!fired && travelled < -48.dp.toPx()) {
+                        fired = true
+                        change.consume()
+                        haptics.performHapticFeedback(
+                            androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress
+                        )
+                        onSwipeUp()
+                    }
+                },
+            )
+        }
     Surface(
         color = Alles.SurfaceHigh,
         shape = RoundedCornerShape(34.dp),
         shadowElevation = 12.dp,
-        modifier = modifier.fillMaxWidth().height(68.dp),
+        modifier = modifier.fillMaxWidth().height(68.dp).then(gesture),
     ) {
         Row(
             horizontalArrangement = Arrangement.SpaceAround,
@@ -150,10 +178,12 @@ fun PillNav(
 
 /** Click with a springy press-in, the house interaction. */
 @Composable
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 fun Modifier.pressable(
     onClick: () -> Unit,
     label: String? = null,
     enabled: Boolean = true,
+    onLongClick: (() -> Unit)? = null,
 ): Modifier {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -166,14 +196,33 @@ fun Modifier.pressable(
             ),
             label = "press",
         )
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     return this.scale(scale)
         .semantics { role = Role.Button }
-        .clickable(
-            interactionSource = interaction,
-            indication = ripple(),
-            enabled = enabled,
-            onClickLabel = label,
-            onClick = onClick,
+        .then(
+            if (onLongClick == null)
+                Modifier.clickable(
+                    interactionSource = interaction,
+                    indication = ripple(),
+                    enabled = enabled,
+                    onClickLabel = label,
+                    onClick = onClick,
+                )
+            else
+                Modifier.combinedClickable(
+                    interactionSource = interaction,
+                    indication = ripple(),
+                    enabled = enabled,
+                    onClickLabel = label,
+                    onLongClickLabel = "More",
+                    onLongClick = {
+                        haptics.performHapticFeedback(
+                            androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress
+                        )
+                        onLongClick()
+                    },
+                    onClick = onClick,
+                )
         )
 }
 

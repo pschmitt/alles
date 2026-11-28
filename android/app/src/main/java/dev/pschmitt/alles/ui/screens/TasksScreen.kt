@@ -24,8 +24,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckBox
+import androidx.compose.material.icons.rounded.Event
+import androidx.compose.material.icons.rounded.EventBusy
+import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Today
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -34,6 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -45,10 +52,14 @@ import androidx.compose.ui.unit.sp
 import dev.pschmitt.alles.data.AppState
 import dev.pschmitt.alles.net.AllesApi
 import dev.pschmitt.alles.net.Task
+import dev.pschmitt.alles.ui.components.Divider
+import dev.pschmitt.alles.ui.components.ItemMenu
+import dev.pschmitt.alles.ui.components.MenuEntry
 import dev.pschmitt.alles.ui.components.SectionLabel
 import dev.pschmitt.alles.ui.components.pressable
 import dev.pschmitt.alles.ui.theme.Alles
 import java.time.LocalDate
+import kotlinx.coroutines.launch
 
 @Composable
 fun TasksScreen(
@@ -62,6 +73,65 @@ fun TasksScreen(
     onChanged: () -> Unit,
 ) {
     val tasks = state.snapshot?.tasks.orEmpty()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    fun update(task: Task, change: dev.pschmitt.alles.net.TaskUpdate) {
+        scope.launch {
+            try {
+                api.updateTask(task.id, change)
+                onMessage("Task saved")
+                onChanged()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onMessage(e.message ?: "Couldn't save the task")
+            }
+        }
+    }
+    // The same entries as the web app's task menu.
+    fun menuFor(task: Task): List<MenuEntry> {
+        val online = state.online
+        return listOf(
+            MenuEntry("Open", Icons.Rounded.CheckBox) { onOpenTask(task.id) },
+            MenuEntry("Complete", Icons.Rounded.Check) { onComplete(task.id) },
+            Divider,
+        ) +
+            listOf(4 to "P1", 3 to "P2", 2 to "P3", 1 to "P4").map { (value, label) ->
+                MenuEntry(
+                    "Priority $label",
+                    Icons.Rounded.Flag,
+                    checked = task.priority == value,
+                    enabled = online,
+                ) {
+                    update(task, dev.pschmitt.alles.net.TaskUpdate(priority = value))
+                }
+            } +
+            listOf(
+                Divider,
+                MenuEntry("Due today", Icons.Rounded.Today, enabled = online) {
+                    update(task, dev.pschmitt.alles.net.TaskUpdate(dueString = "today"))
+                },
+                MenuEntry("Due tomorrow", Icons.Rounded.Event, enabled = online) {
+                    update(task, dev.pschmitt.alles.net.TaskUpdate(dueString = "tomorrow"))
+                },
+                MenuEntry(
+                    "Remove due date",
+                    Icons.Rounded.EventBusy,
+                    enabled = online && task.due != null,
+                ) {
+                    update(task, dev.pschmitt.alles.net.TaskUpdate(dueString = "no date"))
+                },
+                Divider,
+                MenuEntry("Open in Todoist", Icons.AutoMirrored.Rounded.OpenInNew) {
+                    context.startActivity(
+                        android.content.Intent(
+                            android.content.Intent.ACTION_VIEW,
+                            android.net.Uri.parse("https://app.todoist.com/app/task/${task.id}"),
+                        )
+                    )
+                },
+            )
+    }
     openTaskId?.let { id ->
         TaskDetailSheet(
             id = id,
@@ -132,6 +202,7 @@ fun TasksScreen(
                         overdue = true,
                         onComplete,
                         onOpenTask,
+                        menuFor(it),
                     )
                 }
             }
@@ -146,6 +217,7 @@ fun TasksScreen(
                         overdue = false,
                         onComplete,
                         onOpenTask,
+                        menuFor(it),
                     )
                 }
             }
@@ -221,7 +293,10 @@ private fun TaskRow(
     overdue: Boolean,
     onComplete: (String) -> Unit,
     onOpen: (String) -> Unit,
+    menu: List<MenuEntry>,
 ) {
+    var showMenu by remember { mutableStateOf(false) }
+    ItemMenu(showMenu, { showMenu = false }, task.content, menu)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier =
@@ -260,7 +335,11 @@ private fun TaskRow(
             Modifier.padding(start = 14.dp)
                 .weight(1f)
                 .clip(RoundedCornerShape(10.dp))
-                .pressable(onClick = { onOpen(task.id) }, label = "Open ${task.content}")
+                .pressable(
+                    onClick = { onOpen(task.id) },
+                    label = "Open ${task.content}",
+                    onLongClick = { showMenu = true },
+                )
         ) {
             Text(
                 task.content,

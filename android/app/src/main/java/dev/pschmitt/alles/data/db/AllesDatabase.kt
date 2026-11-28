@@ -102,6 +102,15 @@ interface ChatDao {
 
     @Query("DELETE FROM conversations") suspend fun clearConversations()
 
+    @Query("DELETE FROM conversations WHERE id = :id") suspend fun removeConversation(id: String)
+
+    @Query("DELETE FROM messages WHERE conversationId = :id")
+    suspend fun removeMessagesOf(id: String)
+
+    /** Drop conversations the server no longer lists (archived or deleted elsewhere). */
+    @Query("DELETE FROM conversations WHERE id NOT IN (:keep) AND updatedAt < :before")
+    suspend fun pruneConversations(keep: List<String>, before: Long)
+
     @Query("DELETE FROM messages") suspend fun clearMessages()
 }
 

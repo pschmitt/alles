@@ -300,6 +300,8 @@ class Repository(
                 .putConversations(
                     conversations.map { ConversationEntity(it.id, it.title, it.updatedAt) }
                 )
+            // Keep brand-new local ones that the server has not stored yet.
+            db.chat().pruneConversations(conversations.map { it.id }, now() - 60_000)
             val ids = listOfNotNull(conversationId).ifEmpty { conversations.take(3).map { it.id } }
             for (id in ids) {
                 val messages = api.messages(id)
@@ -317,6 +319,18 @@ class Repository(
                     )
             }
         }
+    }
+
+    /** Archive (or bring back) a conversation; it leaves the list here right away. */
+    suspend fun archiveConversation(id: String, archived: Boolean) {
+        api.archiveConversation(id, archived)
+        if (archived) db.chat().removeConversation(id) else syncChat(id)
+    }
+
+    suspend fun deleteConversation(id: String) {
+        api.deleteConversation(id)
+        db.chat().removeMessagesOf(id)
+        db.chat().removeConversation(id)
     }
 
     /** Send and stream the reply. The user's message stays visible if it fails. */
