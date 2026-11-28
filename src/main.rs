@@ -97,6 +97,7 @@ async fn main() -> anyhow::Result<()> {
 
 async fn serve(config: config::Config) -> anyhow::Result<()> {
     let listen = config.listen;
+    web::configure(&config);
     let state = state::AppState::build(config).await?;
     state.spawn_background_tasks();
 

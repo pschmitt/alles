@@ -5,6 +5,45 @@ use axum::routing::get;
 
 use crate::state::AppState;
 
+/// Where page images may come from: Alles, map tiles, and (with a media
+/// stack) Jellyfin and the artwork hosts TMDB, TheTVDB and fanart.tv.
+static CSP: std::sync::OnceLock<HeaderValue> = std::sync::OnceLock::new();
+
+/// Build the Content-Security-Policy once, from the configured media stacks.
+pub fn configure(config: &crate::config::Config) {
+    let _ = CSP.set(HeaderValue::from_str(&policy(config)).expect("CSP is ASCII without newlines"));
+}
+
+fn policy(config: &crate::config::Config) -> String {
+    let mut images = vec![
+        "'self'".to_owned(),
+        "data:".to_owned(),
+        "https://tile.openstreetmap.org".to_owned(),
+    ];
+    if !config.media.is_empty() {
+        for host in [
+            "https://image.tmdb.org",
+            "https://artworks.thetvdb.com",
+            "https://assets.fanart.tv",
+        ] {
+            images.push(host.to_owned());
+        }
+    }
+    for media in config.media.values() {
+        if let Some(jellyfin) = &media.jellyfin {
+            let url = jellyfin.public_url.as_ref().unwrap_or(&jellyfin.url);
+            let origin = url.origin().ascii_serialization();
+            if origin.starts_with("http") && !images.contains(&origin) {
+                images.push(origin);
+            }
+        }
+    }
+    format!(
+        "default-src 'self'; img-src {}; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+        images.join(" ")
+    )
+}
+
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route(
@@ -142,8 +181,31 @@ fn asset(content_type: &'static str, body: &'static [u8]) -> impl IntoResponse {
         header::REFERRER_POLICY,
         HeaderValue::from_static("no-referrer"),
     );
-    headers.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(
-        "default-src 'self'; img-src 'self' data: https://tile.openstreetmap.org; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
-    ));
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        CSP.get().cloned().unwrap_or_else(|| {
+            HeaderValue::from_static(
+                "default-src 'self'; img-src 'self' data: https://tile.openstreetmap.org; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+            )
+        }),
+    );
     (headers, body)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn media_stacks_open_their_image_hosts() {
+        let mut config: crate::config::Config =
+            toml::from_str(include_str!("../examples/config.toml")).unwrap();
+        let csp = policy(&config);
+        assert!(csp.contains(
+            "img-src 'self' data: https://tile.openstreetmap.org https://image.tmdb.org"
+        ));
+        assert!(csp.contains("https://tv.example.org"));
+        config.media.clear();
+        assert!(!policy(&config).contains("tmdb"));
+    }
 }
