@@ -712,8 +712,8 @@ button.task-body:hover .task-content { color: var(--lime); }
 .play-badge .icon { width: 1.35rem; height: 1.35rem; fill: currentColor; }
 .media-card.playable:hover .play-badge, .media-card.playable:focus-visible .play-badge { opacity: 1; transform: scale(1); }
 @media (hover: none) { .media-card.playable .play-badge { opacity: .9; transform: scale(.85); } }
-dialog.player { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: #000; color: var(--text); overflow: hidden; }
-dialog.player::backdrop { background: #000; }
+dialog.player { position: fixed; inset: 0; z-index: 40; width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: #000; color: var(--text); overflow: hidden; outline: none; }
+html.player-open, html.player-open body { overflow: hidden; }
 .player-stage { position: relative; width: 100%; height: 100%; display: grid; place-items: center; }
 .player-stage video { width: 100%; height: 100%; object-fit: contain; background: #000; }
 dialog.player:not(.awake) { cursor: none; }

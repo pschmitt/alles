@@ -1615,6 +1615,7 @@ class Player {
   constructor() {
     this.dialog = node("dialog", null, "player");
     this.dialog.setAttribute("aria-label", "Video player");
+    this.dialog.tabIndex = -1;
     this.video = node("video");
     this.video.playsInline = true;
     this.video.preload = "auto";
@@ -1698,7 +1699,7 @@ class Player {
     video.addEventListener("dblclick", () => this.fullscreen());
     this.stage.addEventListener("pointermove", () => this.wake());
     this.stage.addEventListener("pointerdown", () => this.wake());
-    this.dialog.addEventListener("cancel", event => { event.preventDefault(); if (document.fullscreenElement) void document.exitFullscreen(); else void this.close(); });
+    this.dialog.addEventListener("cancel", event => { event.preventDefault(); void this.close(); });
     this.dialog.addEventListener("keydown", event => this.key(event));
     document.addEventListener("fullscreenchange", this.onFullscreen = () => this.dialog.classList.toggle("full", !!document.fullscreenElement));
     window.addEventListener("pagehide", this.onHide = () => void this.report(true));
@@ -1753,7 +1754,12 @@ class Player {
   }
 
   async open(request, item) {
-    this.dialog.showModal();
+    // Not showModal(): the top layer would hide overlays that browser
+    // extensions (volume scrollers and the like) add to the page.
+    this.dialog.show();
+    document.documentElement.classList.add("player-open");
+    $("#app").inert = true;
+    this.dialog.focus({preventScroll: true});
     this.dialog.classList.add("buffering");
     this.wake();
     try {
@@ -1965,6 +1971,7 @@ class Player {
       ArrowUp: () => { this.video.volume = Math.min(1, this.video.volume + 0.1); this.video.muted = false; },
       ArrowDown: () => { this.video.volume = Math.max(0, this.video.volume - 0.1); },
       f: () => void this.fullscreen(), m: () => { this.video.muted = !this.video.muted; },
+      Escape: () => { if (document.fullscreenElement) void document.exitFullscreen(); else void this.close(); },
       c: () => {
         const text = this.playback?.subtitles.filter(s => s.url) ?? [];
         if (!text.length) return;
@@ -2021,6 +2028,8 @@ class Player {
     if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
     this.dialog.close();
     this.dialog.remove();
+    document.documentElement.classList.remove("player-open");
+    $("#app").inert = false;
     if (view === "tv") void loadTv().then(() => { if (view === "tv") render(); }).catch(() => {});
   }
 }
