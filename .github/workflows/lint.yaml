@@ -17,6 +17,8 @@ jobs:
     with:
       project-directory: android
       ktfmt-flake-ref: ./android#ktfmt
+      # No baseline: lintDebug must pass clean.
+      lint-baseline-path: ''
     secrets: inherit
     permissions:
       contents: write
