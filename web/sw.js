@@ -1,4 +1,4 @@
-const cacheName = "alles-shell-v2";
+const cacheName = "alles-shell-v3";
 const shell = ["/", "/app.js", "/app.css", "/brand.ttf", "/icon.svg", "/manifest.webmanifest"];
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(shell)));

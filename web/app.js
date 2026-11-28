@@ -359,15 +359,151 @@ function renderAdmin() {
   panel.append(node("h1", "Admin"), select, node("h2", "Push notification"), form, node("h2", "Location requests"), request, list);
   renderSent();
 }
+const tileSize = 256;
+const equatorMeters = 40075016.686;
+const maxMapZoom = 16;
+
+function locationMap(request) {
+  const accuracy = request.accuracy;
+  if (Math.abs(request.latitude) > 85.05112878) {
+    return node("p", "This location is outside the basemap’s coverage.", "muted");
+  }
+  const radians = request.latitude * Math.PI / 180;
+  const latitudeMeters = equatorMeters * Math.cos(radians);
+  const details = node("details", null, "location-map");
+  const summary = node("summary", "Show map");
+  const controls = node("div", null, "location-map-controls");
+  const canvas = node("canvas");
+  canvas.width = 640;
+  canvas.height = 320;
+  canvas.setAttribute("role", "img");
+  canvas.setAttribute("aria-label", "Map of the reported location and its accuracy radius");
+  const message = node("span", null, "muted");
+  message.setAttribute("role", "status");
+  const credit = node("a", "© OpenStreetMap contributors");
+  credit.href = "https://www.openstreetmap.org/copyright";
+  credit.target = "_blank";
+  credit.rel = "noopener noreferrer";
+
+  const minimumZoom = 1;
+  let zoom = Math.max(minimumZoom, Math.min(maxMapZoom,
+    Math.floor(Math.log2((latitudeMeters * 100) / (tileSize * Math.max(1, accuracy))))
+  ));
+  let generation = 0;
+  const zoomOut = node("button", "Zoom out");
+  const zoomIn = node("button", "Zoom in");
+  zoomOut.type = zoomIn.type = "button";
+  zoomOut.onclick = () => { zoom -= 1; draw(); };
+  zoomIn.onclick = () => { zoom += 1; draw(); };
+  controls.append(zoomOut, zoomIn, message, credit);
+  details.append(summary, canvas, controls);
+  details.addEventListener("toggle", () => {
+    summary.textContent = details.open ? "Hide map" : "Show map";
+    if (details.open) draw();
+    else generation += 1;
+  });
+
+  function draw() {
+    zoomOut.disabled = zoom <= minimumZoom;
+    zoomIn.disabled = zoom >= maxMapZoom;
+    const repaint = ++generation;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      message.textContent = "Map unavailable.";
+      return;
+    }
+    const count = 2 ** zoom;
+    const scale = count * tileSize;
+    const x = ((request.longitude + 180) / 360) * scale;
+    const y = (1 - Math.asinh(Math.tan(radians)) / Math.PI) * scale / 2;
+    const centerX = canvas.width / 2;
+    const centerY = canvas.height / 2;
+    const left = x - centerX;
+    const top = y - centerY;
+    const tiles = [];
+    for (let row = Math.floor(top / tileSize); row < Math.ceil((top + canvas.height) / tileSize); row += 1) {
+      if (row < 0 || row >= count) continue;
+      for (let col = Math.floor(left / tileSize); col < Math.ceil((left + canvas.width) / tileSize); col += 1) {
+        tiles.push([col, row]);
+      }
+    }
+    ctx.fillStyle = "#30352d";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    message.textContent = "Loading map…";
+    let remaining = tiles.length;
+    let failed = 0;
+
+    function marker() {
+      ctx.beginPath();
+      ctx.arc(centerX, centerY, Math.max(1, accuracy * scale / latitudeMeters), 0, 2 * Math.PI);
+      ctx.fillStyle = "rgba(36, 101, 207, .21)";
+      ctx.fill();
+      ctx.strokeStyle = "#2465cf";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(centerX, centerY, 6, 0, 2 * Math.PI);
+      ctx.fillStyle = "#123f88";
+      ctx.fill();
+      ctx.strokeStyle = "#fff";
+      ctx.stroke();
+    }
+
+    for (const [col, row] of tiles) {
+      const tile = new Image();
+      tile.referrerPolicy = "origin";
+      const complete = loaded => {
+        if (generation !== repaint || !details.open || !details.isConnected) return;
+        if (loaded) {
+          ctx.drawImage(tile, Math.round(col * tileSize - left), Math.round(row * tileSize - top));
+        } else {
+          failed += 1;
+        }
+        remaining -= 1;
+        if (remaining === 0) {
+          if (failed < tiles.length) marker();
+          message.textContent = failed === tiles.length ? "Map unavailable." : failed ? "Some map tiles could not load." : "";
+        }
+      };
+      tile.onload = () => complete(true);
+      tile.onerror = () => complete(false);
+      const wrappedCol = ((col % count) + count) % count;
+      tile.src = `https://tile.openstreetmap.org/${zoom}/${wrappedCol}/${row}.png`;
+    }
+  }
+
+  return details;
+}
+
 function renderSent() {
   const list = $("#sent-requests");
   if (!list) return;
+  const activeRequests = sentRequests.filter(request => request.expiresAt > Date.now());
+  const signature = JSON.stringify(activeRequests);
+  if (list.requestSignature === signature) return;
+  list.requestSignature = signature;
   list.replaceChildren();
-  for (const request of sentRequests) {
-    const place = request.status === "shared"
-      ? `${request.latitude.toFixed(5)}, ${request.longitude.toFixed(5)} (±${Math.round(request.accuracy)} m)`
-      : request.status;
-    list.append(node("p", `${request.recipient} · ${place}`, "row"));
+  for (const request of activeRequests) {
+    const item = node("div", null, "location-result");
+    const header = node("div", null, "row");
+    if (request.status === "shared") {
+      const accuracy = request.accuracy >= 1000
+        ? `${(request.accuracy / 1000).toFixed(1)} km`
+        : `${Math.round(request.accuracy)} m`;
+      header.append(node("strong", request.recipient), node("span", `Approximate · ±${accuracy}`, "muted"));
+      item.append(header, locationMap(request));
+    } else {
+      header.append(node("strong", request.recipient), node("span", request.status, "muted"));
+      item.append(header);
+    }
+    list.append(item);
+  }
+  clearTimeout(list.expiryTimer);
+  if (activeRequests.length) {
+    const nextExpiry = Math.min(...activeRequests.map(request => request.expiresAt));
+    list.expiryTimer = setTimeout(() => {
+      if (list.isConnected) renderSent();
+    }, Math.max(0, nextExpiry - Date.now()) + 20);
   }
 }
 

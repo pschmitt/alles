@@ -18,5 +18,7 @@ location from an Alles user. Android links to the same tab.
 
 Location requests are answered by Alles for Android after the recipient
 enables automatic sharing on their device. A request expires after 15 minutes.
-The requesting administrator can see the result until expiration. Location
-coordinates are kept out of push payloads and live events.
+Open **Show map** on a shared result to view the reported position and its
+accuracy radius until the request expires. The browser fetches tiles for the
+surrounding area from OpenStreetMap. Alles draws the reported point locally.
+Location coordinates stay out of push payloads and live events.
