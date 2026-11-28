@@ -179,3 +179,28 @@ class UpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         }
     }
 }
+
+/**
+ * After a reboot or an app update (including one installed from an Update now button) Android has
+ * stopped the app: bring back the chosen notification delivery without waiting for it to be opened.
+ */
+class StartupReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (
+            intent.action != Intent.ACTION_BOOT_COMPLETED &&
+                intent.action != Intent.ACTION_MY_PACKAGE_REPLACED
+        )
+            return
+        val session = AllesApplication.from(context).repository.session
+        if (session.token.value == null) return
+        if (
+            session.directNotifications &&
+                NotificationManagerCompat.from(context).areNotificationsEnabled()
+        ) {
+            DirectNotificationService.start(context)
+        } else {
+            Push.ensureRegistered(context)
+        }
+        dev.pschmitt.alles.sync.SyncWorker.kick(context)
+    }
+}
