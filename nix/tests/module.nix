@@ -10,25 +10,29 @@ pkgs.testers.runNixOSTest {
   name = "alles-module";
   nodes.machine = {
     imports = [ module ];
-    services.alles = {
-      enable = true;
-      inherit package;
+    services = {
+      alles = {
+        enable = true;
+        inherit package;
+        nginx = {
+          enable = true;
+          hostName = "alles.example.org";
+        };
+        settings = {
+          public_url = "https://alles.example.org";
+          oidc = {
+            issuer = "https://auth.example.org";
+            client_id = "alles";
+            client_secret_file = "/etc/alles-test/oidc-secret";
+          };
+          users.tester.display_name = "Tester";
+        };
+      };
       nginx = {
         enable = true;
-        hostName = "alles.example.org";
-      };
-      settings = {
-        public_url = "https://alles.example.org";
-        oidc = {
-          issuer = "https://auth.example.org";
-          client_id = "alles";
-          client_secret_file = "/etc/alles-test/oidc-secret";
-        };
-        users.tester.display_name = "Tester";
+        virtualHosts."alles.example.org".forceSSL = false;
       };
     };
-    services.nginx.enable = true;
-    services.nginx.virtualHosts."alles.example.org".forceSSL = false;
     networking.hosts."127.0.0.1" = [ "alles.example.org" ];
     environment.etc."alles-test/oidc-secret" = {
       text = "not-a-real-secret";
