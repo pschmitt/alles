@@ -2,6 +2,7 @@ package dev.pschmitt.alles
 
 import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -9,9 +10,16 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
 import dev.pschmitt.alles.auth.SignIn
+import dev.pschmitt.alles.push.DirectNotificationService
 import dev.pschmitt.alles.push.Push
 import dev.pschmitt.alles.ui.AllesRoot
 import dev.pschmitt.alles.ui.theme.AllesTheme
@@ -23,8 +31,48 @@ class MainActivity : ComponentActivity() {
     private val deepLink = MutableStateFlow<Uri?>(null)
     private val signInError = MutableStateFlow<String?>(null)
 
+    private var showNotificationSettings by mutableStateOf(false)
+    private var permissionForDirect = false
+
     private val notificationPermission =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { Push.setUp(this) }
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) applyNotificationMode(permissionForDirect)
+        }
+
+    private fun canPostNotifications(): Boolean =
+        Build.VERSION.SDK_INT < 33 ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
+
+    private fun selectNotificationMode(direct: Boolean) {
+        showNotificationSettings = false
+        if (canPostNotifications()) {
+            applyNotificationMode(direct)
+        } else {
+            permissionForDirect = direct
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    private fun applyNotificationMode(direct: Boolean) {
+        val session = AllesApplication.from(this).repository.session
+        if (session.token.value == null) return
+        session.directNotifications = direct
+        if (direct) {
+            DirectNotificationService.start(this)
+        } else {
+            DirectNotificationService.stop(this)
+            Push.setUp(this)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val session = AllesApplication.from(this).repository.session
+        if (session.token.value != null && session.directNotifications && canPostNotifications()) {
+            DirectNotificationService.start(this)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
@@ -38,18 +86,29 @@ class MainActivity : ComponentActivity() {
                     deepLink = deepLink,
                     signInError = signInError,
                     onSignIn = { SignIn.start(this, repository) },
-                    onNotifications = {
-                        if (
-                            Build.VERSION.SDK_INT >= 33 &&
-                                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
-                                    android.content.pm.PackageManager.PERMISSION_GRANTED
-                        ) {
-                            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        } else {
-                            Push.setUp(this)
-                        }
-                    },
+                    onNotifications = { showNotificationSettings = true },
                 )
+                if (showNotificationSettings) {
+                    AlertDialog(
+                        onDismissRequest = { showNotificationSettings = false },
+                        title = { Text("Notifications") },
+                        text = {
+                            Text(
+                                "Always-on delivery connects directly to Alles and keeps a status notification visible. UnifiedPush uses a distributor such as ntfy."
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(onClick = { selectNotificationMode(true) }) {
+                                Text("Always-on delivery")
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { selectNotificationMode(false) }) {
+                                Text("Use UnifiedPush")
+                            }
+                        },
+                    )
+                }
             }
         }
         handle(intent)
@@ -69,10 +128,10 @@ class MainActivity : ComponentActivity() {
                 when (val result = SignIn.complete(uri, repository)) {
                     is SignIn.Result.Success -> {
                         signInError.value = null
-                        if (Build.VERSION.SDK_INT >= 33) {
-                            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        if (repository.session.directNotifications && canPostNotifications()) {
+                            DirectNotificationService.start(this@MainActivity)
                         } else {
-                            Push.setUp(this@MainActivity)
+                            showNotificationSettings = true
                         }
                     }
                     is SignIn.Result.Failure -> signInError.value = result.message

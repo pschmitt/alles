@@ -37,6 +37,7 @@ pub fn router(state: AppState) -> Router {
             get(crate::chat::messages),
         )
         .route("/chat/messages", post(crate::chat::send))
+        .route("/notifications", get(crate::push::inbox))
         .route("/push/vapid", get(vapid))
         .route("/push/subscriptions", post(subscribe).delete(unsubscribe))
         .route("/notify", post(notify))
@@ -187,7 +188,7 @@ pub(crate) async fn deliver_notification(
             "title 1-200, body up to 2000 characters".into(),
         ));
     }
-    let users: Vec<String> = if req.users.is_empty() {
+    let mut users: Vec<String> = if req.users.is_empty() {
         state.config.users.keys().cloned().collect()
     } else {
         req.users
@@ -197,7 +198,14 @@ pub(crate) async fn deliver_notification(
             return Err(ApiError::BadRequest(format!("unknown user {user}")));
         }
     }
+    users.sort_unstable();
+    users.dedup();
     let payload = Payload::notification(req.title.clone(), req.body.clone(), req.tag, req.url);
+    let mut tx = state.db.begin().await?;
+    for user in &users {
+        crate::push::record(&mut *tx, user, &payload).await?;
+    }
+    tx.commit().await?;
     for user in &users {
         state.hub.to_user(
             user,

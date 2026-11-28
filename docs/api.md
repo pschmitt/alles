@@ -34,3 +34,8 @@ All `/api/v1` routes except `/auth/token` need `Authorization: Bearer
 | GET | `/api/v1/admin/location` | Admin. Lists the caller's unexpired requests and any shared coordinates. |
 | GET | `/api/v1/location/requests` | Recipient. Lists the caller's pending, unexpired requests. |
 | POST | `/api/v1/location/requests/{id}` | Recipient. Takes `decision` as `decline` or `share`. Sharing requires `latitude`, `longitude`, and `accuracy` in meters. |
+
+`GET /api/v1/notifications?after=<id>` returns the signed-in user's pending
+notification inbox in batches of up to 100, ordered by id. Each entry contains
+an `id` and a `payload` with the same shape as a push notification. Pass the
+last processed id as the next cursor. Entries expire after six hours.

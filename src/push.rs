@@ -9,7 +9,7 @@ use anyhow::Context;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use p256::ecdsa::{Signature, SigningKey, signature::Signer};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 use tokio::sync::OnceCell;
 use web_push_native::{Auth, WebPushBuilder};
@@ -249,6 +249,82 @@ impl Pusher {
                 Delivery::Failed
             }
             Err(_) => Delivery::Failed,
+        }
+    }
+}
+
+/// Persist a short-lived copy before notifying any connected clients.
+pub async fn record<'e>(
+    executor: impl sqlx::Executor<'e, Database = sqlx::Sqlite>,
+    username: &str,
+    payload: &Payload,
+) -> anyhow::Result<()> {
+    let now = now_ms();
+    // The allow list can contain users who have not signed in yet.
+    sqlx::query(
+        "INSERT INTO notifications (username, payload, expires_at)
+                     SELECT username, ?, ? FROM users WHERE username = ?",
+    )
+    .bind(serde_json::to_string(payload)?)
+    .bind(now + PUSH_TTL.as_millis() as i64)
+    .bind(username)
+    .execute(executor)
+    .await?;
+    Ok(())
+}
+
+#[derive(Deserialize)]
+pub struct InboxQuery {
+    #[serde(default)]
+    after: i64,
+}
+
+#[derive(Serialize)]
+pub struct InboxEntry {
+    id: i64,
+    payload: serde_json::Value,
+}
+
+pub async fn inbox(
+    axum::extract::State(state): axum::extract::State<crate::state::AppState>,
+    user: crate::auth::CurrentUser,
+    axum::extract::Query(query): axum::extract::Query<InboxQuery>,
+) -> crate::error::ApiResult<impl axum::response::IntoResponse> {
+    let rows: Vec<(i64, String)> = sqlx::query_as(
+        "SELECT id, payload FROM notifications
+         WHERE username = ? AND id > ? AND expires_at > ? ORDER BY id LIMIT 100",
+    )
+    .bind(user.username)
+    .bind(query.after)
+    .bind(now_ms())
+    .fetch_all(&state.db)
+    .await?;
+    let entries = rows
+        .into_iter()
+        .map(|(id, payload)| {
+            Ok(InboxEntry {
+                id,
+                payload: serde_json::from_str(&payload)?,
+            })
+        })
+        .collect::<Result<Vec<_>, serde_json::Error>>()
+        .map_err(anyhow::Error::from)?;
+    Ok((
+        [(axum::http::header::CACHE_CONTROL, "no-store")],
+        axum::Json(entries),
+    ))
+}
+
+pub async fn prune_notifications(db: SqlitePool) {
+    let mut timer = tokio::time::interval(Duration::from_secs(60));
+    loop {
+        timer.tick().await;
+        if let Err(error) = sqlx::query("DELETE FROM notifications WHERE expires_at <= ?")
+            .bind(now_ms())
+            .execute(&db)
+            .await
+        {
+            tracing::warn!(%error, "pruning notifications failed");
         }
     }
 }

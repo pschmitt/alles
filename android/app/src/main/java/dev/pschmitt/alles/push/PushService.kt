@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -33,6 +34,7 @@ class PushService : UnifiedPushService() {
         get() = AllesApplication.from(this)
 
     override fun onNewEndpoint(endpoint: PushEndpoint, instance: String) {
+        if (app.repository.session.directNotifications) return
         val keys = endpoint.pubKeySet ?: return
         app.scope.launch {
             runCatching {
@@ -55,7 +57,8 @@ class PushService : UnifiedPushService() {
                 }
                 .getOrNull() ?: return
         SyncWorker.kick(this)
-        if (payload.type == "notification") Notifications.show(this, payload)
+        if (payload.type == "notification" && !app.repository.session.directNotifications)
+            Notifications.show(this, payload)
     }
 
     override fun onRegistrationFailed(reason: FailedReason, instance: String) {
@@ -71,12 +74,14 @@ class PushService : UnifiedPushService() {
 object Push {
     /** Register with the saved distributor (no UI). */
     fun ensureRegistered(context: Context) {
+        if (AllesApplication.from(context).repository.session.directNotifications) return
         if (UnifiedPush.getAckDistributor(context) == null) return
         register(context)
     }
 
     /** After sign-in: pick the current or default distributor, then register. */
     fun setUp(activity: Activity) {
+        if (AllesApplication.from(activity).repository.session.directNotifications) return
         if (UnifiedPush.getDistributors(activity).isEmpty()) {
             Toast.makeText(
                     activity,
@@ -106,8 +111,11 @@ object Push {
 object Notifications {
     fun show(context: Context, payload: PushPayload) {
         if (
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
-                PackageManager.PERMISSION_GRANTED
+            Build.VERSION.SDK_INT >= 33 &&
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS,
+                ) != PackageManager.PERMISSION_GRANTED
         )
             return
         val intent =

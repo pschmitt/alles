@@ -27,11 +27,15 @@ class AllesApplication : Application() {
 
     private lateinit var live: LiveUpdates
 
+    lateinit var notificationInbox: dev.pschmitt.alles.push.NotificationInbox
+        private set
+
     override fun onCreate() {
         super.onCreate()
         val session = SessionStore(this)
         repository = Repository(this, AllesDatabase.open(this), AllesApi(session), session)
         live = LiveUpdates(repository, scope)
+        notificationInbox = dev.pschmitt.alles.push.NotificationInbox(this, repository)
         createChannels()
         SyncWorker.schedule(this)
         // Live events only while the app is visible; pushes cover the rest.

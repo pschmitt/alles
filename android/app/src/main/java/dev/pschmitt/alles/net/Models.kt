@@ -180,3 +180,5 @@ data class LocationResponse(
     val longitude: Double? = null,
     val accuracy: Float? = null,
 )
+
+@Serializable data class InboxEntry(val id: Long, val payload: PushPayload)

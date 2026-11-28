@@ -198,10 +198,13 @@ class AllesApi(private val session: SessionStore) {
             json.decodeFromString<StreamEvent>(data)
         }
 
+    suspend fun notifications(after: Long): List<InboxEntry> =
+        get("/api/v1/notifications?after=$after")
+
     /** Live events while the app is in the foreground. */
     fun events(): Flow<LiveEvent> =
         sse(Request.Builder().url(url("/api/v1/events")).build()) { type, data ->
-            if (type == "hello") null else json.decodeFromString<LiveEvent>(data)
+            if (type == "hello") LiveEvent("hello") else json.decodeFromString<LiveEvent>(data)
         }
 
     private fun <T : Any> sse(request: Request, parse: (String?, String) -> T?): Flow<T> =

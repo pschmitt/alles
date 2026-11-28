@@ -21,8 +21,10 @@ import java.util.concurrent.TimeUnit
  */
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        val repository = AllesApplication.from(applicationContext).repository
+        val app = AllesApplication.from(applicationContext)
+        val repository = app.repository
         if (repository.session.token.value == null) return Result.success()
+        app.notificationInbox.drain()
         val flushed = repository.flush()
         val refreshed = repository.refresh()
         return if (flushed && refreshed) Result.success() else Result.retry()

@@ -311,19 +311,20 @@ async fn generate(
         })
         .await
         .is_ok();
-    if !delivered && !state.hub.is_live(&username) {
+    if !delivered {
         let preview: String = message.content.chars().take(140).collect();
-        state
-            .push
-            .send_to_user(
-                &username,
-                &Payload::notification(
-                    "Hermes".into(),
-                    preview,
-                    Some(format!("chat-{conversation_id}")),
-                    Some(format!("alles://chat/{conversation_id}")),
-                ),
-            )
-            .await;
+        let payload = Payload::notification(
+            "Hermes".into(),
+            preview,
+            Some(format!("chat-{conversation_id}")),
+            Some(format!("alles://chat/{conversation_id}")),
+        );
+        match crate::push::record(&state.db, &username, &payload).await {
+            Ok(()) => state.hub.to_user(&username, Event::NotificationQueued),
+            Err(error) => tracing::warn!(%error, "queuing Hermes notification failed"),
+        }
+        if !state.hub.is_live(&username) {
+            state.push.send_to_user(&username, &payload).await;
+        }
     }
 }

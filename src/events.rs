@@ -29,6 +29,8 @@ pub enum Event {
     },
     /// A notification an automation sent.
     Notification { title: String, body: String },
+    /// A background chat reply is available in the device inbox.
+    NotificationQueued,
 }
 
 impl Event {
@@ -38,6 +40,7 @@ impl Event {
             Self::HomeState { .. } => "home_state",
             Self::ChatMessage { .. } => "chat_message",
             Self::Notification { .. } => "notification",
+            Self::NotificationQueued => "notification_queued",
         }
     }
 }

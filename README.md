@@ -34,8 +34,8 @@ when the network returns.
   and queues actions in an outbox with client-generated ids, so a retried
   upload never runs twice. See [docs/sync.md](docs/sync.md).
 - **Server pushes**: live events over SSE while the app is open, encrypted
-  Web Push (RFC 8291, VAPID) through UnifiedPush otherwise, and
-  `POST /api/v1/notify` for automations. See [docs/push.md](docs/push.md).
+  Web Push through UnifiedPush or opt-in direct Android delivery in the
+  background, plus `POST /api/v1/notify` for automations. [Push](docs/push.md)
 - **Web app**: briefing, shortcuts, tasks, and chat at the server URL, with an
   offline dashboard and browser notifications. [Web and admin](docs/web.md)
 - **Admin tools**: send a push to selected users and request a location they can

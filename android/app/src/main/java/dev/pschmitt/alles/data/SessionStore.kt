@@ -44,6 +44,7 @@ class SessionStore(context: Context) {
         prefs.edit {
             remove(KEY_TOKEN)
             remove(KEY_PUSH_ENDPOINT)
+            remove(KEY_NOTIFICATION_CURSOR)
         }
         _token.value = null
     }
@@ -67,6 +68,14 @@ class SessionStore(context: Context) {
         remove(KEY_VERIFIER)
         remove(KEY_STATE)
     }
+
+    var directNotifications: Boolean
+        get() = prefs.getBoolean(KEY_DIRECT_NOTIFICATIONS, false)
+        set(value) = prefs.edit { putBoolean(KEY_DIRECT_NOTIFICATIONS, value) }
+
+    var notificationCursor: Long
+        get() = prefs.getLong(KEY_NOTIFICATION_CURSOR, 0)
+        set(value) = prefs.edit { putLong(KEY_NOTIFICATION_CURSOR, value) }
 
     var pushEndpoint: String?
         get() = prefs.getString(KEY_PUSH_ENDPOINT, null)
@@ -120,6 +129,8 @@ class SessionStore(context: Context) {
         const val KEY_SERVER = "server_url"
         const val KEY_VERIFIER = "pkce_verifier"
         const val KEY_STATE = "pkce_state"
+        const val KEY_DIRECT_NOTIFICATIONS = "direct_notifications"
+        const val KEY_NOTIFICATION_CURSOR = "notification_cursor"
         const val KEY_PUSH_ENDPOINT = "push_endpoint"
     }
 }

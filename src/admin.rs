@@ -101,24 +101,27 @@ async fn request(
     let inserted = sqlx::query("INSERT OR IGNORE INTO location_requests (id, requester, recipient, created_at, expires_at) VALUES (?, ?, ?, ?, ?)")
         .bind(&id).bind(&user.username).bind(&req.recipient).bind(now).bind(now + REQUEST_DURATION_MS)
         .execute(&mut *tx).await?.rows_affected();
-    tx.commit().await?;
     if inserted == 0 {
+        tx.commit().await?;
         return Ok(StatusCode::ACCEPTED);
     }
-    changed(&state, &req.recipient);
     let title = "Location requested".to_owned();
     let body = format!(
         "{} requested your location. Open Alles to respond.",
         state.config.users[&user.username].display_name
     );
-    state.hub.to_user(
-        &req.recipient,
-        Event::Notification {
-            title: title.clone(),
-            body: body.clone(),
-        },
+    let payload = Payload::notification(
+        title.clone(),
+        body.clone(),
+        Some(id),
+        Some("alles://location".into()),
     );
-    let payload = Payload::notification(title, body, Some(id), Some("alles://location".into()));
+    crate::push::record(&mut *tx, &req.recipient, &payload).await?;
+    tx.commit().await?;
+    changed(&state, &req.recipient);
+    state
+        .hub
+        .to_user(&req.recipient, Event::Notification { title, body });
     state.push.send_to_user(&req.recipient, &payload).await;
     Ok(StatusCode::ACCEPTED)
 }
@@ -313,6 +316,39 @@ mod tests {
         let status = reply.status();
         let body = to_bytes(reply.into_body(), 64 * 1024).await.unwrap();
         (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
+    }
+
+    #[tokio::test]
+    async fn notification_inbox_is_scoped_and_replayable() {
+        let state = setup().await;
+        let app = crate::api::router(state.clone());
+        let payload = json!({"users":["alice","alice"],"title":"Test","body":"Message"});
+        let (status, _) = send(&app, Method::POST, "/api/v1/admin/notify", "admin", payload).await;
+        assert_eq!(status, StatusCode::ACCEPTED);
+        let path = "/api/v1/notifications";
+        let (_, bob) = send(&app, Method::GET, path, "bob", Value::Null).await;
+        assert_eq!(bob, json!([]));
+        let (_, alice) = send(&app, Method::GET, path, "alice", Value::Null).await;
+        assert_eq!(alice.as_array().unwrap().len(), 1);
+        assert_eq!(alice[0]["payload"]["title"], "Test");
+        let cursor = alice[0]["id"].as_i64().unwrap();
+        let (_, replay) = send(&app, Method::GET, path, "alice", Value::Null).await;
+        assert_eq!(replay, alice);
+        let (_, caught_up) = send(
+            &app,
+            Method::GET,
+            &format!("{path}?after={cursor}"),
+            "alice",
+            Value::Null,
+        )
+        .await;
+        assert_eq!(caught_up, json!([]));
+        sqlx::query("UPDATE notifications SET expires_at = 0")
+            .execute(&state.db)
+            .await
+            .unwrap();
+        let (_, expired) = send(&app, Method::GET, path, "alice", Value::Null).await;
+        assert_eq!(expired, json!([]));
     }
 
     #[tokio::test]
