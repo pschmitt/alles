@@ -13,6 +13,10 @@ alles is two programs in one repository:
 
 - No heavy builds on workstations: run cargo, Gradle and `nix flake check` on
   a build host or let CI/Circus do it.
+- Keep the Android app and the web app in step: a feature, setting or flow
+  added to one goes into the other in the same change (or the commit says why
+  it cannot), with matching names and wording. Platform-only capabilities,
+  such as Shizuku updates or the Quick Settings tile, are the exception.
 - Server JSON is camelCase; the TOML config is snake_case. Keep
   `android/app/src/main/java/dev/pschmitt/alles/net/Models.kt` in step with
   the server's response types.
