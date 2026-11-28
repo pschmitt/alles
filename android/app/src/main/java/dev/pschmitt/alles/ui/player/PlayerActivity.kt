@@ -18,11 +18,13 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import dev.pschmitt.alles.AllesApplication
 import dev.pschmitt.alles.ui.theme.AllesTheme
 
 /** Full-screen video player for the TV tab: Media3 under custom Compose controls. */
+@androidx.annotation.OptIn(UnstableApi::class)
 class PlayerActivity : ComponentActivity() {
     private lateinit var session: PlayerSession
     private var inPip by mutableStateOf(false)

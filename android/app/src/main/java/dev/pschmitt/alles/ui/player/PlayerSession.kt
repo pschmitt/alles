@@ -15,6 +15,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import dev.pschmitt.alles.data.Repository
 import dev.pschmitt.alles.net.ApiException
@@ -35,6 +36,7 @@ data class UpNext(val item: TvItem, val ended: Boolean, val left: Int = 10)
  * One viewing: the Media3 player, the Alles stream token and everything the controls show. The same
  * flow as `class Player` in web/app.js.
  */
+@androidx.annotation.OptIn(UnstableApi::class)
 class PlayerSession(
     private val repository: Repository,
     private val scope: CoroutineScope,

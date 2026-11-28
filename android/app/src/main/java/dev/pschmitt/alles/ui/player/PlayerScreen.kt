@@ -80,6 +80,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import dev.pschmitt.alles.net.TvItem
@@ -100,11 +101,13 @@ private data class Flash(val forward: Boolean, val id: Int)
 
 private val speeds = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
 
+@androidx.annotation.OptIn(UnstableApi::class)
 private fun speedLabel(rate: Float) =
     if (rate == 1f) "Normal"
     else if (rate == rate.toInt().toFloat()) "${rate.toInt()}×" else "$rate×"
 
 /** 12:03, or 1:02:03 from an hour on. */
+@androidx.annotation.OptIn(UnstableApi::class)
 private fun clockTime(ms: Long): String {
     val seconds = (ms.coerceAtLeast(0) / 1000)
     val s = seconds % 60
@@ -113,12 +116,14 @@ private fun clockTime(ms: Long): String {
     return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
 }
 
+@androidx.annotation.OptIn(UnstableApi::class)
 private fun openUrl(context: Context, url: String) {
     if (url.isBlank()) return
     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
 }
 
 /** The same player as the web app (web/app.js "Player"): black stage, lime accent. */
+@androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 fun PlayerScreen(
     session: PlayerSession,
@@ -323,6 +328,7 @@ fun PlayerScreen(
     }
 }
 
+@androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 private fun SeekFlash(flash: Flash) {
     val alpha = remember { Animatable(0f) }
@@ -350,6 +356,7 @@ private fun SeekFlash(flash: Flash) {
     }
 }
 
+@androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 private fun Controls(
     session: PlayerSession,
@@ -523,6 +530,7 @@ private fun Controls(
     }
 }
 
+@androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 private fun PlayerButton(
     icon: ImageVector,
@@ -543,6 +551,7 @@ private fun PlayerButton(
 }
 
 /** Buffered (lighter) and played (lime) parts and a draggable knob. */
+@androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 private fun SeekBar(
     position: Long,
@@ -607,6 +616,7 @@ private fun SeekBar(
 }
 
 /** A menu above the controls, anchored bottom right, with a check on the current choice. */
+@androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 private fun MenuSheet(
     title: String,
@@ -676,6 +686,7 @@ private fun MenuSheet(
 }
 
 /** The next episode: before the end "Play next", after it "Play now · 10" counting down. */
+@androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 private fun UpNextCard(
     up: UpNext,
@@ -745,6 +756,7 @@ private fun UpNextCard(
     }
 }
 
+@androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 private fun ErrorCard(
     message: String,
