@@ -1,10 +1,33 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["config:recommended"],
+  "extends": ["config:recommended", ":semanticCommits"],
+  "labels": ["dependencies"],
+  "rebaseWhen": "conflicted",
   "packageRules": [
     {
       "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
       "automerge": true
+    },
+    {
+      "description": "KSP is released per Kotlin version; bump them together.",
+      "groupName": "kotlin",
+      "matchPackageNames": ["/org.jetbrains.kotlin.*/", "/com.google.devtools.ksp/"]
+    },
+    {
+      "description": "Compose 1.13 needs compileSdk 37.1; the Android dev shell (android/flake.nix, ci-workflows devshells) provides 37.0. Lift together with the SDK bump.",
+      "matchPackageNames": ["/^androidx.compose.(animation|foundation|runtime|ui)/"],
+      "allowedVersions": "<1.13"
+    },
+    {
+      "description": "material3 1.5 depends on Compose 1.13 (see above).",
+      "matchPackageNames": ["androidx.compose.material3:material3"],
+      "allowedVersions": "<1.5"
+    },
+    {
+      "description": "One PR for all Rust minor and patch updates (one Cargo.lock).",
+      "matchManagers": ["cargo"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "rust minor and patch"
     }
   ],
   "nix": {
