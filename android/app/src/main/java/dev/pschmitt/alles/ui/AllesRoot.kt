@@ -95,7 +95,7 @@ private fun Main(
         deepLink.value = null
     }
 
-    if (showLocations) LocationRequestsDialog(repository.api) { showLocations = false }
+    if (showLocations) LocationRequestsDialog(repository.session) { showLocations = false }
     if (showUpdates) dev.pschmitt.alles.update.UpdateDialog { showUpdates = false }
 
     Box(Modifier.fillMaxSize()) {

@@ -16,8 +16,7 @@ file to grant admin access. Admin access defaults to off and is checked on
 every admin API request. The Admin tab can send notifications and request a
 location from an Alles user. Android links to the same tab.
 
-The recipient can share their current location or decline on the web or in
-Android. Android asks for coarse location permission after the recipient
-chooses **Share location**. A request expires after 15 minutes. The result
-remains available to the requesting administrator until expiration. Location
+Location requests are answered by Alles for Android after the recipient
+enables automatic sharing on their device. A request expires after 15 minutes.
+The requesting administrator can see the result until expiration. Location
 coordinates are kept out of push payloads and live events.

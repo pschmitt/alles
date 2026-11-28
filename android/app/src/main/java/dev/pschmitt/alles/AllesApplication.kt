@@ -34,7 +34,7 @@ class AllesApplication : Application() {
         super.onCreate()
         val session = SessionStore(this)
         repository = Repository(this, AllesDatabase.open(this), AllesApi(session), session)
-        live = LiveUpdates(repository, scope)
+        live = LiveUpdates(this, repository, scope)
         notificationInbox = dev.pschmitt.alles.push.NotificationInbox(this, repository)
         createChannels()
         SyncWorker.schedule(this)

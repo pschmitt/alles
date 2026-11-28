@@ -170,10 +170,21 @@ impl Pusher {
     /// Push to every registered device of `username`. Failures are logged;
     /// subscriptions the push service reports gone are deleted.
     pub async fn send_to_user(&self, username: &str, payload: &Payload) {
+        self.deliver(username, payload, false).await;
+    }
+
+    pub async fn send_to_android(&self, username: &str, payload: &Payload) {
+        self.deliver(username, payload, true).await;
+    }
+
+    async fn deliver(&self, username: &str, payload: &Payload, android_only: bool) {
         let rows: Vec<(i64, String, Vec<u8>, Vec<u8>)> = match sqlx::query_as(
-            "SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE username = ?",
+            "SELECT p.id, p.endpoint, p.p256dh, p.auth FROM push_subscriptions p
+             JOIN sessions s ON s.id = p.session_id
+             WHERE p.username = ? AND (NOT ? OR s.device_name != 'Alles Web')",
         )
         .bind(username)
+        .bind(android_only)
         .fetch_all(&self.db)
         .await
         {

@@ -328,7 +328,7 @@ private fun ProfileButton(
             )
             listOf(
                     "Notifications" to onNotifications,
-                    "Location requests" to onLocations,
+                    "Location sharing" to onLocations,
                     "App updates" to onUpdates,
                 )
                 .forEach { (title, action) ->

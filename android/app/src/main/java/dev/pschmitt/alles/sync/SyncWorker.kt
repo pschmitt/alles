@@ -24,10 +24,11 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val app = AllesApplication.from(applicationContext)
         val repository = app.repository
         if (repository.session.token.value == null) return Result.success()
+        val shared = LocationSharing.answerPending(applicationContext, repository)
         app.notificationInbox.drain()
         val flushed = repository.flush()
         val refreshed = repository.refresh()
-        return if (flushed && refreshed) Result.success() else Result.retry()
+        return if (shared && flushed && refreshed) Result.success() else Result.retry()
     }
 
     companion object {

@@ -45,6 +45,7 @@ class SessionStore(context: Context) {
             remove(KEY_TOKEN)
             remove(KEY_PUSH_ENDPOINT)
             remove(KEY_NOTIFICATION_CURSOR)
+            remove(KEY_AUTO_LOCATION)
         }
         _token.value = null
     }
@@ -68,6 +69,10 @@ class SessionStore(context: Context) {
         remove(KEY_VERIFIER)
         remove(KEY_STATE)
     }
+
+    var automaticLocationSharing: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_LOCATION, false)
+        set(value) = prefs.edit { putBoolean(KEY_AUTO_LOCATION, value) }
 
     var directNotifications: Boolean
         get() = prefs.getBoolean(KEY_DIRECT_NOTIFICATIONS, false)
@@ -129,6 +134,7 @@ class SessionStore(context: Context) {
         const val KEY_SERVER = "server_url"
         const val KEY_VERIFIER = "pkce_verifier"
         const val KEY_STATE = "pkce_state"
+        const val KEY_AUTO_LOCATION = "automatic_location_sharing"
         const val KEY_DIRECT_NOTIFICATIONS = "direct_notifications"
         const val KEY_NOTIFICATION_CURSOR = "notification_cursor"
         const val KEY_PUSH_ENDPOINT = "push_endpoint"

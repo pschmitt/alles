@@ -107,7 +107,7 @@ async fn request(
     }
     let title = "Location requested".to_owned();
     let body = format!(
-        "{} requested your location. Open Alles to respond.",
+        "{} requested your location from Alles for Android.",
         state.config.users[&user.username].display_name
     );
     let payload = Payload::notification(
@@ -119,10 +119,15 @@ async fn request(
     crate::push::record(&mut *tx, &req.recipient, &payload).await?;
     tx.commit().await?;
     changed(&state, &req.recipient);
-    state
-        .hub
-        .to_user(&req.recipient, Event::Notification { title, body });
-    state.push.send_to_user(&req.recipient, &payload).await;
+    state.hub.to_user(
+        &req.recipient,
+        Event::Notification {
+            title,
+            body,
+            url: payload.url.clone(),
+        },
+    );
+    state.push.send_to_android(&req.recipient, &payload).await;
     Ok(StatusCode::ACCEPTED)
 }
 

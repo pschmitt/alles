@@ -1,169 +1,112 @@
 package dev.pschmitt.alles.ui
 
 import android.Manifest
-import android.annotation.SuppressLint
-import android.content.Context
-import android.content.pm.PackageManager
-import android.location.Location
-import android.location.LocationManager
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.core.content.ContextCompat
-import androidx.core.location.LocationManagerCompat
-import androidx.core.os.CancellationSignal as CompatCancellationSignal
-import dev.pschmitt.alles.net.AllesApi
-import dev.pschmitt.alles.net.LocationRequest
-import dev.pschmitt.alles.net.LocationResponse
-import kotlin.coroutines.resume
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withTimeoutOrNull
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import dev.pschmitt.alles.data.SessionStore
+import dev.pschmitt.alles.sync.LocationSharing
+import dev.pschmitt.alles.sync.SyncWorker
 
 @Composable
-fun LocationRequestsDialog(api: AllesApi, dismiss: () -> Unit) {
+fun LocationRequestsDialog(session: SessionStore, dismiss: () -> Unit) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var requests by remember { mutableStateOf<List<LocationRequest>?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf<String?>(null) }
-    var permissionTarget by remember { mutableStateOf<String?>(null) }
+    var enabled by remember { mutableStateOf(session.automaticLocationSharing) }
+    var background by remember { mutableStateOf(LocationSharing.hasBackgroundPermission(context)) }
+    var permissionDenied by remember { mutableStateOf(false) }
 
-    fun respond(id: String, share: Boolean) {
-        busy = true
-        scope.launch {
-            try {
-                val response =
-                    if (share) {
-                        val location = withTimeoutOrNull(20_000) { currentLocation(context) }
-                        if (location == null) {
-                            message = "Could not get your location. Turn on location and try again."
-                            return@launch
-                        }
-                        LocationResponse(
-                            "share",
-                            location.latitude,
-                            location.longitude,
-                            location.accuracy,
-                        )
-                    } else {
-                        LocationResponse("decline")
-                    }
-                api.answerLocation(id, response)
-                requests = requests.orEmpty().filterNot { it.id == id }
-                message = if (share) "Location shared." else "Request declined."
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                message = "The request could not be answered. Check your connection or reopen it."
-            } finally {
-                busy = false
-            }
-        }
+    fun enable() {
+        session.automaticLocationSharing = true
+        enabled = true
+        permissionDenied = false
+        SyncWorker.kick(context)
     }
 
-    val permission =
-        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            val id = permissionTarget
-            permissionTarget = null
-            if (granted && id != null) respond(id, true)
-            else message = "Location permission is required to share."
+    val locationPermission =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+            if (it) enable() else permissionDenied = true
         }
-
-    LaunchedEffect(api) {
-        try {
-            requests = api.locationRequests()
-        } catch (error: CancellationException) {
-            throw error
-        } catch (_: Exception) {
-            message = "Could not load location requests."
+    val backgroundPermission =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+            background = it
+            if (it) SyncWorker.kick(context)
         }
+    LifecycleResumeEffect(Unit) {
+        background = LocationSharing.hasBackgroundPermission(context)
+        if (enabled) SyncWorker.kick(context)
+        onPauseOrDispose {}
     }
 
     AlertDialog(
         onDismissRequest = dismiss,
-        title = { Text("Location requests") },
+        title = { Text("Location sharing") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                message?.let { Text(it) }
-                when {
-                    requests == null && message == null -> Text("Loading requests…")
-                    requests?.isEmpty() == true -> Text("No pending requests.")
-                    else ->
-                        requests.orEmpty().forEach { request ->
-                            Text("${request.requester} requested your current location.")
-                            Row {
-                                TextButton(
-                                    enabled = !busy && permissionTarget == null,
-                                    onClick = {
-                                        if (
-                                            ContextCompat.checkSelfPermission(
-                                                context,
-                                                Manifest.permission.ACCESS_COARSE_LOCATION,
-                                            ) == PackageManager.PERMISSION_GRANTED
-                                        ) {
-                                            respond(request.id, true)
-                                        } else {
-                                            permissionTarget = request.id
-                                            permission.launch(
-                                                Manifest.permission.ACCESS_COARSE_LOCATION
-                                            )
-                                        }
-                                    },
-                                ) {
-                                    Text("Share location")
-                                }
-                                TextButton(
-                                    enabled = !busy && permissionTarget == null,
-                                    onClick = { respond(request.id, false) },
-                                ) {
-                                    Text("Decline")
-                                }
+            Column {
+                Text(
+                    "When enabled, Alles sends your approximate location to the Alles administrator on request. Each request is answered automatically."
+                )
+                if (permissionDenied)
+                    Text("Allow approximate location in Android settings to enable sharing.")
+                if (enabled && !background) {
+                    Text(
+                        "To answer while the app is closed, allow location access all the time in Android settings."
+                    )
+                    TextButton(
+                        onClick = {
+                            if (Build.VERSION.SDK_INT == 29) {
+                                backgroundPermission.launch(
+                                    Manifest.permission.ACCESS_BACKGROUND_LOCATION
+                                )
+                            } else {
+                                context.startActivity(
+                                    Intent(
+                                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                        Uri.fromParts("package", context.packageName, null),
+                                    )
+                                )
                             }
                         }
+                    ) {
+                        Text("Allow background access")
+                    }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = dismiss) { Text("Close") } },
+        confirmButton = {
+            if (enabled) {
+                TextButton(
+                    onClick = {
+                        session.automaticLocationSharing = false
+                        enabled = false
+                    }
+                ) {
+                    Text("Turn off")
+                }
+            } else {
+                TextButton(
+                    onClick = {
+                        if (LocationSharing.hasLocationPermission(context)) enable()
+                        else locationPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                    }
+                ) {
+                    Text("Enable automatic sharing")
+                }
+            }
+        },
+        dismissButton = { TextButton(onClick = dismiss) { Text("Close") } },
     )
 }
-
-@SuppressLint("MissingPermission")
-private suspend fun currentLocation(context: Context): Location? =
-    suspendCancellableCoroutine { continuation ->
-        val manager = context.getSystemService(LocationManager::class.java)
-        val provider =
-            listOf(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER).firstOrNull {
-                it in manager.allProviders && manager.isProviderEnabled(it)
-            }
-        if (provider == null) {
-            continuation.resume(null)
-        } else {
-            val cancellation = CompatCancellationSignal()
-            continuation.invokeOnCancellation { cancellation.cancel() }
-            LocationManagerCompat.getCurrentLocation(
-                manager,
-                provider,
-                cancellation,
-                ContextCompat.getMainExecutor(context),
-            ) {
-                continuation.resume(it)
-            }
-        }
-    }

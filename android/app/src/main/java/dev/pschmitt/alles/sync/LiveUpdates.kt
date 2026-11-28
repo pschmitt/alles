@@ -1,5 +1,6 @@
 package dev.pschmitt.alles.sync
 
+import android.content.Context
 import dev.pschmitt.alles.data.Repository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -11,7 +12,11 @@ import kotlinx.coroutines.launch
  * Holds the server's event stream open while the app is in the foreground and turns events into
  * refreshes. Reconnects with backoff.
  */
-class LiveUpdates(private val repository: Repository, private val scope: CoroutineScope) {
+class LiveUpdates(
+    private val context: Context,
+    private val repository: Repository,
+    private val scope: CoroutineScope,
+) {
     private var job: Job? = null
 
     fun start() {
@@ -27,7 +32,15 @@ class LiveUpdates(private val repository: Repository, private val scope: Corouti
                     repository.api.events().collect { event ->
                         backoff = 1_000L
                         when (event.type) {
-                            "snapshot_changed",
+                            "hello" -> {
+                                if (repository.session.automaticLocationSharing) {
+                                    SyncWorker.kick(context)
+                                }
+                            }
+                            "snapshot_changed" -> {
+                                if (event.reason == "location_requests") SyncWorker.kick(context)
+                                repository.refresh()
+                            }
                             "home_state" -> repository.refresh()
                             "chat_message" -> repository.syncChat(event.conversationId)
                             "notification" ->

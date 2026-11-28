@@ -30,7 +30,6 @@ let snapshot, username, view = "today", conversation, eventController;
 if (location.hash === "#admin") session.setItem("alles.startView", "admin");
 let flushing = false;
 let chatActive = false;
-let pendingRequests = [];
 let recipients = [];
 let sentRequests = [];
 const worker = navigator.serviceWorker?.register("/sw.js").catch(() => null);
@@ -97,11 +96,9 @@ function forgetAccount() {
   session.removeItem(authKey);
   session.removeItem("alles.user");
   token = username = snapshot = conversation = undefined;
-  pendingRequests = [];
   recipients = [];
   sentRequests = [];
   $("#view").replaceChildren();
-  $("#location").replaceChildren();
   showAccount(false);
 }
 
@@ -317,36 +314,7 @@ function chatMessage(content, role) {
   return message;
 }
 
-function renderLocation() {
-  const panel = $("#location");
-  panel.replaceChildren();
-  panel.hidden = !pendingRequests.length;
-  for (const request of pendingRequests) {
-    const row = node("div", null, "row");
-    const controls = node("div", null, "controls");
-    controls.append(
-      button("Share my location", async () => {
-        if (!navigator.geolocation) throw new Error("Geolocation is unavailable on this device.");
-        const coords = await new Promise((resolve, reject) => navigator.geolocation.getCurrentPosition(
-          location => resolve(location.coords), () => reject(new Error("Could not get your location.")),
-          {enableHighAccuracy: false, timeout: 20000, maximumAge: 0}
-        ));
-        await respondLocation(request.id, {decision: "share", latitude: coords.latitude, longitude: coords.longitude, accuracy: coords.accuracy});
-      }, "primary"),
-      button("Decline", () => respondLocation(request.id, {decision: "decline"}))
-    );
-    row.append(node("span", `${request.requester} requested your current location.`), controls);
-    panel.append(row);
-  }
-}
-async function respondLocation(id, body) {
-  await api(`/location/requests/${encodeURIComponent(id)}`, {method: "POST", body});
-  status(body.decision === "share" ? "Location shared." : "Request declined.");
-  await refreshRequests();
-}
 async function refreshRequests() {
-  pendingRequests = await json("/location/requests");
-  renderLocation();
   if (view === "admin" && snapshot?.user.admin) {
     sentRequests = await json("/admin/location");
     renderSent();
@@ -383,7 +351,7 @@ function renderAdmin() {
   };
   const request = button("Request location", async () => {
     await api("/admin/location", {method: "POST", body: {recipient: select.value}});
-    status("Location requested.");
+    status("Location requested from the Android app.");
     await refreshRequests();
   });
   const list = node("div");
@@ -434,7 +402,7 @@ async function live() {
     try {
       const response = await api("/events", {signal: controller.signal});
       await readSse(response, controller.signal, async event => {
-        if (event.type === "notification") status(`${event.title} · ${event.body}`);
+        if (event.type === "notification" && event.url !== "alles://location") status(`${event.title} · ${event.body}`);
         if (event.type === "snapshot_changed" || event.type === "home_state") await refresh();
         if (!event.type || event.reason === "location_requests" || event.reason === "lagged") await refreshRequests();
         if (!event.type) void flush();

@@ -28,7 +28,12 @@ pub enum Event {
         message_id: String,
     },
     /// A notification an automation sent.
-    Notification { title: String, body: String },
+    Notification {
+        title: String,
+        body: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        url: Option<String>,
+    },
     /// A background chat reply is available in the device inbox.
     NotificationQueued,
 }

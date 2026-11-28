@@ -50,3 +50,12 @@ signed by the same key.
 To receive notifications without Google Play, install a UnifiedPush distributor
 such as ntfy and select **Notifications** in the Alles profile menu. Android
 also needs notification permission.
+
+## Automatic location sharing
+
+Open **Profile → Location sharing** and select **Enable automatic sharing**.
+Grant approximate location once. For requests while the app is closed, use
+**Allow background access** and set Android's location permission to
+**Allow all the time**. Enable notification delivery so the app can react
+promptly to a request. Alles reads a location only for a pending request and
+sends it automatically. Turn sharing off from the same menu.

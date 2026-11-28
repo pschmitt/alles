@@ -67,6 +67,10 @@ fn asset(content_type: &'static str, body: &'static [u8]) -> impl IntoResponse {
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
     headers.insert(
+        "permissions-policy",
+        HeaderValue::from_static("geolocation=()"),
+    );
+    headers.insert(
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),
     );

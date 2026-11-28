@@ -129,7 +129,12 @@ class DirectNotificationService : Service() {
                             app.repository.api.events().collect { event ->
                                 backoff = 1_000
                                 when (event.type) {
-                                    "hello",
+                                    "hello" -> {
+                                        if (session.automaticLocationSharing) {
+                                            SyncWorker.kick(this@DirectNotificationService)
+                                        }
+                                        app.notificationInbox.drain()
+                                    }
                                     "notification",
                                     "notification_queued" -> app.notificationInbox.drain()
                                     "snapshot_changed" -> {

@@ -20,7 +20,7 @@ header, main { width: min(100% - 2.5rem, 65rem); margin-inline: auto; }
 header { display: flex; justify-content: space-between; align-items: center; min-height: 5rem; border-bottom: 1px solid var(--line); gap: .6rem; }
 .brand { font: 800 2.2rem Bricolage, sans-serif; letter-spacing: -.08em; color: var(--paper); text-decoration: none; }
 .brand span { color: var(--lime); }
-#account, nav, form, .controls { display: flex; flex-wrap: wrap; gap: .55rem; align-items: center; }
+#account, nav, form { display: flex; flex-wrap: wrap; gap: .55rem; align-items: center; }
 #status { min-height: 1.6rem; margin: .65rem 0; color: var(--muted); }
 nav { margin-bottom: 1.25rem; }
 button, input, textarea, select { font: inherit; }
@@ -52,7 +52,6 @@ form { margin: .8rem 0; }
 .thread { min-height: 10rem; }
 .message { white-space: pre-wrap; overflow-wrap: anywhere; margin: .75rem 0; max-width: 72ch; }
 .message[data-role="user"] { color: var(--sky); }
-#location { border-left: .35rem solid var(--coral); padding: .2rem 1rem; margin-bottom: 1.2rem; background: var(--panel); }
 @media (max-width: 640px) {
   .chat { grid-template-columns: 1fr; }
   header button { padding-inline: .5rem; font-size: .85rem; }

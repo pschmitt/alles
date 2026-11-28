@@ -200,7 +200,12 @@ pub(crate) async fn deliver_notification(
     }
     users.sort_unstable();
     users.dedup();
-    let payload = Payload::notification(req.title.clone(), req.body.clone(), req.tag, req.url);
+    let payload = Payload::notification(
+        req.title.clone(),
+        req.body.clone(),
+        req.tag,
+        req.url.clone(),
+    );
     let mut tx = state.db.begin().await?;
     for user in &users {
         crate::push::record(&mut *tx, user, &payload).await?;
@@ -212,6 +217,7 @@ pub(crate) async fn deliver_notification(
             Event::Notification {
                 title: req.title.clone(),
                 body: req.body.clone(),
+                url: req.url.clone(),
             },
         );
         state.push.send_to_user(user, &payload).await;

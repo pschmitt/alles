@@ -1,4 +1,4 @@
-const cacheName = "alles-shell-v1";
+const cacheName = "alles-shell-v2";
 const shell = ["/", "/app.js", "/app.css", "/brand.ttf", "/icon.svg", "/manifest.webmanifest"];
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(shell)));
@@ -16,15 +16,14 @@ self.addEventListener("fetch", event => {
 self.addEventListener("push", event => {
   let payload;
   try { payload = event.data?.json(); } catch { return; }
-  if (payload?.type !== "notification") return;
+  if (payload?.type !== "notification" || payload.url === "alles://location") return;
   event.waitUntil(self.registration.showNotification(payload.title, {
     body: payload.body,
     icon: "/icon.svg",
     tag: payload.tag,
-    data: { url: payload.url === "alles://location" ? "/#location" : "/" },
   }));
 });
 self.addEventListener("notificationclick", event => {
   event.notification.close();
-  event.waitUntil(clients.openWindow(event.notification.data?.url === "/#location" ? "/#location" : "/"));
+  event.waitUntil(clients.openWindow("/"));
 });
