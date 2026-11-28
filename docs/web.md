@@ -20,7 +20,7 @@ location from an Alles user. Android links to the same tab.
 Location requests are answered by Alles for Android after the recipient
 enables automatic sharing on their device. A request expires after 15 minutes.
 Shared results display a map with the reported position and its accuracy radius
-until the request expires. Drag or use the arrow keys to pan, and use **Center
+until the request expires. Drag to pan, pinch or scroll to zoom, and use **Center
 on location** to return to the point. The browser fetches tiles for the
 surrounding area from OpenStreetMap. Alles draws the reported point locally.
 Location coordinates stay out of push payloads and live events.

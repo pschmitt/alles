@@ -116,6 +116,7 @@ function forgetAccount() {
   token = username = snapshot = conversation = undefined;
   recipients = [];
   sentRequests = [];
+  disposeLocationMaps($("#view"));
   $("#view").replaceChildren();
   showAccount(false);
 }
@@ -175,6 +176,7 @@ function render() {
     if (tab.dataset.view === view) tab.setAttribute("aria-current", "page");
     else tab.removeAttribute("aria-current");
   }
+  disposeLocationMaps(content);
   content.replaceChildren();
   if (!snapshot) { content.append(node("p", "Connect to load your dashboard.")); return; }
   const {briefing, shortcuts, tasks, user} = snapshot;
@@ -379,204 +381,73 @@ function renderAdmin() {
   panel.append(node("h1", "Admin"), select, node("h2", "Push notification"), form, node("h2", "Location requests"), request, list);
   renderSent();
 }
-const tileSize = 256;
-const equatorMeters = 40075016.686;
+const locationMapCleanup = new WeakMap();
 const maxMapZoom = 16;
 
+function disposeLocationMaps(root) {
+  for (const element of root.querySelectorAll(".location-map")) {
+    locationMapCleanup.get(element)?.();
+  }
+}
+
 function locationMap(request) {
-  const accuracy = request.accuracy;
   if (Math.abs(request.latitude) > 85.05112878) {
     return node("p", "This location is outside the basemap’s coverage.", "muted");
   }
-  const radians = request.latitude * Math.PI / 180;
-  const latitudeMeters = equatorMeters * Math.cos(radians);
+  if (!window.L) return node("p", "Map unavailable.", "muted");
+
   const details = node("details", null, "location-map");
   details.open = true;
   const summary = node("summary", "Hide map");
+  const viewport = node("div", null, "location-map-viewport");
+  viewport.setAttribute("aria-label", "Map of the shared location");
   const controls = node("div", null, "location-map-controls");
-  const canvas = node("canvas");
-  canvas.width = 640;
-  canvas.height = 320;
-  canvas.tabIndex = 0;
-  canvas.setAttribute("role", "img");
-  canvas.setAttribute("aria-label", "Location map. Drag or use the arrow keys to pan. Use plus and minus to zoom.");
-  const message = node("span", null, "muted");
-  message.setAttribute("role", "status");
-  const credit = node("a", "© OpenStreetMap contributors");
-  credit.href = "https://www.openstreetmap.org/copyright";
-  credit.target = "_blank";
-  credit.rel = "noopener noreferrer";
-
-  const minimumZoom = 1;
-  const initialZoom = Math.max(minimumZoom, Math.min(maxMapZoom,
-    Math.floor(Math.log2((latitudeMeters * 100) / (tileSize * Math.max(1, accuracy))))
-  ));
-  let zoom = initialZoom;
-  const point = {
-    x: (request.longitude + 180) / 360,
-    y: (1 - Math.asinh(Math.tan(radians)) / Math.PI) / 2,
-  };
-  let center = { ...point };
-  let generation = 0;
-  let drag;
-  const preview = node("canvas");
-  preview.width = canvas.width;
-  preview.height = canvas.height;
-  const zoomOut = node("button", "Zoom out");
-  const zoomIn = node("button", "Zoom in");
-  zoomOut.type = zoomIn.type = "button";
-  zoomOut.onclick = () => changeZoom(-1);
-  zoomIn.onclick = () => changeZoom(1);
   const recenter = node("button", "Center on location");
   recenter.type = "button";
-  recenter.onclick = () => {
-    center = { ...point };
-    zoom = initialZoom;
-    draw();
-  };
-  controls.append(zoomOut, zoomIn, recenter, message, credit);
-  details.append(summary, canvas, controls);
+  recenter.disabled = true;
+  const message = node("span", "", "muted");
+  message.setAttribute("role", "status");
+  controls.append(recenter, message);
+  details.append(summary, viewport, controls);
+
+  const point = [request.latitude, request.longitude];
+  let map;
+  let initialZoom;
+  const observer = new IntersectionObserver(entries => {
+    if (!entries.some(entry => entry.isIntersecting)) return;
+    observer.disconnect();
+    const { L } = window;
+    map = L.map(viewport, {minZoom: 1, maxZoom: maxMapZoom});
+    const area = L.latLng(point).toBounds(Math.max(400, request.accuracy * 2));
+    map.fitBounds(area, {padding: [28, 28], maxZoom: maxMapZoom, animate: false});
+    initialZoom = map.getZoom();
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: maxMapZoom,
+      updateWhenIdle: true,
+      updateWhenZooming: false,
+      referrerPolicy: "strict-origin-when-cross-origin",
+      attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    })
+      .on("loading", () => { message.textContent = "Loading map…"; })
+      .on("load", () => {
+        if (message.textContent === "Loading map…") message.textContent = "";
+      })
+      .on("tileerror", () => { message.textContent = "Some map tiles could not load."; })
+      .addTo(map);
+    L.circle(point, {radius: request.accuracy, color: "#2465cf", weight: 2, fillOpacity: .21, interactive: false}).addTo(map);
+    L.circleMarker(point, {radius: 7, color: "#fff", fillColor: "#123f88", fillOpacity: 1, weight: 2, interactive: false}).addTo(map);
+    recenter.disabled = false;
+  });
+  observer.observe(viewport);
+  recenter.onclick = () => map?.setView(point, initialZoom);
   details.addEventListener("toggle", () => {
     summary.textContent = details.open ? "Hide map" : "Show map";
-    if (details.open) draw();
-    else generation += 1;
+    if (details.open) map?.invalidateSize({pan: false});
   });
-
-  function changeZoom(delta) {
-    const next = Math.max(minimumZoom, Math.min(maxMapZoom, zoom + delta));
-    if (next === zoom) return;
-    zoom = next;
-    draw();
-  }
-
-  function pan(dx, dy) {
-    const scale = (2 ** zoom) * tileSize;
-    center.x = (center.x + dx / scale + 1) % 1;
-    center.y = Math.max(0, Math.min(1, center.y + dy / scale));
-    draw();
-  }
-
-  canvas.addEventListener("keydown", event => {
-    const steps = {ArrowLeft: [-80, 0], ArrowRight: [80, 0], ArrowUp: [0, -80], ArrowDown: [0, 80]};
-    if (steps[event.key]) {
-      event.preventDefault();
-      pan(...steps[event.key]);
-    } else if (event.key === "+" || event.key === "-" || event.key === "=") {
-      event.preventDefault();
-      changeZoom(event.key === "-" ? -1 : 1);
-    }
+  locationMapCleanup.set(details, () => {
+    observer.disconnect();
+    map?.remove();
   });
-  canvas.addEventListener("dblclick", () => changeZoom(1));
-  canvas.addEventListener("pointerdown", event => {
-    if (!event.isPrimary || event.button !== 0) return;
-    const bounds = canvas.getBoundingClientRect();
-    if (!bounds.width || !bounds.height) return;
-    drag = {x: event.clientX, y: event.clientY, bounds};
-    const snapshot = preview.getContext("2d");
-    snapshot.clearRect(0, 0, preview.width, preview.height);
-    snapshot.drawImage(canvas, 0, 0);
-    canvas.setPointerCapture(event.pointerId);
-    canvas.classList.add("dragging");
-  });
-  canvas.addEventListener("pointermove", event => {
-    if (!event.isPrimary || !drag) return;
-    if (!drag.moved) {
-      if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 4) return;
-      drag.moved = true;
-      generation += 1;
-    }
-    drag.dx = (event.clientX - drag.x) * canvas.width / drag.bounds.width;
-    drag.dy = (event.clientY - drag.y) * canvas.height / drag.bounds.height;
-    const ctx = canvas.getContext("2d");
-    ctx.fillStyle = "#30352d";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(preview, drag.dx, drag.dy);
-  });
-  function endDrag(event, apply) {
-    if (!event.isPrimary || !drag) return;
-    const completed = drag;
-    drag = undefined;
-    canvas.classList.remove("dragging");
-    if (completed.moved) {
-      if (apply) pan(-completed.dx, -completed.dy);
-      else draw();
-    }
-  }
-  canvas.addEventListener("pointerup", event => endDrag(event, true));
-  canvas.addEventListener("pointercancel", event => endDrag(event, false));
-  canvas.addEventListener("lostpointercapture", event => endDrag(event, false));
-
-  function draw() {
-    zoomOut.disabled = zoom <= minimumZoom;
-    zoomIn.disabled = zoom >= maxMapZoom;
-    const repaint = ++generation;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) {
-      message.textContent = "Map unavailable.";
-      return;
-    }
-    const count = 2 ** zoom;
-    const scale = count * tileSize;
-    const x = center.x * scale;
-    const y = center.y * scale;
-    const markerX = (((point.x - center.x + 1.5) % 1) - .5) * scale + canvas.width / 2;
-    const markerY = point.y * scale - y + canvas.height / 2;
-    const centerX = canvas.width / 2;
-    const centerY = canvas.height / 2;
-    const left = x - centerX;
-    const top = y - centerY;
-    const tiles = [];
-    for (let row = Math.floor(top / tileSize); row < Math.ceil((top + canvas.height) / tileSize); row += 1) {
-      if (row < 0 || row >= count) continue;
-      for (let col = Math.floor(left / tileSize); col < Math.ceil((left + canvas.width) / tileSize); col += 1) {
-        tiles.push([col, row]);
-      }
-    }
-    ctx.fillStyle = "#30352d";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    message.textContent = "Loading map…";
-    let remaining = tiles.length;
-    let failed = 0;
-
-    function marker() {
-      ctx.beginPath();
-      ctx.arc(markerX, markerY, Math.max(1, Math.min(scale, accuracy * scale / latitudeMeters)), 0, 2 * Math.PI);
-      ctx.fillStyle = "rgba(36, 101, 207, .21)";
-      ctx.fill();
-      ctx.strokeStyle = "#2465cf";
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(markerX, markerY, 6, 0, 2 * Math.PI);
-      ctx.fillStyle = "#123f88";
-      ctx.fill();
-      ctx.strokeStyle = "#fff";
-      ctx.stroke();
-    }
-
-    for (const [col, row] of tiles) {
-      const tile = new Image();
-      tile.referrerPolicy = "origin";
-      const complete = loaded => {
-        if (generation !== repaint || !details.open || !details.isConnected) return;
-        if (loaded) {
-          ctx.drawImage(tile, Math.round(col * tileSize - left), Math.round(row * tileSize - top));
-        } else {
-          failed += 1;
-        }
-        remaining -= 1;
-        if (remaining === 0) {
-          if (failed < tiles.length) marker();
-          message.textContent = failed === tiles.length ? "Map unavailable." : failed ? "Some map tiles could not load." : "";
-        }
-      };
-      tile.onload = () => complete(true);
-      tile.onerror = () => complete(false);
-      const wrappedCol = ((col % count) + count) % count;
-      tile.src = `https://tile.openstreetmap.org/${zoom}/${wrappedCol}/${row}.png`;
-    }
-  }
-
   return details;
 }
 
@@ -587,6 +458,7 @@ function renderSent() {
   const signature = JSON.stringify(activeRequests);
   if (list.requestSignature === signature) return;
   list.requestSignature = signature;
+  disposeLocationMaps(list);
   list.replaceChildren();
   for (const request of activeRequests) {
     const item = node("div", null, "location-result");

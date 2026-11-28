@@ -11,6 +11,33 @@ pub fn routes() -> Router<AppState> {
             "/icon.svg",
             get(|| async { asset("image/svg+xml", include_bytes!("../assets/icon.svg")) }),
         )
+        .route(
+            "/vendor/leaflet/leaflet.js",
+            get(|| async {
+                asset(
+                    "text/javascript; charset=utf-8",
+                    include_bytes!("../web/vendor/leaflet/leaflet.js"),
+                )
+            }),
+        )
+        .route(
+            "/vendor/leaflet/leaflet.css",
+            get(|| async {
+                asset(
+                    "text/css; charset=utf-8",
+                    include_bytes!("../web/vendor/leaflet/leaflet.css"),
+                )
+            }),
+        )
+        .route(
+            "/vendor/leaflet/LICENSE",
+            get(|| async {
+                asset(
+                    "text/plain; charset=utf-8",
+                    include_bytes!("../web/vendor/leaflet/LICENSE"),
+                )
+            }),
+        )
         .route("/", get(index))
         .route("/home", get(index))
         .route("/tasks", get(index))
@@ -83,7 +110,7 @@ fn asset(content_type: &'static str, body: &'static [u8]) -> impl IntoResponse {
         HeaderValue::from_static("no-referrer"),
     );
     headers.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(
-        "default-src 'self'; img-src 'self' https://tile.openstreetmap.org; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+        "default-src 'self'; img-src 'self' data: https://tile.openstreetmap.org; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
     ));
     (headers, body)
 }

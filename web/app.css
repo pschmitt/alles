@@ -61,7 +61,5 @@ form { margin: .8rem 0; }
 .location-result { margin-top: .55rem; }
 .location-map { padding: .6rem 0; }
 .location-map summary { cursor: pointer; width: fit-content; color: var(--sky); }
-.location-map canvas { display: block; width: 100%; height: auto; margin-top: .65rem; border-radius: .65rem; background: #30352d; cursor: grab; touch-action: none; }
-.location-map canvas.dragging { cursor: grabbing; }
+.location-map-viewport { width: 100%; height: clamp(17rem, 50vh, 28rem); margin-top: .65rem; border-radius: .65rem; background: #30352d; }
 .location-map-controls { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem; margin-top: .55rem; }
-.location-map-controls a { margin-inline-start: auto; color: var(--sky); font-size: .8rem; }
