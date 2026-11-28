@@ -12,6 +12,7 @@ data class Me(
     val username: String,
     val displayName: String,
     val connectors: Connectors = Connectors(),
+    val admin: Boolean = false,
 )
 
 @Serializable
@@ -168,4 +169,14 @@ data class PushPayload(
     val tag: String? = null,
     val url: String? = null,
     val reason: String? = null,
+)
+
+@Serializable data class LocationRequest(val id: String, val requester: String, val expiresAt: Long)
+
+@Serializable
+data class LocationResponse(
+    val decision: String,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val accuracy: Float? = null,
 )

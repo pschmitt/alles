@@ -39,9 +39,10 @@ pub fn router(state: AppState) -> Router {
         .route("/chat/messages", post(crate::chat::send))
         .route("/push/vapid", get(vapid))
         .route("/push/subscriptions", post(subscribe).delete(unsubscribe))
-        .route("/notify", post(notify));
+        .route("/notify", post(notify))
+        .merge(crate::admin::routes());
 
-    Router::new()
+    crate::web::routes()
         .route("/healthz", get(|| async { "ok" }))
         .route("/auth/login", get(auth::login))
         .route("/auth/callback", get(auth::callback))
@@ -123,10 +124,11 @@ async fn subscribe(
     if p256dh.len() != 65 || auth.len() != 16 {
         return Err(ApiError::BadRequest("unexpected key sizes".into()));
     }
+    let mut tx = state.db.begin().await?;
     // One subscription per device: a new registration replaces the old one.
     sqlx::query("DELETE FROM push_subscriptions WHERE session_id = ?")
         .bind(user.session_id)
-        .execute(&state.db)
+        .execute(&mut *tx)
         .await?;
     sqlx::query(
         "INSERT INTO push_subscriptions (session_id, username, endpoint, p256dh, auth, created_at) \
@@ -140,8 +142,9 @@ async fn subscribe(
     .bind(p256dh)
     .bind(auth)
     .bind(now_ms())
-    .execute(&state.db)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -155,10 +158,10 @@ async fn unsubscribe(State(state): State<AppState>, user: CurrentUser) -> ApiRes
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct NotifyRequest {
+pub(crate) struct NotifyRequest {
     /// Usernames; empty or missing = everyone.
     #[serde(default)]
-    users: Vec<String>,
+    pub(crate) users: Vec<String>,
     title: String,
     body: String,
     tag: Option<String>,
@@ -171,6 +174,13 @@ async fn notify(
     State(state): State<AppState>,
     _caller: ServiceCaller,
     Json(req): Json<NotifyRequest>,
+) -> ApiResult<StatusCode> {
+    deliver_notification(&state, req).await
+}
+
+pub(crate) async fn deliver_notification(
+    state: &AppState,
+    req: NotifyRequest,
 ) -> ApiResult<StatusCode> {
     if req.title.is_empty() || req.title.len() > 200 || req.body.len() > 2000 {
         return Err(ApiError::BadRequest(

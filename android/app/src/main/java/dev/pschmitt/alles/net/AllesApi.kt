@@ -93,6 +93,17 @@ class AllesApi(private val session: SessionStore) {
     private suspend inline fun <reified T> get(path: String): T =
         json.decodeFromString(body(Request.Builder().url(url(path)).build()))
 
+    suspend fun locationRequests(): List<LocationRequest> = get("/api/v1/location/requests")
+
+    suspend fun answerLocation(id: String, response: LocationResponse) {
+        body(
+            Request.Builder()
+                .url(url("/api/v1/location/requests/$id"))
+                .post(json.encodeToString(response).toRequestBody(jsonType))
+                .build()
+        )
+    }
+
     private suspend inline fun <reified B, reified T> post(path: String, payload: B): T =
         json.decodeFromString(
             body(

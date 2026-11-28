@@ -64,6 +64,10 @@ class Repository(
     /** One-off messages for a snackbar ("Couldn't run Good night: ..."). */
     val messages: SharedFlow<String> = _messages.asSharedFlow()
 
+    fun showNotification(title: String, body: String) {
+        _messages.tryEmit(listOf(title, body).filter { it.isNotBlank() }.joinToString(" · "))
+    }
+
     /** Reply text as it streams in, per conversation. */
     private val _drafts = MutableStateFlow<Map<String, String>>(emptyMap())
     val drafts: StateFlow<Map<String, String>> = _drafts.asStateFlow()

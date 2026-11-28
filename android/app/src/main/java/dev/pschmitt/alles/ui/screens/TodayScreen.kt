@@ -66,6 +66,10 @@ fun TodayScreen(
     onCompleteTask: (String) -> Unit,
     onSignOut: () -> Unit,
     onOpenTasks: () -> Unit,
+    onLocations: () -> Unit,
+    onUpdates: () -> Unit,
+    onNotifications: () -> Unit,
+    adminUrl: String?,
 ) {
     val scope = rememberCoroutineScope()
     var refreshing by remember { mutableStateOf(false) }
@@ -93,7 +97,14 @@ fun TodayScreen(
                 ) {
                     SyncPill(state.online, state.fetchedAt, state.pending.size)
                     Spacer(Modifier.weight(1f))
-                    ProfileButton(snapshot?.user?.displayName ?: "", onSignOut)
+                    ProfileButton(
+                        snapshot?.user?.displayName ?: "",
+                        onSignOut,
+                        onLocations,
+                        onUpdates,
+                        onNotifications,
+                        adminUrl,
+                    )
                 }
             }
             if (snapshot == null) {
@@ -278,7 +289,15 @@ private fun StatTile(
 }
 
 @Composable
-private fun ProfileButton(name: String, onSignOut: () -> Unit) {
+private fun ProfileButton(
+    name: String,
+    onSignOut: () -> Unit,
+    onLocations: () -> Unit,
+    onUpdates: () -> Unit,
+    onNotifications: () -> Unit,
+    adminUrl: String?,
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     var open by remember { mutableStateOf(false) }
     Box {
         Box(
@@ -307,6 +326,31 @@ private fun ProfileButton(name: String, onSignOut: () -> Unit) {
                 onClick = {},
                 enabled = false,
             )
+            listOf(
+                    "Notifications" to onNotifications,
+                    "Location requests" to onLocations,
+                    "App updates" to onUpdates,
+                )
+                .forEach { (title, action) ->
+                    DropdownMenuItem(
+                        text = { Text(title) },
+                        onClick = {
+                            open = false
+                            action()
+                        },
+                    )
+                }
+            if (adminUrl != null) {
+                DropdownMenuItem(
+                    text = { Text("Admin") },
+                    onClick = {
+                        open = false
+                        androidx.browser.customtabs.CustomTabsIntent.Builder()
+                            .build()
+                            .launchUrl(context, android.net.Uri.parse(adminUrl + "/#admin"))
+                    },
+                )
+            }
             DropdownMenuItem(
                 text = { Text("Sign out") },
                 onClick = {

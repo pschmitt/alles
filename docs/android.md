@@ -37,3 +37,16 @@ Grotesque display, Inter text) are defined in
 [`ui/theme/Theme.kt`](../android/app/src/main/java/dev/pschmitt/alles/ui/theme/Theme.kt).
 The launcher icon is an adaptive icon with a monochrome layer for themed
 icons; [`assets/icon.svg`](../assets/icon.svg) is the same artwork as SVG.
+
+## Self-updates and notifications
+
+Open the profile menu and select **App updates**. Start Shizuku or Sui and
+authorize Alles when prompted. The app downloads the rolling GitHub APK for
+its ABI and build channel, checks the package, current signer, release checksum
+when available, and version code, then submits the update to Android's package
+installer through Shizuku. A locally signed build can update only from a release
+signed by the same key.
+
+To receive notifications without Google Play, install a UnifiedPush distributor
+such as ntfy and select **Notifications** in the Alles profile menu. Android
+also needs notification permission.

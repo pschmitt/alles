@@ -30,6 +30,11 @@ class LiveUpdates(private val repository: Repository, private val scope: Corouti
                             "snapshot_changed",
                             "home_state" -> repository.refresh()
                             "chat_message" -> repository.syncChat(event.conversationId)
+                            "notification" ->
+                                repository.showNotification(
+                                    event.title.orEmpty(),
+                                    event.body.orEmpty(),
+                                )
                         }
                     }
                 } catch (_: Exception) {

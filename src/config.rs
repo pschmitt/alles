@@ -67,6 +67,8 @@ pub struct OidcConfig {
 #[serde(deny_unknown_fields)]
 pub struct UserConfig {
     pub display_name: String,
+    #[serde(default)]
+    pub admin: bool,
     /// Name of the `[home_assistant.<name>]` connection this user acts through.
     pub home_assistant: Option<String>,
     /// Name of the user's `[todoist.<name>]` account.
@@ -203,7 +205,15 @@ fn default_native_redirects() -> Vec<String> {
     vec!["alles://auth".into()]
 }
 fn default_push_hosts() -> Vec<String> {
-    vec!["ntfy.sh".into(), "fcm.googleapis.com".into()]
+    [
+        "ntfy.sh",
+        "fcm.googleapis.com",
+        "push.services.mozilla.com",
+        "push.apple.com",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect()
 }
 fn default_hermes_model() -> String {
     "hermes-agent".into()

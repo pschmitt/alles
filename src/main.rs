@@ -6,6 +6,7 @@
 //! (live over SSE, in the background over Web Push / UnifiedPush).
 
 mod actions;
+mod admin;
 mod api;
 mod auth;
 mod briefing;
@@ -19,6 +20,7 @@ mod push;
 mod snapshot;
 mod state;
 mod util;
+mod web;
 
 use std::path::PathBuf;
 

@@ -19,7 +19,7 @@ and the app never holds or chooses an upstream credential.
 | `[home_assistant.<set>]` | A Home Assistant connection: `url`, long-lived `token_file` |
 | `[todoist.<set>]` | A Todoist account: `token_file` |
 | `[hermes.<set>]` | An OpenAI-compatible endpoint: `base_url`, `api_key_file`, `model`, `briefing` |
-| `[users.<name>]` | Who may sign in (matched on `preferred_username`): `display_name`, the `home_assistant`, `todoist` and `hermes` sets they use, their `person` entity, `weather_entity`, `highlights`, extra `people` |
+| `[users.<name>]` | Who may sign in (matched on `preferred_username`): `display_name`, optional `admin`, the `home_assistant`, `todoist` and `hermes` sets they use, their `person` entity, `weather_entity`, `highlights`, extra `people` |
 | `users_file` | More `[<name>]` user tables from a separate file read at start, to keep names out of the main config |
 | `[push]` | VAPID subject, `allowed_hosts` for push endpoints, `service_token_file` for `/notify` |
 | `[[shortcuts]]` | Tiles: `id`, `title`, `icon`, `color`, `pinned`, `users`, `state_entity`, `action` |

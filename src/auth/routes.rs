@@ -27,11 +27,13 @@ pub async fn login(
     State(state): State<AppState>,
     Query(q): Query<LoginQuery>,
 ) -> ApiResult<Redirect> {
-    if !state
-        .config
-        .oidc
-        .native_redirect_uris
-        .contains(&q.redirect_uri)
+    let web_redirect = state.config.public_url.join("/").expect("valid public URL");
+    if q.redirect_uri != web_redirect.as_str()
+        && !state
+            .config
+            .oidc
+            .native_redirect_uris
+            .contains(&q.redirect_uri)
     {
         return Err(ApiError::BadRequest("redirect_uri is not allowed".into()));
     }
@@ -79,11 +81,20 @@ pub async fn callback(State(state): State<AppState>, Query(q): Query<CallbackQue
         )
             .into_response();
     };
+    let web_redirect = state.config.public_url.join("/").expect("valid public URL");
     let back = |params: &[(&str, &str)]| {
         let mut url = url::Url::parse(&login.app_redirect).expect("validated at login");
-        url.query_pairs_mut()
-            .extend_pairs(params)
-            .append_pair("state", &login.app_state);
+        if url == web_redirect {
+            let mut fragment = url::form_urlencoded::Serializer::new(String::new());
+            fragment
+                .extend_pairs(params)
+                .append_pair("state", &login.app_state);
+            url.set_fragment(Some(&fragment.finish()));
+        } else {
+            url.query_pairs_mut()
+                .extend_pairs(params)
+                .append_pair("state", &login.app_state);
+        }
         Redirect::to(url.as_str()).into_response()
     };
     if let Some(error) = q.error.as_deref() {
@@ -225,6 +236,7 @@ pub async fn logout(
 pub struct Me {
     pub username: String,
     pub display_name: String,
+    pub admin: bool,
     pub connectors: Connectors,
 }
 
@@ -245,6 +257,7 @@ pub fn me_for(state: &AppState, username: &str) -> ApiResult<Me> {
     Ok(Me {
         username: username.to_owned(),
         display_name: user.display_name.clone(),
+        admin: user.admin,
         connectors: Connectors {
             home_assistant: state.home_assistant_for(username).is_some(),
             todoist: state.todoist_for(username).is_some(),

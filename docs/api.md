@@ -23,3 +23,14 @@ All `/api/v1` routes except `/auth/token` need `Authorization: Bearer
 | `DELETE` | `/api/v1/push/subscriptions` | Drop this device's subscription |
 | `POST` | `/api/v1/notify` | Service token: `{users?, title, body, tag?, url?}` |
 | `GET` | `/healthz` | `ok` |
+
+## Admin and locations
+
+| Method | Endpoint | Access and request |
+| --- | --- | --- |
+| GET | `/api/v1/admin/users` | Admin. Lists recipient usernames and display names. |
+| POST | `/api/v1/admin/notify` | Admin. Takes nonempty `users`, `title`, and `body`. |
+| POST | `/api/v1/admin/location` | Admin. Takes `recipient` as a username. |
+| GET | `/api/v1/admin/location` | Admin. Lists the caller's unexpired requests and any shared coordinates. |
+| GET | `/api/v1/location/requests` | Recipient. Lists the caller's pending, unexpired requests. |
+| POST | `/api/v1/location/requests/{id}` | Recipient. Takes `decision` as `decline` or `share`. Sharing requires `latitude`, `longitude`, and `accuracy` in meters. |

@@ -38,6 +38,17 @@ class MainActivity : ComponentActivity() {
                     deepLink = deepLink,
                     signInError = signInError,
                     onSignIn = { SignIn.start(this, repository) },
+                    onNotifications = {
+                        if (
+                            Build.VERSION.SDK_INT >= 33 &&
+                                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+                                    android.content.pm.PackageManager.PERMISSION_GRANTED
+                        ) {
+                            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            Push.setUp(this)
+                        }
+                    },
                 )
             }
         }

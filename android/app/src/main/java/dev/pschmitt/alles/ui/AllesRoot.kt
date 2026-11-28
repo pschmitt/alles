@@ -44,6 +44,7 @@ fun AllesRoot(
     deepLink: MutableStateFlow<Uri?>,
     signInError: MutableStateFlow<String?>,
     onSignIn: () -> Unit,
+    onNotifications: () -> Unit,
 ) {
     val token by repository.session.token.collectAsStateWithLifecycle()
     val error by signInError.collectAsStateWithLifecycle()
@@ -51,13 +52,17 @@ fun AllesRoot(
         if (token == null) {
             SignInScreen(error = error, onSignIn = onSignIn)
         } else {
-            Main(repository, deepLink)
+            Main(repository, deepLink, onNotifications)
         }
     }
 }
 
 @Composable
-private fun Main(repository: Repository, deepLink: MutableStateFlow<Uri?>) {
+private fun Main(
+    repository: Repository,
+    deepLink: MutableStateFlow<Uri?>,
+    onNotifications: () -> Unit,
+) {
     val state by
         repository.state.collectAsStateWithLifecycle(
             initialValue =
@@ -73,6 +78,8 @@ private fun Main(repository: Repository, deepLink: MutableStateFlow<Uri?>) {
         repository.refresh()
         repository.syncChat()
     }
+    var showLocations by rememberSaveable { mutableStateOf(false) }
+    var showUpdates by rememberSaveable { mutableStateOf(false) }
     val link by deepLink.collectAsStateWithLifecycle()
     LaunchedEffect(link) {
         val uri = link ?: return@LaunchedEffect
@@ -83,9 +90,13 @@ private fun Main(repository: Repository, deepLink: MutableStateFlow<Uri?>) {
             }
             "tasks" -> tab = Tab.Tasks
             "home" -> tab = Tab.Home
+            "location" -> showLocations = true
         }
         deepLink.value = null
     }
+
+    if (showLocations) LocationRequestsDialog(repository.api) { showLocations = false }
+    if (showUpdates) dev.pschmitt.alles.update.UpdateDialog { showUpdates = false }
 
     Box(Modifier.fillMaxSize()) {
         AnimatedContent(tab, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "tab") {
@@ -99,6 +110,13 @@ private fun Main(repository: Repository, deepLink: MutableStateFlow<Uri?>) {
                         onCompleteTask = { scope.launch { repository.closeTask(it) } },
                         onSignOut = { scope.launch { repository.signOut() } },
                         onOpenTasks = { tab = Tab.Tasks },
+                        onLocations = { showLocations = true },
+                        onUpdates = { showUpdates = true },
+                        onNotifications = onNotifications,
+                        adminUrl =
+                            repository.session.serverUrl.takeIf {
+                                state.snapshot?.user?.admin == true
+                            },
                     )
                 Tab.Home ->
                     HomeScreen(

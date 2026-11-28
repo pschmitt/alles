@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -76,7 +77,15 @@ object Push {
 
     /** After sign-in: pick the current or default distributor, then register. */
     fun setUp(activity: Activity) {
-        if (UnifiedPush.getDistributors(activity).isEmpty()) return
+        if (UnifiedPush.getDistributors(activity).isEmpty()) {
+            Toast.makeText(
+                    activity,
+                    "Install a UnifiedPush distributor such as ntfy.",
+                    Toast.LENGTH_LONG,
+                )
+                .show()
+            return
+        }
         UnifiedPush.tryUseCurrentOrDefaultDistributor(activity) { ok -> if (ok) register(activity) }
     }
 

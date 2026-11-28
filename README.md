@@ -9,8 +9,8 @@
 <h1 align="center">alles</h1>
 
 <p align="center">
-  One app for the house, the day's tasks and Hermes: a bold Android client
-  and the Rust server that ties Home Assistant, Todoist and Hermes together.
+  One app for the house, the day's tasks and Hermes, with Android and web
+  clients backed by a Rust server.
 </p>
 
 The app talks to one server only. The server holds the credentials for every
@@ -36,6 +36,12 @@ when the network returns.
 - **Server pushes**: live events over SSE while the app is open, encrypted
   Web Push (RFC 8291, VAPID) through UnifiedPush otherwise, and
   `POST /api/v1/notify` for automations. See [docs/push.md](docs/push.md).
+- **Web app**: briefing, shortcuts, tasks, and chat at the server URL, with an
+  offline dashboard and browser notifications. [Web and admin](docs/web.md)
+- **Admin tools**: send a push to selected users and request a location they can
+  choose to share. [Web and admin](docs/web.md)
+- **Android self-updates**: check for signed GitHub APKs and install them
+  through Shizuku. [Android app](docs/android.md)
 - **Sign-in through Authelia**: confidential OIDC code flow with PKCE on the
   server, a second PKCE pair bound to the app, and an allow list of users.
 
@@ -79,6 +85,7 @@ Then install the app, sign in, and pick a UnifiedPush distributor when asked.
 | [API](docs/api.md) | The `/api/v1` endpoints the app uses |
 | [Sync](docs/sync.md) | Snapshot, outbox and how offline works |
 | [Push](docs/push.md) | Live events, Web Push via UnifiedPush, notifications from automations |
+| [Web and admin](docs/web.md) | Browser app, admin access, and location requests |
 | [Android app](docs/android.md) | Building, signing, releases, F-Droid |
 
 ## License

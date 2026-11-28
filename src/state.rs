@@ -97,6 +97,7 @@ impl AppState {
             ));
         }
         tokio::spawn(crate::auth::prune_sessions(self.db.clone()));
+        tokio::spawn(crate::admin::prune_expired(self.db.clone()));
     }
 
     pub fn home_assistant_for(&self, username: &str) -> Option<&Arc<HomeAssistant>> {

@@ -15,6 +15,9 @@ let
       ../src
       ../migrations
       ../examples
+      ../web
+      ../assets/icon.svg
+      ../android/app/src/main/res/font/bricolage_grotesque.ttf
     ];
   };
 
