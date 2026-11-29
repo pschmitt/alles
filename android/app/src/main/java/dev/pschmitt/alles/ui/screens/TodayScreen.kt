@@ -310,7 +310,6 @@ fun TodayScreen(
                     .map { it.section }
             fun panelAvailable(section: TodaySection?): Boolean =
                 when (section) {
-                    null -> Unit
                     TodaySection.Briefing -> true
                     TodaySection.NextUp -> next != null
                     TodaySection.Overview -> cards.isNotEmpty()
@@ -410,6 +409,7 @@ fun TodayScreen(
                     continue
                 }
                 when (section) {
+                    null -> Unit
                     TodaySection.Briefing -> item(key = key) { Briefing(snapshot, customTitle) }
                     TodaySection.NextUp ->
                         next?.let {
