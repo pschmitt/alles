@@ -38,14 +38,22 @@ fn policy(config: &crate::config::Config) -> String {
             }
         }
     }
+    let sentry = crate::diagnostics::web_origin()
+        .map(|origin| {
+            format!(
+                "; script-src 'self' https://browser.sentry-cdn.com; connect-src 'self' {origin}"
+            )
+        })
+        .unwrap_or_default();
     format!(
-        "default-src 'self'; img-src {}; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+        "default-src 'self'; img-src {}; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'{sentry}",
         images.join(" ")
     )
 }
 
 pub fn routes() -> Router<AppState> {
     Router::new()
+        .route("/diagnostics", get(crate::diagnostics::clients))
         .route(
             "/icon.svg",
             get(|| async { asset("image/svg+xml", include_bytes!("../assets/icon.svg")) }),

@@ -105,6 +105,7 @@ android {
 }
 
 dependencies {
+    implementation(libs.sentry.android.core)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.browser)
     implementation(libs.androidx.core)

@@ -42,6 +42,14 @@ pub enum Action {
         #[serde(rename = "taskId")]
         task_id: String,
     },
+    GroceryPlace {
+        #[serde(rename = "taskId")]
+        task_id: String,
+        #[serde(rename = "sectionId")]
+        section_id: Option<String>,
+        #[serde(rename = "beforeTaskId")]
+        before_task_id: Option<String>,
+    },
     TaskAdd {
         text: String,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -62,6 +70,7 @@ impl Action {
             Self::TaskClose { .. } => "task_close",
             Self::TaskReopen { .. } => "task_reopen",
             Self::TaskAdd { .. } => "task_add",
+            Self::GroceryPlace { .. } => "grocery_place",
             Self::HomeToggle { .. } => "home_toggle",
         }
     }
@@ -109,7 +118,7 @@ pub async fn handler(
         }));
     }
 
-    let outcome = run(&state, &user.username, &req.action).await;
+    let outcome = run(&state, &user.username, req.id, &req.action).await;
     // Upstream outages are transient: report them as errors so the app keeps
     // the action queued, and do not store them.
     let (status, error) = match &outcome {
@@ -146,11 +155,19 @@ pub async fn handler(
     }))
 }
 
-async fn run(state: &AppState, username: &str, action: &Action) -> Result<(), ApiError> {
+async fn run(
+    state: &AppState,
+    username: &str,
+    action_id: uuid::Uuid,
+    action: &Action,
+) -> Result<(), ApiError> {
     use crate::access::{Access, Tab};
     let tab = match action {
         Action::RunShortcut { .. } | Action::HomeToggle { .. } => Tab::Home,
-        Action::TaskClose { .. } | Action::TaskReopen { .. } | Action::TaskAdd { .. } => Tab::Tasks,
+        Action::TaskClose { .. }
+        | Action::TaskReopen { .. }
+        | Action::TaskAdd { .. }
+        | Action::GroceryPlace { .. } => Tab::Tasks,
     };
     if tab == Tab::Home && state.home_assistant_for(username).is_none() {
         return Err(ApiError::Denied("Home isn't available to you.".into()));
@@ -209,6 +226,32 @@ async fn run(state: &AppState, username: &str, action: &Action) -> Result<(), Ap
                 client.reopen(task_id).await
             };
             result.map_err(crate::tasks::upstream)
+        }
+        Action::GroceryPlace {
+            task_id,
+            section_id,
+            before_task_id,
+        } => {
+            let client = todoist(state, username)?;
+            let project = client
+                .groceries_project()
+                .ok_or(ApiError::NotConfigured("groceries"))?;
+            client
+                .place_grocery(
+                    action_id,
+                    project,
+                    task_id,
+                    section_id.as_deref(),
+                    before_task_id.as_deref(),
+                )
+                .await
+                .map_err(|error| {
+                    if error.is::<crate::connectors::todoist::PlacementChanged>() {
+                        ApiError::BadRequest(error.to_string())
+                    } else {
+                        crate::tasks::upstream(error)
+                    }
+                })
         }
         Action::TaskAdd {
             text,

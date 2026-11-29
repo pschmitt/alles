@@ -485,6 +485,13 @@ private fun Main(
                             if (!denied("tasks"))
                                 scope.launch { repository.addTask(text, groceries, sectionId) }
                         },
+                        onPlaceGrocery = { taskId, sectionId, beforeTaskId ->
+                            if (!denied("tasks")) {
+                                scope.launch {
+                                    repository.placeGrocery(taskId, sectionId, beforeTaskId)
+                                }
+                            }
+                        },
                         onMessage = { scope.launch { snackbar.showSnackbar(it) } },
                         onChanged = { scope.launch { repository.refresh() } },
                         readOnly = snapshot.readOnly("tasks"),

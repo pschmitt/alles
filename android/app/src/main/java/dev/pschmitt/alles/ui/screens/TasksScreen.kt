@@ -4,6 +4,9 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,21 +23,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckBox
+import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.EventBusy
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Today
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -42,18 +44,24 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.pschmitt.alles.data.AppState
+import dev.pschmitt.alles.data.Kinds
 import dev.pschmitt.alles.net.AllesApi
 import dev.pschmitt.alles.net.Task
 import dev.pschmitt.alles.net.readOnlyText
@@ -64,7 +72,13 @@ import dev.pschmitt.alles.ui.components.SectionLabel
 import dev.pschmitt.alles.ui.components.pressable
 import dev.pschmitt.alles.ui.theme.Alles
 import java.time.LocalDate
+import kotlin.math.abs
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
 
 @Composable
 fun TasksScreen(
@@ -74,6 +88,7 @@ fun TasksScreen(
     onOpenTask: (String?) -> Unit,
     onComplete: (String) -> Unit,
     onAdd: (String, Boolean, String?) -> Unit,
+    onPlaceGrocery: (String, String?, String?) -> Unit,
     onMessage: (String) -> Unit,
     onChanged: () -> Unit,
     readOnly: Boolean = false,
@@ -81,12 +96,92 @@ fun TasksScreen(
     val tasks = state.snapshot?.tasks.orEmpty()
     val groceries = state.snapshot?.groceries
     val grocerySections = state.snapshot?.grocerySections.orEmpty()
-    val groceriesBySection =
-        groceries.orEmpty().groupBy { task ->
-            task.sectionId?.takeIf { id -> grocerySections.any { it.id == id } }
+    val sectionNames = mapOf(null to "No section") + grocerySections.associate { it.id to it.name }
+    val groceryItems =
+        remember(groceries, state.pending) {
+            groceries.orEmpty().toMutableList().apply {
+                for (action in state.pending.filter { it.kind == Kinds.GROCERY_PLACE }) {
+                    val params =
+                        runCatching { Json.parseToJsonElement(action.paramsJson).jsonObject }
+                            .getOrNull() ?: continue
+                    val source = indexOfFirst { it.id == action.targetId }
+                    if (source < 0) continue
+                    val section = (params["sectionId"] as? JsonPrimitive)?.contentOrNull
+                    val before = (params["beforeTaskId"] as? JsonPrimitive)?.contentOrNull
+                    val task = removeAt(source).copy(sectionId = section)
+                    val target = indexOfFirst { it.id == before && it.sectionId == section }
+                    add(if (target < 0) size else target, task)
+                }
+            }
         }
-    var selectedSectionId by rememberSaveable { mutableStateOf<String?>(null) }
-    val selectedSection = grocerySections.firstOrNull { it.id == selectedSectionId }
+    val groceriesBySection = groceryItems.groupBy { task ->
+        task.sectionId?.takeIf { it in sectionNames }
+    }
+    val rootItems = groceriesBySection.mapValues { (_, items) ->
+        items.filter { it.parentId == null && it.id !in state.pendingTaskIds }
+    }
+    val itemSections =
+        rootItems.flatMap { (section, items) -> items.map { it.id to section } }.toMap()
+    val listState = rememberLazyListState()
+    var draggingId by remember { mutableStateOf<String?>(null) }
+    var dragY by remember { mutableStateOf(0f) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val edge = with(density) { 64.dp.toPx() }
+    fun nextTask(id: String, section: String?): String? =
+        rootItems[section].orEmpty().let { items ->
+            items.getOrNull(items.indexOfFirst { it.id == id } + 1)?.id
+        }
+    fun dropAt(y: Float): GroceryDrop? {
+        val layout = listState.layoutInfo
+        val items = layout.visibleItemsInfo
+        if (y < layout.viewportStartOffset || y > layout.viewportEndOffset) return null
+        val hovered = items.firstOrNull { y < it.offset + it.size } ?: return null
+        val id = hovered.key as? String ?: return null
+        if (id in itemSections) {
+            val section = itemSections[id]
+            val before =
+                if (y < hovered.offset + hovered.size / 2f && id != draggingId) id
+                else nextTask(id, section)
+            return GroceryDrop(
+                section,
+                if (before != null && before == draggingId) nextTask(before, section) else before,
+            )
+        }
+        val section =
+            sectionNames.keys.firstOrNull { groceryHeaderKey(it) == id || groceryAddKey(it) == id }
+        if (id != groceryHeaderKey(section) && id != groceryAddKey(section)) return null
+        val before =
+            if (id == groceryHeaderKey(section)) {
+                rootItems[section].orEmpty().firstOrNull { it.id != draggingId }?.id
+            } else null
+        return GroceryDrop(section, before)
+    }
+    val draggableIds by rememberUpdatedState(if (readOnly) emptySet() else itemSections.keys)
+    val finishPlacement by
+        rememberUpdatedState<(String) -> Unit> { id ->
+            val section = itemSections[id]
+            dropAt(dragY)?.let { target ->
+                if (target.section != section || target.before != nextTask(id, section)) {
+                    onPlaceGrocery(id, target.section, target.before)
+                }
+            }
+        }
+    val drop = draggingId?.let { dropAt(dragY) }
+    LaunchedEffect(draggingId) {
+        while (draggingId != null) {
+            val layout = listState.layoutInfo
+            val top = layout.viewportStartOffset + edge
+            val bottom = layout.viewportEndOffset - edge
+            val delta =
+                when {
+                    dragY < top -> ((dragY - top) / 3).coerceAtLeast(-16f)
+                    dragY > bottom -> ((dragY - bottom) / 3).coerceAtMost(16f)
+                    else -> 0f
+                }
+            if (delta != 0f) listState.scrollBy(delta)
+            delay(16)
+        }
+    }
     val groceriesOnly = state.snapshot?.groceriesOnly == true
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -104,7 +199,7 @@ fun TasksScreen(
         }
     }
     // The same entries as the web app's task menu.
-    fun menuFor(task: Task): List<MenuEntry> {
+    fun menuFor(task: Task, grocery: Boolean = false): List<MenuEntry> {
         val online = state.online
         val openInTodoist =
             MenuEntry("Open in Todoist", Icons.AutoMirrored.Rounded.OpenInNew) {
@@ -121,11 +216,38 @@ fun TasksScreen(
                 Divider,
                 openInTodoist,
             )
+        val section = itemSections[task.id]
+        val peers = rootItems[section].orEmpty()
+        val index = peers.indexOfFirst { it.id == task.id }
+        val placement =
+            if (grocery && index >= 0) {
+                listOf(
+                    MenuEntry("Move up", Icons.Rounded.DragHandle, enabled = index > 0) {
+                        onPlaceGrocery(task.id, section, peers[index - 1].id)
+                    },
+                    MenuEntry(
+                        "Move down",
+                        Icons.Rounded.DragHandle,
+                        enabled = index < peers.lastIndex,
+                    ) {
+                        onPlaceGrocery(task.id, section, peers.getOrNull(index + 2)?.id)
+                    },
+                ) +
+                    sectionNames
+                        .filterKeys { it != section }
+                        .map { (id, name) ->
+                            MenuEntry("Move to $name", Icons.Rounded.DragHandle) {
+                                onPlaceGrocery(task.id, id, null)
+                            }
+                        } +
+                    Divider
+            } else emptyList()
         return listOf(
             MenuEntry("Open", Icons.Rounded.CheckBox) { onOpenTask(task.id) },
             MenuEntry("Complete", Icons.Rounded.Check) { onComplete(task.id) },
             Divider,
         ) +
+            placement +
             listOf(4 to "P1", 3 to "P2", 2 to "P3", 1 to "P4").map { (value, label) ->
                 MenuEntry(
                     "Priority $label",
@@ -174,9 +296,58 @@ fun TasksScreen(
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
+            state = listState,
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 200.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxSize().statusBarsPadding(),
+            modifier =
+                Modifier.fillMaxSize().statusBarsPadding().pointerInput(Unit) {
+                    val trailingMargin = 36.dp.toPx()
+                    val handleWidth = 48.dp.toPx()
+                    awaitEachGesture {
+                        val initial =
+                            awaitFirstDown(
+                                requireUnconsumed = false,
+                                pass = PointerEventPass.Initial,
+                            )
+                        val trailing = size.width - initial.position.x
+                        if (trailing < trailingMargin || trailing > trailingMargin + handleWidth) {
+                            return@awaitEachGesture
+                        }
+                        val item =
+                            listState.layoutInfo.visibleItemsInfo.firstOrNull {
+                                initial.position.y >= it.offset &&
+                                    initial.position.y < it.offset + it.size
+                            }
+                        val id = item?.key as? String ?: return@awaitEachGesture
+                        if (id !in draggableIds) return@awaitEachGesture
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                val change =
+                                    event.changes.firstOrNull { it.id == initial.id } ?: break
+                                if (!change.pressed) {
+                                    if (draggingId == id) {
+                                        change.consume()
+                                        finishPlacement(id)
+                                    }
+                                    break
+                                }
+                                if (change.isConsumed) break
+                                if (
+                                    draggingId == id ||
+                                        abs(change.position.y - initial.position.y) >
+                                            viewConfiguration.touchSlop
+                                ) {
+                                    change.consume()
+                                    draggingId = id
+                                    dragY = change.position.y
+                                }
+                            }
+                        } finally {
+                            draggingId = null
+                        }
+                    }
+                },
         ) {
             item {
                 Row(
@@ -230,68 +401,57 @@ fun TasksScreen(
                         modifier = Modifier.padding(top = 16.dp, bottom = 2.dp),
                     )
                 }
-                if (!readOnly) {
-                    item {
-                        var sectionMenu by remember { mutableStateOf(false) }
-                        if (grocerySections.isNotEmpty()) {
-                            Box {
-                                TextButton(onClick = { sectionMenu = true }) {
-                                    Text(selectedSection?.name ?: "No section")
-                                    Icon(
-                                        Icons.Rounded.ArrowDropDown,
-                                        contentDescription = "Grocery section",
-                                    )
-                                }
-                                DropdownMenu(
-                                    expanded = sectionMenu,
-                                    onDismissRequest = { sectionMenu = false },
-                                ) {
-                                    DropdownMenuItem(
-                                        text = { Text("No section") },
-                                        onClick = {
-                                            selectedSectionId = null
-                                            sectionMenu = false
-                                        },
-                                    )
-                                    for (section in grocerySections) {
-                                        DropdownMenuItem(
-                                            text = { Text(section.name) },
-                                            onClick = {
-                                                selectedSectionId = section.id
-                                                sectionMenu = false
-                                            },
-                                        )
-                                    }
-                                }
+                for ((section, heading) in sectionNames) {
+                    item(key = groceryHeaderKey(section)) {
+                        if (section != null || grocerySections.isNotEmpty()) {
+                            SectionLabel(heading, modifier = Modifier.padding(top = 12.dp))
+                        }
+                        if (section == null && !readOnly) {
+                            QuickAdd(
+                                onSubmit = { onAdd(it, true, null) },
+                                placeholder = "Add a grocery item",
+                                maxLength = 500,
+                            )
+                        }
+                    }
+                    items(groceriesBySection[section].orEmpty(), key = { it.id }) { task ->
+                        val canMove = !readOnly && task.id in itemSections
+                        if (drop?.before == task.id) GroceryDropLine()
+                        TaskRow(
+                            task,
+                            task.id in state.pendingTaskIds,
+                            false,
+                            onComplete,
+                            onOpenTask,
+                            menuFor(task, grocery = true),
+                            dragging = draggingId == task.id,
+                            showDragHandle = canMove,
+                        )
+                    }
+                    item(key = groceryAddKey(section)) {
+                        if (drop?.section == section && drop?.before == null && drop != null) {
+                            GroceryDropLine()
+                        }
+                        if (section != null && !readOnly) {
+                            var addingHere by rememberSaveable { mutableStateOf(false) }
+                            if (addingHere) {
+                                QuickAdd(
+                                    onSubmit = {
+                                        onAdd(it, true, section)
+                                        addingHere = false
+                                    },
+                                    placeholder = "Add a grocery item",
+                                    maxLength = 500,
+                                )
+                            } else {
+                                TextButton(onClick = { addingHere = true }) { Text("Add item") }
                             }
                         }
-                        QuickAdd(
-                            onSubmit = { onAdd(it, true, selectedSection?.id) },
-                            placeholder = "Add a grocery item",
-                            maxLength = 500,
-                        )
+                        Spacer(Modifier.height(4.dp))
                     }
                 }
                 if (groceries.isEmpty()) {
                     item { Text("No grocery items.", color = Alles.Muted) }
-                }
-                for ((sectionId, heading) in
-                    listOf(null to null) + grocerySections.map { it.id to it.name }) {
-                    if (heading != null) {
-                        item(key = "grocery-section-$sectionId") {
-                            SectionLabel(heading, modifier = Modifier.padding(top = 12.dp))
-                        }
-                    }
-                    items(groceriesBySection[sectionId].orEmpty(), key = { it.id }) {
-                        TaskRow(
-                            it,
-                            it.id in state.pendingTaskIds,
-                            false,
-                            onComplete,
-                            onOpenTask,
-                            menuFor(it),
-                        )
-                    }
                 }
             }
             if (overdue.isNotEmpty()) {
@@ -397,6 +557,17 @@ private fun Progress(fraction: Float) {
     }
 }
 
+private data class GroceryDrop(val section: String?, val before: String?)
+
+private fun groceryHeaderKey(section: String?) = "grocery-header-${section.orEmpty()}"
+
+private fun groceryAddKey(section: String?) = "grocery-add-${section.orEmpty()}"
+
+@Composable
+private fun GroceryDropLine() {
+    Box(Modifier.fillMaxWidth().height(2.dp).background(Alles.Lime))
+}
+
 @Composable
 private fun TaskRow(
     task: Task,
@@ -405,6 +576,8 @@ private fun TaskRow(
     onComplete: (String) -> Unit,
     onOpen: (String) -> Unit,
     menu: List<MenuEntry>,
+    dragging: Boolean = false,
+    showDragHandle: Boolean = false,
 ) {
     var showMenu by remember { mutableStateOf(false) }
     ItemMenu(showMenu, { showMenu = false }, task.content, menu)
@@ -412,6 +585,7 @@ private fun TaskRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier =
             Modifier.fillMaxWidth()
+                .alpha(if (dragging) 0.45f else 1f)
                 .clip(RoundedCornerShape(22.dp))
                 .background(if (done) Alles.Ink else Alles.Surface)
                 .padding(horizontal = 16.dp, vertical = 14.dp),
@@ -474,6 +648,11 @@ private fun TaskRow(
         }
         if (task.priority >= 4 && !done) {
             Box(Modifier.size(10.dp).clip(RoundedCornerShape(5.dp)).background(Alles.Coral))
+        }
+        if (showDragHandle) {
+            androidx.compose.material3.IconButton(onClick = { showMenu = true }) {
+                Icon(Icons.Rounded.DragHandle, contentDescription = "Move ${task.content}")
+            }
         }
     }
 }

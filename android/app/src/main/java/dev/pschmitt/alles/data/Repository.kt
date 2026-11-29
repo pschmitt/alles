@@ -57,6 +57,7 @@ object Kinds {
     const val TASK_CLOSE = "task_close"
     const val TASK_REOPEN = "task_reopen"
     const val TASK_ADD = "task_add"
+    const val GROCERY_PLACE = "grocery_place"
     const val HOME_TOGGLE = "home_toggle"
 }
 
@@ -307,6 +308,17 @@ class Repository(
             null,
         )
 
+    suspend fun placeGrocery(taskId: String, sectionId: String?, beforeTaskId: String?) =
+        enqueue(
+            Kinds.GROCERY_PLACE,
+            buildJsonObject {
+                put("taskId", taskId)
+                put("sectionId", sectionId)
+                put("beforeTaskId", beforeTaskId)
+            },
+            taskId,
+        )
+
     /**
      * Upload queued actions in order. Returns false when it stopped on a transient failure (the
      * worker retries with backoff).
@@ -352,6 +364,7 @@ class Repository(
             Kinds.RUN_SHORTCUT -> "run ${action.targetId}"
             Kinds.TASK_CLOSE -> "complete the task"
             Kinds.TASK_ADD -> "add the task"
+            Kinds.GROCERY_PLACE -> "move the grocery item"
             else -> "sync a change"
         }
 

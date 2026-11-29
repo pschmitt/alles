@@ -281,8 +281,18 @@ a.tile:active { transform: scale(.98); }
 [data-slot="surface"] { --accent: var(--soft); }
 
 /* ---------- Tasks ---------- */
-.grocery-composer { display: grid; gap: .5rem; }
-.grocery-composer select { justify-self: start; max-width: 100%; padding: .5rem .75rem; border: 1px solid var(--outline); border-radius: var(--radius-s); background: var(--surface); }
+.grocery-group { position: relative; margin-top: 1rem; }
+.grocery-add { margin-top: .45rem; }
+.grocery-add summary { width: fit-content; color: var(--muted); cursor: pointer; }
+.grocery-add[open] summary { margin-bottom: .4rem; }
+.grocery-drag-handle { flex: none; touch-action: none; cursor: grab; }
+.grocery-dragging { opacity: .45; }
+[data-grocery-task] { position: relative; }
+.grocery-drop-before::before, .grocery-drop-end::after {
+  content: ""; position: absolute; inset-inline: 0; height: 2px; background: var(--lime); pointer-events: none;
+}
+.grocery-drop-before::before { top: 0; }
+.grocery-drop-end::after { bottom: 0; }
 .composer-line {
   display: flex; align-items: center; gap: .5rem; padding: .35rem .35rem .35rem 1.1rem;
   border: 1px solid var(--outline); border-radius: 999px; background: var(--surface);

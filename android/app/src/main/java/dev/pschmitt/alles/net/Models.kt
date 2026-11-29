@@ -318,6 +318,7 @@ data class Task(
     val projectId: String = "",
     val commentCount: Int = 0,
     val sectionId: String? = null,
+    val parentId: String? = null,
 )
 
 @Serializable data class GrocerySection(val id: String, val name: String)

@@ -66,6 +66,7 @@ const icons = {
   globe: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM3 12h18M12 3c2 2.5 3 5.5 3 9s-1 6.5-3 9c-2-2.5-3-5.5-3-9s1-6.5 3-9z",
   down: "m6 9 6 6 6-6",
   more: "M5 12h.01M12 12h.01M19 12h.01",
+  grip: "M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01",
   edit: "M4 20h4L20 8l-4-4L4 16zM14 6l4 4",
   blank: "",
 };
@@ -245,7 +246,61 @@ function tabInfo(id) {
 }
 const canWrite = id => tabInfo(id)?.access === "write";
 const readOnlyText = id => `You can look at ${tabLabels[id]} but not change anything.`;
-const actionTabs = {run_shortcut: "home", home_toggle: "home", task_close: "tasks", task_reopen: "tasks", task_add: "tasks"};
+const crashReportsEnabled = () => store.getItem("alles.crashReports") !== "off";
+let diagnosticsLoad;
+function enableCrashReports() {
+  if (!crashReportsEnabled()) return;
+  if (!diagnosticsLoad) {
+    diagnosticsLoad = fetch("/diagnostics", {cache: "no-store", credentials: "omit"})
+      .then(response => response.ok ? response.json() : null)
+      .then(config => {
+        if (!config?.webDsn || !crashReportsEnabled()) return null;
+        if (window.Sentry) return config;
+        return new Promise(resolve => {
+          const sdk = document.createElement("script");
+          sdk.src = "https://browser.sentry-cdn.com/11.20.0/bundle.min.js";
+          sdk.integrity = "sha384-q7TcMUnfXxOdrvIRrPKgV21pFhCRDyHwrOID7eU4Zfm2+3o//FjwGpz4SvUUfuqX";
+          sdk.crossOrigin = "anonymous";
+          sdk.onload = () => resolve(config);
+          sdk.onerror = () => resolve(null);
+          document.head.append(sdk);
+        });
+      }).catch(() => null);
+  }
+  void diagnosticsLoad.then(config => {
+    if (!config || !crashReportsEnabled() || window.Sentry?.isEnabled()) return;
+    window.Sentry?.init({
+      dsn: config.webDsn,
+      sendDefaultPii: false,
+      autoSessionTracking: false,
+      integrations: defaults => defaults.filter(integration =>
+        !["Breadcrumbs", "HttpContext", "BrowserSession"].includes(integration.name)),
+      beforeSend(event) {
+        if (!crashReportsEnabled()) return null;
+        delete event.request;
+        delete event.user;
+        delete event.breadcrumbs;
+        delete event.extra;
+        return event;
+      },
+    });
+  });
+}
+function syncCrashReporting() {
+  if (crashReportsEnabled()) {
+    enableCrashReports();
+  } else {
+    if (window.Sentry?.getClient()) window.Sentry.getClient().getOptions().enabled = false;
+    void window.Sentry?.close(0);
+    diagnosticsLoad = null;
+  }
+}
+window.addEventListener("storage", event => {
+  if (event.key === "alles.crashReports") syncCrashReporting();
+});
+enableCrashReports();
+
+const actionTabs = {run_shortcut: "home", home_toggle: "home", task_close: "tasks", task_reopen: "tasks", task_add: "tasks", grocery_place: "tasks"};
 const conversationPath = /^\/chat\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i;
 const managePath = /^\/manage\/([^/]+)$/;
 const taskPath = /^\/tasks\/([A-Za-z0-9]{1,64})$/;
@@ -457,6 +512,7 @@ function describe(action) {
   }
   if (action.kind === "task_close") return "Task completed";
   if (action.kind === "task_add") return "Task added";
+  if (action.kind === "grocery_place") return "Grocery item moved";
   return "Done";
 }
 function enqueue(kind, params) {
@@ -555,6 +611,8 @@ function render() {
     const field = content.querySelector(`[aria-label="${CSS.escape(focused.label)}"]`);
     if (field) {
       field.value = focused.value;
+      const inlineAdd = field.closest("details.grocery-add");
+      if (inlineAdd) inlineAdd.open = true;
       field.focus({preventScroll: true});
       field.setSelectionRange(focused.start, focused.end);
     }
@@ -575,12 +633,11 @@ function renderView(content) {
     return;
   }
   disposeLocationMaps(content);
-  const grocerySectionId = content.querySelector(".grocery-composer select")?.value;
   content.replaceChildren();
   content.classList.remove("first-load");
   if (!snapshot) { content.append(loading()); return; }
   if (view === "today") renderToday(content);
-  else if (view === "tasks") renderTasks(content, grocerySectionId);
+  else if (view === "tasks") renderTasks(content);
   else if (view === "tv") renderTv(content);
   else if (view === "settings") renderSettings(content);
   else if (view === "manage") {
@@ -1026,7 +1083,7 @@ function renderHomeShortcuts(content) {
   section.append(grid);
 }
 
-function renderTasks(content, grocerySectionId) {
+function renderTasks(content) {
   const {tasks, user} = snapshot;
   const queued = queuedTaskIds();
   const open = tasks.filter(task => !queued.has(task.id));
@@ -1039,15 +1096,36 @@ function renderTasks(content, grocerySectionId) {
   if (!canWrite("tasks")) content.append(node("p", readOnlyText("tasks"), "muted"));
   if (Array.isArray(snapshot.groceries)) {
     const groceries = snapshot.groceries.filter(task => !queued.has(task.id));
+    for (const {kind, params} of outbox()) {
+      if (kind !== "grocery_place") continue;
+      const index = groceries.findIndex(task => task.id === params.taskId);
+      if (index < 0) continue;
+      const [task] = groceries.splice(index, 1);
+      const before = groceries.findIndex(task => task.id === params.beforeTaskId);
+      groceries.splice(before < 0 ? groceries.length : before, 0, {...task, sectionId: params.sectionId});
+    }
     const sections = snapshot.grocerySections ?? [];
     const known = new Set(sections.map(section => section.id));
     const unsectioned = groceries.filter(task => !known.has(task.sectionId));
-    const section = taskSection("groceries", "Groceries", unsectioned);
-    if (canWrite("tasks")) section.insertBefore(taskComposer(true, sections, grocerySectionId), section.children[1]);
-    if (!groceries.length) section.append(node("p", "No grocery items.", "muted"));
-    for (const {id, name} of sections) {
-      section.append(taskSection(`grocery-section-${id}`, name, groceries.filter(task => task.sectionId === id), "h3"));
+    const section = node("section", null, "task-group");
+    section.append(sectionTitle("Groceries", groceries.length));
+    const groups = [{id: null, name: "No section", tasks: unsectioned}, ...sections.map(({id, name}) =>
+      ({id, name, tasks: groceries.filter(task => task.sectionId === id)}))];
+    for (const group of groups) {
+      const block = taskSection(`grocery-section-${group.id ?? "none"}`, group.name, group.tasks, "h3", {group, groups});
+      if (!group.id && !sections.length) block.firstElementChild.hidden = true;
+      if (canWrite("tasks")) {
+        if (group.id) {
+          const add = node("details", null, "grocery-add");
+          add.append(node("summary", "Add item"), taskComposer(true, group.id, group.name));
+          block.append(add);
+        } else {
+          block.insertBefore(taskComposer(true), block.children[1]);
+        }
+      }
+      section.append(block);
     }
+    if (!groceries.length) section.append(node("p", "No grocery items.", "muted"));
     content.append(section);
   }
   if (canWrite("tasks") && !snapshot.groceriesOnly) content.append(taskComposer());
@@ -1060,20 +1138,24 @@ function renderTasks(content, grocerySectionId) {
   if (openTaskId && !document.querySelector("dialog.task-sheet")) void taskSheet(openTaskId);
 }
 
-function taskSection(id, heading, tasks, headingTag) {
+function taskSection(id, heading, tasks, headingTag, grocery) {
   const section = node("section", null, "task-group");
   section.dataset.group = id;
   section.append(sectionTitle(heading, tasks.length, headingTag));
+  if (grocery) {
+    section.classList.add("grocery-group");
+    section.dataset.sectionId = grocery.group.id ?? "";
+  }
   const list = node("ul", null, "task-list");
-  for (const task of tasks) list.append(taskRow(task));
+  for (const task of tasks) list.append(taskRow(task, grocery));
   section.append(list);
   return section;
 }
 
-function taskComposer(groceries = false, sections = [], selectedSectionId) {
+function taskComposer(groceries = false, sectionId = null, sectionName = null) {
   const form = node("form", null, "composer-line");
   const input = node("input");
-  input.setAttribute("aria-label", groceries ? "New grocery item" : "New task");
+  input.setAttribute("aria-label", sectionName ? `New grocery item in ${sectionName}` : groceries ? "New grocery item" : "New task");
   input.placeholder = groceries ? "Add a grocery item" : "Add a task, e.g. Call the plumber tomorrow at 10";
   input.required = true;
   input.maxLength = groceries ? 500 : 2000;
@@ -1081,32 +1163,99 @@ function taskComposer(groceries = false, sections = [], selectedSectionId) {
   const submit = node("button", null, "button primary");
   submit.append(icon("plus"), document.createTextNode("Add"));
   form.append(icon("tasks"), input, submit);
-  const section = node("select");
-  if (sections.length) {
-    section.setAttribute("aria-label", "Grocery section");
-    section.add(new Option("No section", ""));
-    for (const {id, name} of sections) section.add(new Option(name, id));
-    if (sections.some(({id}) => id === selectedSectionId)) section.value = selectedSectionId;
-  }
-  const composer = sections.length ? node("div", null, "grocery-composer") : form;
-  if (sections.length) composer.append(section, form);
   form.onsubmit = event => {
     event.preventDefault();
     const value = input.value.trim();
     if (!value) return;
     const params = {text: value};
     if (groceries) params.groceries = true;
-    if (section.value) params.sectionId = section.value;
+    if (sectionId) params.sectionId = sectionId;
     enqueue("task_add", params);
     input.value = "";
   };
-  return composer;
+  return form;
 }
 
-function taskRow(task) {
+function groceryPlace(taskId, sectionId, beforeTaskId = null) {
+  enqueue("grocery_place", {taskId, sectionId, beforeTaskId});
+  render();
+}
+
+function groceryDrag(handle, row, taskId) {
+  handle.onpointerdown = event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    event.stopPropagation();
+    handle.setPointerCapture(event.pointerId);
+    let {clientX: x, clientY: y} = event;
+    const startX = x, startY = y;
+    let active = false, frame, target, before, marker;
+    function update() {
+      marker?.classList.remove("grocery-drop-before", "grocery-drop-end");
+      const hit = document.elementFromPoint(x, y);
+      target = hit?.closest(".grocery-group");
+      const hovered = hit?.closest("[data-grocery-task]");
+      const rows = [...(target?.querySelectorAll("[data-grocery-task]") ?? [])].filter(el => el !== row);
+      before = null;
+      if (target && hovered) {
+        const rect = hovered.getBoundingClientRect();
+        before = rows.find(el => el === hovered && y < rect.top + rect.height / 2 ||
+          el.getBoundingClientRect().top >= rect.bottom);
+      } else if (target && y < (rows[0]?.getBoundingClientRect().top ?? 0)) {
+        before = rows[0];
+      }
+      marker = before || target;
+      marker?.classList.add(before ? "grocery-drop-before" : "grocery-drop-end");
+    }
+    function scroll() {
+      const edge = 65;
+      const delta = y < edge ? -Math.min(14, (edge - y) / 3)
+        : y > innerHeight - edge ? Math.min(14, (y - innerHeight + edge) / 3) : 0;
+      if (delta) {
+        window.scrollBy(0, delta);
+        update();
+      }
+      frame = requestAnimationFrame(scroll);
+    }
+    handle.onpointermove = move => {
+      x = move.clientX;
+      y = move.clientY;
+      if (!active) {
+        if (Math.hypot(x - startX, y - startY) < 5) return;
+        active = true;
+        row.classList.add("grocery-dragging");
+        frame = requestAnimationFrame(scroll);
+      }
+      update();
+    };
+    function finish(end) {
+      if (end.type === "pointerup" && active && target) {
+        const sameGroup = target === row.closest(".grocery-group");
+        const next = [...target.querySelectorAll("[data-grocery-task]")].find(el =>
+          el !== row && (row.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING));
+        if (!sameGroup || (before || null) !== (next || null)) {
+          groceryPlace(taskId, target.dataset.sectionId || null, before?.dataset.groceryTask ?? null);
+        }
+      }
+      if (active) {
+        const suppress = event => { event.preventDefault(); event.stopImmediatePropagation(); };
+        handle.addEventListener("click", suppress, {capture: true, once: true});
+        setTimeout(() => handle.removeEventListener("click", suppress, true), 0);
+      }
+      cancelAnimationFrame(frame);
+      marker?.classList.remove("grocery-drop-before", "grocery-drop-end");
+      row.classList.remove("grocery-dragging");
+      handle.onpointermove = handle.onpointerup = handle.onpointercancel = handle.onlostpointercapture = null;
+    }
+    handle.onpointerup = handle.onpointercancel = handle.onlostpointercapture = finish;
+  };
+}
+
+function taskRow(task, grocery) {
   const item = node("li", null, "task");
   item.dataset.priority = task.priority;
-  attachMenu(item, () => taskMenu(task), task.content);
+  const movable = grocery && !task.parentId && canWrite("tasks");
+  attachMenu(item, () => taskMenu(task, movable ? grocery : null), task.content);
+  if (movable) item.dataset.groceryTask = task.id;
   const row = node("div", null, "task-row");
   const wrapper = node("div");
   const check = node("button", null, "task-check");
@@ -1153,6 +1302,16 @@ function taskRow(task) {
   for (const label of task.labels ?? []) meta.append(node("span", label, "label"));
   if (meta.children.length) body.append(meta);
   row.append(check, body);
+  if (movable) {
+    const handle = iconButton("grip", `Move ${task.content}`, () => {});
+    handle.classList.add("grocery-drag-handle");
+    handle.onclick = () => {
+      const bounds = handle.getBoundingClientRect();
+      contextMenu(bounds.left, bounds.bottom, taskMenu(task, grocery), task.content);
+    };
+    groceryDrag(handle, item, task.id);
+    row.append(handle);
+  }
   wrapper.append(row);
   item.append(wrapper);
   return item;
@@ -3693,7 +3852,19 @@ function renderSettings(content) {
   railText.append(node("strong", "Compact sidebar"), node("small", "Show only icons in the sidebar on wide screens. Shortcut: [."));
   railRow.append(railText, railToggle);
   railToggle.onchange = () => setRail(railToggle.checked);
-  browser.append(pushRow, railRow);
+  const crashRow = node("label", null, "switch-row");
+  const crashToggle = node("input");
+  crashToggle.type = "checkbox";
+  crashToggle.className = "switch";
+  crashToggle.checked = crashReportsEnabled();
+  const crashText = node("span");
+  crashText.append(node("strong", "Crash reporting"), node("small", "Send crash reports from this browser to Sentry."));
+  crashRow.append(crashText, crashToggle);
+  crashToggle.onchange = () => {
+    store.setItem("alles.crashReports", crashToggle.checked ? "on" : "off");
+    syncCrashReporting();
+  };
+  browser.append(pushRow, railRow, crashRow);
   if (!installed()) {
     const installRow = node("div", null, "switch-row");
     const installText = node("span");
@@ -4264,17 +4435,29 @@ function tileMenu(shortcut) {
     }},
   ];
 }
-function taskMenu(task) {
+function taskMenu(task, grocery) {
   const connected = online();
   const patch = changes => run(async () => {
     await json(`/tasks/${encodeURIComponent(task.id)}`, {method: "PATCH", body: changes});
     await refresh().catch(() => {});
     toast("Task saved");
   });
+  const peers = grocery?.group.tasks.filter(item => !item.parentId) ?? [];
+  const index = peers.findIndex(item => item.id === task.id);
+  const placement = grocery ? [
+    {label: "Move up", icon: "grip", disabled: index <= 0,
+      run: () => groceryPlace(task.id, grocery.group.id, peers[index - 1].id)},
+    {label: "Move down", icon: "grip", disabled: index < 0 || index >= peers.length - 1,
+      run: () => groceryPlace(task.id, grocery.group.id, peers[index + 2]?.id)},
+    ...grocery.groups.filter(group => group.id !== grocery.group.id).map(group =>
+      ({label: `Move to ${group.name}`, icon: "grip", run: () => groceryPlace(task.id, group.id)})),
+    "-",
+  ] : [];
   return [
     {label: "Open", icon: "tasks", run: () => { setRoute(`/tasks/${task.id}`); void taskSheet(task.id); }},
     {label: "Complete", icon: "check", run: () => enqueue("task_close", {taskId: task.id})},
     "-",
+    ...placement,
     ...priorityLabels.map(([value, label]) => ({label: `Priority ${label}`, icon: "alert", checked: task.priority === value,
       disabled: !connected, run: () => patch({priority: value})})),
     "-",

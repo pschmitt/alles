@@ -16,6 +16,7 @@ mod chat;
 mod config;
 mod connectors;
 mod db;
+mod diagnostics;
 mod error;
 mod events;
 mod profile;
@@ -97,6 +98,7 @@ async fn main() -> anyhow::Result<()> {
 
 async fn serve(config: config::Config) -> anyhow::Result<()> {
     let listen = config.listen;
+    let _crash_reporting = diagnostics::configure(&config.sentry)?;
     web::configure(&config);
     let state = state::AppState::build(config).await?;
     state.spawn_background_tasks();

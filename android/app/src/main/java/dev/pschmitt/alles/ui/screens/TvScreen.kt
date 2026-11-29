@@ -935,13 +935,16 @@ private fun TvFacts(vararg facts: Pair<String, String?>) {
         verticalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier.padding(vertical = 6.dp),
     ) {
-        for ((label, value) in facts) {
-            if (value.isNullOrBlank()) continue
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(label, color = Alles.Muted, modifier = Modifier.weight(0.4f))
-                Text(value, color = Alles.Text, modifier = Modifier.weight(0.6f))
+        facts
+            .mapNotNull { (label, value) ->
+                value?.takeIf(String::isNotBlank)?.let { label to it }
             }
-        }
+            .forEach { (label, value) ->
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(label, color = Alles.Muted, modifier = Modifier.weight(0.4f))
+                    Text(value, color = Alles.Text, modifier = Modifier.weight(0.6f))
+                }
+            }
     }
 }
 

@@ -59,7 +59,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import dev.pschmitt.alles.AllesApplication
 import dev.pschmitt.alles.BuildConfig
+import dev.pschmitt.alles.CrashReporting
 import dev.pschmitt.alles.data.SessionStore
 import dev.pschmitt.alles.net.AllesApi
 import dev.pschmitt.alles.net.Me
@@ -94,6 +96,7 @@ fun SettingsScreen(
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
+    var crashReporting by remember { mutableStateOf(CrashReporting.enabled(context)) }
     var direct by remember { mutableStateOf(session.directNotifications) }
     var canNotify by remember { mutableStateOf(canPostNotifications(context)) }
     var showUpdates by remember { mutableStateOf(false) }
@@ -228,6 +231,41 @@ fun SettingsScreen(
         item { Label("App") }
         item {
             Card {
+                if (!impersonating && !BuildConfig.DEBUG) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier =
+                            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "Crash reporting",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Alles.Text,
+                            )
+                            Text(
+                                "Send crash reports from this device to Sentry.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Alles.Muted,
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Switch(
+                            checked = crashReporting,
+                            onCheckedChange = { enabled ->
+                                crashReporting = enabled
+                                val app = AllesApplication.from(context)
+                                CrashReporting.setEnabled(
+                                    app,
+                                    enabled,
+                                    session.serverUrl,
+                                    app.scope,
+                                )
+                            },
+                        )
+                    }
+                    Divider()
+                }
                 SettingRow(
                     icon = Icons.Rounded.SystemUpdate,
                     tint = Alles.Sky,

@@ -37,6 +37,8 @@ pub struct Config {
     pub users_file: Option<PathBuf>,
     #[serde(default)]
     pub push: PushConfig,
+    #[serde(default)]
+    pub sentry: SentryConfig,
     /// Named Home Assistant connections.
     #[serde(default)]
     pub home_assistant: BTreeMap<String, HomeAssistantConfig>,
@@ -54,6 +56,14 @@ pub struct Config {
     pub shortcuts: Vec<Shortcut>,
     #[serde(default)]
     pub briefing: BriefingConfig,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SentryConfig {
+    pub server_dsn_file: Option<PathBuf>,
+    pub web_dsn_file: Option<PathBuf>,
+    pub android_dsn_file: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

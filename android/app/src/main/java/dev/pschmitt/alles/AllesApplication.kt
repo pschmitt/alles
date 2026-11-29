@@ -35,6 +35,7 @@ class AllesApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         val session = SessionStore(this)
+        CrashReporting.start(this, session.serverUrl, scope)
         repository = Repository(this, AllesDatabase.open(this), AllesApi(session), session)
         live = LiveUpdates(this, repository, scope)
         notificationInbox = dev.pschmitt.alles.push.NotificationInbox(this, repository)

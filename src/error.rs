@@ -67,10 +67,12 @@ impl IntoResponse for ApiError {
         let status = self.status();
         match &self {
             Self::Upstream(name, error) => {
-                tracing::warn!(upstream = name, error = %format!("{error:#}"), "upstream error")
+                tracing::warn!(upstream = name, error = %format!("{error:#}"), "upstream error");
+                sentry::capture_message(&format!("Upstream {name} failed"), sentry::Level::Warning);
             }
             Self::Internal(error) => {
-                tracing::error!(error = %format!("{error:#}"), "internal error")
+                tracing::error!(error = %format!("{error:#}"), "internal error");
+                sentry::capture_message("Internal API error", sentry::Level::Error);
             }
             _ => {}
         }

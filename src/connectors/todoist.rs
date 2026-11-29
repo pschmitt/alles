@@ -1,13 +1,15 @@
 //! Todoist (API v1): today's and overdue tasks, close/reopen, quick add, and
 //! one task's details (project, subtasks, comments) with edits and comments.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use tokio::sync::RwLock;
+use tokio::sync::{Mutex, RwLock};
+use uuid::Uuid;
 
 use super::Health;
 use crate::state::AppState;
@@ -32,6 +34,8 @@ pub struct Task {
     pub project_id: String,
     #[serde(default)]
     pub section_id: Option<String>,
+    #[serde(default)]
+    pub parent_id: Option<String>,
     /// Comments on the task, for a marker in lists.
     #[serde(default)]
     pub comment_count: u32,
@@ -61,6 +65,10 @@ struct RawTask {
     labels: Vec<String>,
     project_id: String,
     section_id: Option<String>,
+    parent_id: Option<String>,
+    order_key: Option<String>,
+    #[serde(default)]
+    child_order: i64,
     #[serde(default)]
     note_count: u32,
 }
@@ -94,6 +102,7 @@ impl From<RawTask> for Task {
             labels: raw.labels,
             project_id: raw.project_id,
             section_id: raw.section_id,
+            parent_id: raw.parent_id,
             comment_count: raw.note_count,
         }
     }
@@ -134,6 +143,7 @@ pub struct Todoist {
     groceries_project: Option<String>,
     http: reqwest::Client,
     cache: RwLock<Option<Cache>>,
+    grocery_placement: Mutex<()>,
     health: RwLock<Health>,
 }
 
@@ -147,6 +157,7 @@ impl Todoist {
             groceries_project,
             http: super::http_client(),
             cache: RwLock::default(),
+            grocery_placement: Mutex::default(),
             health: RwLock::new(Health::Down),
         })
     }
@@ -201,10 +212,8 @@ impl Todoist {
             due(a).cmp(&due(b)).then(b.priority.cmp(&a.priority))
         });
         if let Some(project) = self.groceries_project() {
-            let (groceries, sections) = tokio::join!(
-                self.list::<RawTask>("tasks", ("project_id", project)),
-                self.grocery_sections(project),
-            );
+            let (groceries, sections) =
+                tokio::join!(self.grocery_tasks(project), self.grocery_sections(project),);
             grocery_sections = match sections {
                 Ok(sections) => sections,
                 Err(error) => {
@@ -219,12 +228,7 @@ impl Todoist {
                 }
             };
             tasks.retain(|task| !self.is_grocery(task));
-            tasks.extend(
-                groceries?
-                    .into_iter()
-                    .map(Task::from)
-                    .filter(|task| self.is_grocery(task)),
-            );
+            tasks.extend(groceries?.into_iter().map(Task::from));
         }
         let open = OpenTasks {
             tasks,
@@ -236,6 +240,133 @@ impl Todoist {
         });
         *self.health.write().await = health;
         Ok(open)
+    }
+
+    async fn grocery_tasks(&self, project: &str) -> anyhow::Result<Vec<RawTask>> {
+        let mut tasks = self
+            .list::<RawTask>("tasks", ("project_id", project))
+            .await?;
+        tasks.retain(|task| task.project_id == project);
+        let mut groups: BTreeMap<_, Vec<RawTask>> = BTreeMap::new();
+        for task in tasks {
+            groups
+                .entry((task.section_id.clone(), task.parent_id.clone()))
+                .or_default()
+                .push(task);
+        }
+        let tasks = groups
+            .into_values()
+            .flat_map(|mut siblings| {
+                if siblings.iter().all(|task| task.order_key.is_some()) {
+                    siblings.sort_by(|a, b| a.order_key.cmp(&b.order_key));
+                } else {
+                    siblings.sort_by_key(|task| task.child_order);
+                }
+                siblings
+            })
+            .collect();
+        Ok(tasks)
+    }
+
+    pub async fn place_grocery(
+        &self,
+        action_id: Uuid,
+        project: &str,
+        id: &str,
+        section: Option<&str>,
+        before: Option<&str>,
+    ) -> anyhow::Result<()> {
+        let _placement = self.grocery_placement.lock().await;
+        let tasks = self.grocery_tasks(project).await?;
+        let source = tasks
+            .iter()
+            .find(|task| task.id == id && task.parent_id.is_none())
+            .ok_or(NotFound)?;
+        if let Some(section) = section
+            && !self
+                .grocery_sections(project)
+                .await?
+                .iter()
+                .any(|item| item.id == section)
+        {
+            return Err(PlacementChanged.into());
+        }
+        let mut siblings: Vec<_> = tasks
+            .iter()
+            .filter(|task| {
+                task.id != id && task.parent_id.is_none() && task.section_id.as_deref() == section
+            })
+            .collect();
+        let index = match before {
+            Some(before) => siblings
+                .iter()
+                .position(|task| task.id == before)
+                .ok_or(PlacementChanged)?,
+            None => siblings.len(),
+        };
+
+        let moving = source.section_id.as_deref() != section;
+        let (command, args) = if (moving || source.order_key.is_some())
+            && siblings.iter().all(|task| task.order_key.is_some())
+        {
+            let lower = index
+                .checked_sub(1)
+                .and_then(|i| siblings[i].order_key.as_deref());
+            let upper = siblings
+                .get(index)
+                .and_then(|task| task.order_key.as_deref());
+            let key = grocery_order_key(lower, upper).ok_or(PlacementChanged)?;
+            ("item_update", json!({ "id": id, "order_key": key }))
+        } else {
+            // Projects that have not migrated to fractional keys still use child_order.
+            siblings.insert(index, source);
+            let items: Vec<_> = siblings
+                .iter()
+                .enumerate()
+                .map(|(i, task)| json!({ "id": task.id, "child_order": i + 1 }))
+                .collect();
+            ("item_reorder", json!({ "items": items }))
+        };
+        if moving {
+            let move_id = Uuid::from_u128(action_id.as_u128() ^ (1 << 127));
+            let args = match section {
+                Some(section) => json!({ "id": id, "section_id": section }),
+                None => json!({ "id": id, "project_id": project }),
+            };
+            self.grocery_command(move_id, "item_move", args).await?;
+        }
+        self.grocery_command(action_id, command, args).await
+    }
+
+    async fn grocery_command(
+        &self,
+        id: Uuid,
+        command: &str,
+        args: serde_json::Value,
+    ) -> anyhow::Result<()> {
+        let commands_json = json!([{ "type": command, "uuid": id, "args": args }]).to_string();
+        let body: String = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("commands", &commands_json)
+            .finish();
+        let response: serde_json::Value = self
+            .http
+            .post(format!("{API}/sync"))
+            .bearer_auth(&self.token)
+            .header(
+                reqwest::header::CONTENT_TYPE,
+                "application/x-www-form-urlencoded",
+            )
+            .body(body)
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+        self.invalidate().await;
+        if response["sync_status"][id.to_string()] != "ok" {
+            return Err(PlacementChanged.into());
+        }
+        Ok(())
     }
 
     pub async fn grocery_sections(&self, project: &str) -> anyhow::Result<Vec<Section>> {
@@ -557,6 +688,73 @@ fn task_id(id: &str) -> anyhow::Result<&str> {
     Ok(id)
 }
 
+#[derive(Debug, thiserror::Error)]
+#[error("The grocery list changed. Try moving the item again.")]
+pub struct PlacementChanged;
+
+const ORDER_DIGITS: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+
+/// Todoist keys use a variable-length integer prefix followed by base-62 fractional digits.
+fn grocery_order_key(lower: Option<&str>, upper: Option<&str>) -> Option<String> {
+    match (lower, upper) {
+        (None, None) => Some("a0".into()),
+        (Some(lower), None) => Some(format!("{lower}V")),
+        (Some(lower), Some(upper)) => {
+            if lower >= upper {
+                return None;
+            }
+            let Some(suffix) = upper.strip_prefix(lower) else {
+                return Some(format!("{lower}V"));
+            };
+            let digit = suffix.bytes().position(|byte| byte != b'0')?;
+            let value = ORDER_DIGITS
+                .iter()
+                .position(|byte| *byte == suffix.as_bytes()[digit])?;
+            let fraction = if value == 1 {
+                "0V".into()
+            } else {
+                char::from(ORDER_DIGITS[value / 2]).to_string()
+            };
+            Some(format!("{lower}{}{fraction}", "0".repeat(digit)))
+        }
+        (None, Some(upper)) => {
+            let head = *upper.as_bytes().first()?;
+            let len = match head {
+                b'A'..=b'Z' => usize::from(b'Z' - head) + 2,
+                b'a'..=b'z' => usize::from(head - b'a') + 2,
+                _ => return None,
+            };
+            let integer = upper.get(..len)?;
+            if integer.len() < upper.len() {
+                return Some(integer.into());
+            }
+            let mut digits = integer.as_bytes().to_vec();
+            for digit in digits.get_mut(1..)?.iter_mut().rev() {
+                let index = ORDER_DIGITS.iter().position(|byte| *byte == *digit)?;
+                if index > 0 {
+                    *digit = ORDER_DIGITS[index - 1];
+                    return String::from_utf8(digits).ok();
+                }
+                *digit = b'z';
+            }
+            match head {
+                b'a' => Some("Zz".into()),
+                b'b'..=b'z' => {
+                    digits[0] -= 1;
+                    digits.pop();
+                    String::from_utf8(digits).ok()
+                }
+                b'B'..=b'Z' => {
+                    digits[0] -= 1;
+                    digits.push(b'z');
+                    String::from_utf8(digits).ok()
+                }
+                _ => None,
+            }
+        }
+    }
+}
+
 /// Poll Todoist and tell the user's devices when the list changed upstream
 /// (edits in Todoist's own apps, Bob assigning something).
 pub async fn watch(account: String, client: Arc<Todoist>, app: AppState) {
@@ -604,6 +802,25 @@ pub async fn watch(account: String, client: Arc<Todoist>, app: AppState) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grocery_keys_fit_between_neighbors() {
+        for (lower, upper) in [
+            (None, None),
+            (None, Some("a0")),
+            (None, Some("b00")),
+            (None, Some("Z0")),
+            (None, Some("a0V")),
+            (Some("a0"), Some("a00V")),
+            (Some("a0"), Some("a01")),
+            (Some("Zz"), Some("a0")),
+            (Some("a0"), None),
+        ] {
+            let key = grocery_order_key(lower, upper).unwrap();
+            assert!(lower.is_none_or(|lower| lower < key.as_str()));
+            assert!(upper.is_none_or(|upper| key.as_str() < upper));
+        }
+    }
 
     #[test]
     fn maps_api_tasks() {

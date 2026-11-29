@@ -34,7 +34,10 @@ A `task_add` action can include `groceries: true` in its parameters. The
 server selects the configured Groceries project and also uses it for any
 task added by a grocery-only user. Grocery additions can also include a
 `sectionId` belonging to the configured grocery project. Omit it to add
-an unsectioned item.
+an unsectioned item. `grocery_place` moves a top-level item in that project.
+Its parameters are `taskId`, destination `sectionId` (null for No section),
+and `beforeTaskId` (null to append). A placement with a stale destination
+or anchor fails so the user can refresh and try again.
 
 ## When the app refreshes
 

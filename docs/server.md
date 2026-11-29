@@ -147,3 +147,25 @@ virtual host disables proxy buffering so server-sent events flow.
 The database holds users, device sessions (only token hashes), push
 subscriptions, the VAPID key, processed outbox actions and chat history.
 Upstream data (tasks, entity states) is cached in memory only.
+
+
+## Crash reporting
+
+Sentry is optional for the Rust server, browser and Android app. Configure each
+client with its own project DSN file. The web and Android DSNs are public
+ingestion keys served at `/diagnostics`. The server DSN is read only by the
+server. Use the public HTTPS DSN without a secret, and keep Sentry auth tokens
+out of these files.
+
+```toml
+[sentry]
+server_dsn_file = "/run/credentials/alles.service/sentry-server"
+web_dsn_file = "/run/credentials/alles.service/sentry-web"
+android_dsn_file = "/run/credentials/alles.service/sentry-android"
+```
+
+The browser SDK loads only when configured. Android release builds fetch the
+public DSN from their configured server and cache it so the SDK can start
+offline on later launches. Each browser and Android device can turn off Crash
+reporting in Settings. To disable backend reporting, remove
+`server_dsn_file` and restart the service. Tracing and session replay are disabled.

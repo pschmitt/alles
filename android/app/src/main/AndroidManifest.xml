@@ -29,6 +29,7 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Alles.Starting">
 
+        <meta-data android:name="io.sentry.auto-init" android:value="false" />
         <receiver android:name=".update.InstallResultReceiver" android:exported="false" />
         <receiver android:name=".push.NotificationActionReceiver" android:exported="false" />
         <receiver android:name=".push.StartupReceiver" android:exported="true">
