@@ -36,7 +36,8 @@ data class Snapshot(
     /** From the user's profile on the server; every device applies them. */
     val settings: ProfileSettings = ProfileSettings(),
     val profileVersion: Long = 0,
-    val dashboard: List<DashboardSection> = defaultDashboard(),
+    val dashboard: List<DashboardSection<HomeSection>> = defaultDashboard(),
+    val todayDashboard: List<DashboardSection<TodaySection>> = defaultTodayDashboard(),
     /** The tabs the user has; null from servers that predate access levels. */
     val tabs: List<TabInfo>? = null,
     val bookmarks: List<Bookmark> = emptyList(),
@@ -121,7 +122,8 @@ data class Profile(
     /** The tabs whose services the user has (read only). */
     val availableTabs: List<String> = emptyList(),
     val bookmarks: List<Bookmark> = emptyList(),
-    val dashboard: List<DashboardSection> = defaultDashboard(),
+    val dashboard: List<DashboardSection<HomeSection>> = defaultDashboard(),
+    val todayDashboard: List<DashboardSection<TodaySection>> = defaultTodayDashboard(),
 )
 
 /** `access`: tab to `off`, `read` or `write` (a missing entry means write); `hidden`: tab ids. */
@@ -138,16 +140,30 @@ data class ProfileUpdate(
     val settings: ProfileSettings? = null,
     val tabs: ProfileTabs? = null,
     val bookmarks: List<Bookmark>? = null,
-    val dashboard: List<DashboardSection>? = null,
+    val dashboard: List<DashboardSection<HomeSection>>? = null,
+    val todayDashboard: List<DashboardSection<TodaySection>>? = null,
 )
 
-@Serializable data class DashboardSection(val section: HomeSection, val visible: Boolean)
+@Serializable data class DashboardSection<S>(val section: S, val visible: Boolean)
 
 @Serializable
 enum class HomeSection {
     @SerialName("bookmarks") Bookmarks,
     @SerialName("shortcuts") Shortcuts,
 }
+
+@Serializable
+enum class TodaySection {
+    @SerialName("briefing") Briefing,
+    @SerialName("nextUp") NextUp,
+    @SerialName("overview") Overview,
+    @SerialName("quickActions") QuickActions,
+    @SerialName("aroundTheHouse") AroundTheHouse,
+    @SerialName("bookmarks") Bookmarks,
+}
+
+private fun defaultTodayDashboard() =
+    TodaySection.entries.map { DashboardSection(it, visible = true) }
 
 private fun defaultDashboard() = HomeSection.entries.map { DashboardSection(it, visible = true) }
 

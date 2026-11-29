@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckBox
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.DropdownMenu
@@ -35,6 +36,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -46,13 +48,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.pschmitt.alles.data.AppState
+import dev.pschmitt.alles.net.AllesApi
+import dev.pschmitt.alles.net.ProfileUpdate
 import dev.pschmitt.alles.net.Snapshot
+import dev.pschmitt.alles.net.TodaySection
 import dev.pschmitt.alles.ui.components.Avatar
 import dev.pschmitt.alles.ui.components.ItemMenu
 import dev.pschmitt.alles.ui.components.MenuEntry
@@ -67,6 +69,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun TodayScreen(
     state: AppState,
+    api: AllesApi,
     onRefresh: suspend () -> Boolean,
     onShortcut: (String) -> Unit,
     onCompleteTask: (String) -> Unit,
@@ -75,11 +78,24 @@ fun TodayScreen(
     onSettings: () -> Unit,
     onAdmin: (() -> Unit)?,
     onSearch: () -> Unit,
+    onMessage: (String) -> Unit,
     personMenu: (dev.pschmitt.alles.net.Person) -> List<MenuEntry>,
 ) {
     val scope = rememberCoroutineScope()
     var refreshing by remember { mutableStateOf(false) }
     val snapshot = state.snapshot
+    val layout =
+        dashboardLayout(
+            snapshot,
+            snapshot?.todayDashboard.orEmpty(),
+            view = "Today",
+            labelFor = TodaySection::label,
+            api = api,
+            online = state.online,
+            fromProfile = { it.todayDashboard },
+            update = { version, sections -> ProfileUpdate(version, todayDashboard = sections) },
+            onChanged = { scope.launch { onRefresh() } },
+        )
     PullToRefreshBox(
         isRefreshing = refreshing,
         onRefresh = {
@@ -132,69 +148,135 @@ fun TodayScreen(
                 item { Loading() }
                 return@LazyColumn
             }
-            item { Briefing(snapshot) }
-            snapshot.briefing.nextTask
-                ?.takeUnless { it.id in state.pendingTaskIds }
-                ?.let { next ->
-                    item {
-                        NextUp(
-                            time = next.time,
-                            content = next.content,
-                            onDone = { onCompleteTask(next.id) },
-                        )
+            item {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    SectionLabel(snapshot.briefing.dateLabel, modifier = Modifier.weight(1f))
+                    if (state.online) {
+                        TextButton(onClick = layout.open) { Text("Edit dashboard") }
                     }
                 }
-            item { Tiles(snapshot, state, onOpenTasks) }
-            if (snapshot.briefing.people.isNotEmpty()) {
-                item { People(snapshot.briefing.people, personMenu) }
             }
+            val next = snapshot.briefing.nextTask?.takeUnless { it.id in state.pendingTaskIds }
             val quick =
                 snapshot.shortcuts.filter { it.pinned }.ifEmpty { snapshot.shortcuts.take(3) }
-            if (quick.isNotEmpty()) {
+            val filtered =
+                layout.sections.filter {
+                    it.visible &&
+                        when (it.section) {
+                            TodaySection.Briefing -> true
+                            TodaySection.NextUp -> next != null
+                            TodaySection.Overview ->
+                                snapshot.briefing.weather != null ||
+                                    snapshot.user.connectors.todoist ||
+                                    snapshot.briefing.people.isNotEmpty()
+                            TodaySection.QuickActions -> quick.isNotEmpty()
+                            TodaySection.AroundTheHouse ->
+                                snapshot.briefing.people.isNotEmpty() ||
+                                    snapshot.briefing.highlights.isNotEmpty()
+                            TodaySection.Bookmarks -> snapshot.bookmarks.isNotEmpty()
+                        }
+                }
+            if (filtered.isEmpty()) {
                 item {
-                    SectionLabel("Quick", modifier = Modifier.padding(top = 8.dp))
-                    Spacer(Modifier.height(10.dp))
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(quick, key = { it.id }) { shortcut ->
-                            val queued = shortcut.id in state.pendingShortcutIds
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier =
-                                    Modifier.height(48.dp)
-                                        .clip(CircleShape)
-                                        .border(
-                                            BorderStroke(
-                                                1.5.dp,
-                                                if (queued) Alles.Coral else Alles.Outline,
-                                            ),
-                                            CircleShape,
-                                        )
-                                        .pressable(
-                                            onClick = { onShortcut(shortcut.id) },
-                                            label = shortcut.title,
-                                        )
-                                        .padding(horizontal = 18.dp),
-                            ) {
-                                Text(
-                                    shortcut.title,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = Alles.Text,
+                    Text(
+                        if (state.online)
+                            "No sections to show. Choose Edit dashboard to show sections on Today."
+                        else "No sections to show.",
+                        color = Alles.Muted,
+                    )
+                }
+            }
+            for ((section) in filtered) {
+                when (section) {
+                    TodaySection.Briefing -> item(key = section) { Briefing(snapshot) }
+                    TodaySection.NextUp ->
+                        next?.let {
+                            item(key = section) {
+                                NextUp(
+                                    time = next.time,
+                                    content = next.content,
+                                    onDone = { onCompleteTask(next.id) },
                                 )
                             }
                         }
-                    }
+                    TodaySection.Overview ->
+                        item(key = section) { Tiles(snapshot, state, onOpenTasks) }
+                    TodaySection.AroundTheHouse ->
+                        item(key = section) {
+                            People(
+                                snapshot.briefing.people,
+                                personMenu,
+                                snapshot.briefing.highlights,
+                            )
+                        }
+                    TodaySection.Bookmarks ->
+                        item(key = section) {
+                            Bookmarks(
+                                snapshot = snapshot,
+                                api = api,
+                                editable = false,
+                                readOnly = true,
+                                onMessage = onMessage,
+                                onProfileChanged = {},
+                            )
+                        }
+                    TodaySection.QuickActions ->
+                        item(key = TodaySection.QuickActions) {
+                            SectionLabel("Quick actions", modifier = Modifier.padding(top = 8.dp))
+                            Spacer(Modifier.height(10.dp))
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                items(quick, key = { it.id }) { shortcut ->
+                                    val queued = shortcut.id in state.pendingShortcutIds
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier =
+                                            Modifier.height(48.dp)
+                                                .clip(CircleShape)
+                                                .border(
+                                                    BorderStroke(
+                                                        1.5.dp,
+                                                        if (queued) Alles.Coral else Alles.Outline,
+                                                    ),
+                                                    CircleShape,
+                                                )
+                                                .pressable(
+                                                    onClick = { onShortcut(shortcut.id) },
+                                                    label = shortcut.title,
+                                                )
+                                                .padding(horizontal = 18.dp),
+                                    ) {
+                                        Text(
+                                            shortcut.title,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = Alles.Text,
+                                        )
+                                    }
+                                }
+                            }
+                        }
                 }
             }
         }
     }
 }
 
+private fun TodaySection.label(): String =
+    when (this) {
+        TodaySection.Briefing -> "Briefing"
+        TodaySection.NextUp -> "Next up"
+        TodaySection.Overview -> "Overview"
+        TodaySection.QuickActions -> "Quick actions"
+        TodaySection.AroundTheHouse -> "Around the house"
+        TodaySection.Bookmarks -> "Bookmarks"
+    }
+
 @Composable
 private fun Briefing(snapshot: Snapshot) {
     val briefing = snapshot.briefing
-    Column(Modifier.padding(top = 16.dp, bottom = 8.dp)) {
-        SectionLabel(briefing.dateLabel)
-        Spacer(Modifier.height(8.dp))
+    Column(Modifier.padding(bottom = 8.dp)) {
         Text(
             briefing.greeting.replace(", ", ",\n"),
             style = MaterialTheme.typography.displayLarge,
@@ -241,41 +323,36 @@ private fun NextUp(time: String?, content: String, onDone: () -> Unit) {
 @Composable
 private fun Tiles(snapshot: Snapshot, state: AppState, onOpenTasks: () -> Unit) {
     val briefing = snapshot.briefing
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        val highlight = briefing.highlights.firstOrNull()
-        val weather = briefing.weather
-        StatTile(
-            icon = {
-                Icon(Icons.Rounded.Home, null, tint = Alles.Coral, modifier = Modifier.size(28.dp))
-            },
-            big =
-                highlight?.value
-                    ?: weather?.temperature?.let { "%.0f%s".format(it, weather.unit ?: "°") }
-                    ?: "—",
-            small =
-                highlight?.label
-                    ?: briefing.people.let { people ->
-                        val home = people.count { it.home }
-                        if (people.isEmpty()) "Home" else "$home of ${people.size} home"
-                    },
-            modifier = Modifier.weight(1f),
-        )
-        val open = snapshot.tasks.count { it.id !in state.pendingTaskIds }
-        StatTile(
-            icon = {
-                Icon(
-                    Icons.Rounded.CheckBox,
-                    null,
-                    tint = Alles.Sky,
-                    modifier = Modifier.size(28.dp),
-                )
-            },
-            big = open.toString(),
-            small =
-                if (briefing.tasksOverdue > 0) "Tasks · ${briefing.tasksOverdue} overdue"
-                else "Tasks today",
-            modifier = Modifier.weight(1f).pressable(onClick = onOpenTasks, label = "Open tasks"),
-        )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        briefing.weather?.let { weather ->
+            StatTile(
+                icon = { Icon(Icons.Rounded.Cloud, null, tint = Alles.Sun) },
+                big = weather.temperature?.let { "%.0f%s".format(it, weather.unit ?: "°") } ?: "—",
+                small = weather.condition,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        if (snapshot.user.connectors.todoist) {
+            val open = snapshot.tasks.count { it.id !in state.pendingTaskIds }
+            StatTile(
+                icon = { Icon(Icons.Rounded.CheckBox, null, tint = Alles.Sky) },
+                big = open.toString(),
+                small =
+                    if (briefing.tasksOverdue > 0) "${briefing.tasksOverdue} overdue"
+                    else "Tasks today",
+                modifier =
+                    Modifier.weight(1f).pressable(onClick = onOpenTasks, label = "Open tasks"),
+            )
+        }
+        if (briefing.people.isNotEmpty()) {
+            val home = briefing.people.count { it.home }
+            StatTile(
+                icon = { Icon(Icons.Rounded.Home, null, tint = Alles.Coral) },
+                big = "$home/${briefing.people.size}",
+                small = "people at home",
+                modifier = Modifier.weight(1f),
+            )
+        }
     }
 }
 
@@ -284,6 +361,7 @@ private fun Tiles(snapshot: Snapshot, state: AppState, onOpenTasks: () -> Unit) 
 private fun People(
     people: List<dev.pschmitt.alles.net.Person>,
     personMenu: (dev.pschmitt.alles.net.Person) -> List<MenuEntry>,
+    highlights: List<dev.pschmitt.alles.net.Highlight>,
 ) {
     Column(Modifier.padding(top = 8.dp)) {
         SectionLabel("Around the house")
@@ -339,6 +417,11 @@ private fun People(
                 }
             }
         }
+        highlights.forEach { highlight ->
+            Spacer(Modifier.height(8.dp))
+            Text(highlight.label, style = MaterialTheme.typography.labelMedium, color = Alles.Muted)
+            Text(highlight.value, style = MaterialTheme.typography.bodyLarge, color = Alles.Text)
+        }
     }
 }
 
@@ -356,13 +439,13 @@ private fun StatTile(
                 .height(140.dp)
                 .clip(RoundedCornerShape(28.dp))
                 .background(Alles.Surface)
-                .padding(18.dp),
+                .padding(12.dp),
     ) {
         icon()
         Column {
             Text(
-                buildAnnotatedString { withStyle(SpanStyle(fontSize = 34.sp)) { append(big) } },
-                style = MaterialTheme.typography.headlineMedium,
+                big,
+                style = MaterialTheme.typography.headlineSmall,
                 color = Alles.Text,
                 maxLines = 1,
             )

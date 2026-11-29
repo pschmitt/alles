@@ -297,6 +297,8 @@ private fun Main(
                 Tab.Today ->
                     TodayScreen(
                         state = state,
+                        api = repository.api,
+                        onMessage = { scope.launch { snackbar.showSnackbar(it) } },
                         onRefresh = { repository.refresh() },
                         onShortcut = runShortcut,
                         onCompleteTask = closeTask,

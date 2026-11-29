@@ -211,6 +211,7 @@ let managedUser;
 let openTaskId;
 let pendingChatMessage;
 let editingHome = false;
+let managingHome = false;
 const views = {"/": "today", "/home": "home", "/tasks": "tasks", "/chat": "chat", "/tv": "tv", "/admin": "admin", "/settings": "settings"};
 
 /* ---------- Tabs and access (set per user by an admin) ---------- */
@@ -557,15 +558,19 @@ function renderToday(content) {
   const {briefing, shortcuts, tasks} = snapshot;
   if (firstToday) { content.classList.add("first-load"); firstToday = false; }
 
+  const toolbar = node("div", null, "today-toolbar");
+  toolbar.append(node("time", briefing.dateLabel));
+  if (online()) toolbar.append(button("Edit dashboard", () => editDashboard("Today"), "button", "edit"));
+  content.append(toolbar);
+
   const head = node("header", null, "briefing");
-  head.append(node("time", briefing.dateLabel));
   const greeting = node("h1", null, "greeting");
   for (const line of briefing.greeting.split(/,\s+/).map((part, index, all) => index < all.length - 1 ? `${part},` : part)) {
     greeting.append(node("span", line, "line"));
   }
   head.append(greeting);
   if (briefing.summary) head.append(node("p", briefing.summary, "summary"));
-  content.append(head);
+  const sections = {briefing: head};
 
   const rest = node("div", null, "today-rest");
   const queued = queuedTaskIds();
@@ -580,7 +585,7 @@ function renderToday(content) {
       enqueue("task_close", {taskId: next.id});
     }, "icon-button check");
     card.append(body, done);
-    rest.append(card);
+    sections.nextUp = card;
   }
 
   const tiles = node("div", null, "tiles");
@@ -597,12 +602,13 @@ function renderToday(content) {
     const home = briefing.people.filter(person => person.home).length;
     tiles.append(tile("a", "home", `${home}/${briefing.people.length}`, "people at home", "coral", "/home"));
   }
-  if (tiles.children.length) rest.append(tiles);
+  if (tiles.children.length) sections.overview = tiles;
 
   const quick = shortcuts.filter(item => item.pinned);
   const quickRow = quick.length ? quick : shortcuts.slice(0, 4);
   if (quickRow.length) {
-    rest.append(sectionTitle("Quick actions"));
+    const section = node("section");
+    section.append(sectionTitle("Quick actions"));
     const row = node("div", null, "quick");
     const queuedShortcuts = queuedShortcutIds();
     for (const shortcut of quickRow) {
@@ -615,11 +621,13 @@ function renderToday(content) {
       attachMenu(chip, () => tileMenu(shortcut), shortcut.title);
       row.append(chip);
     }
-    rest.append(row);
+    section.append(row);
+    sections.quickActions = section;
   }
 
   if (briefing.people.length || briefing.highlights.length) {
-    rest.append(sectionTitle("Around the house"));
+    const section = node("section");
+    section.append(sectionTitle("Around the house"));
     if (briefing.people.length) {
       const people = node("div", null, "people");
       for (const person of briefing.people) {
@@ -628,7 +636,7 @@ function renderToday(content) {
         chip.append(face(node("span", null, "initial"), person.name, person.avatar), node("span", person.name), node("small", person.home ? "home" : "away"));
         people.append(chip);
       }
-      rest.append(people);
+      section.append(people);
     }
     if (briefing.highlights.length) {
       const grid = node("div", null, "highlights");
@@ -640,9 +648,17 @@ function renderToday(content) {
         row.append(icon(item.icon || "bolt"), text);
         grid.append(row);
       }
-      rest.append(grid);
+      section.append(grid);
     }
+    sections.aroundTheHouse = section;
   }
+  for (const {section, visible} of snapshot.todayDashboard ?? defaultTodayDashboard) {
+    if (!visible) continue;
+    const widget = section === "bookmarks" ? bookmarkSection() : sections[section];
+    if (widget) rest.append(widget);
+  }
+  if (!rest.children.length) rest.append(empty("sun", "No sections to show.",
+    online() ? "Choose Edit dashboard to show sections on Today." : ""));
   content.append(rest);
 }
 
@@ -657,15 +673,15 @@ function tile(tag, iconName, value, label, slot, href) {
 }
 
 const onStates = new Set(["on", "open", "playing", "home", "unlocked", "heat", "cool", "auto"]);
-function bookmarkSection() {
+function bookmarkSection(managing = false) {
   const bookmarks = snapshot.bookmarks ?? [];
   const visible = bookmarks.filter(bookmark => bookmark.kind === "website" && /^https?:\/\//i.test(bookmark.target));
-  const editable = canWrite("home") && online();
-  if (!visible.length && !canWrite("home")) return null;
+  const editable = managing && canWrite("home") && online();
+  if (!visible.length && !managing) return null;
   const section = node("section", null, "home-section");
   const head = node("div", null, "home-section-head");
   head.append(sectionTitle("Bookmarks"));
-  if (canWrite("home")) {
+  if (managing && canWrite("home")) {
     const add = button("Add bookmark", () => editBookmark(), "button", "plus");
     add.disabled = !editable || bookmarks.length >= 100;
     head.append(add);
@@ -780,10 +796,20 @@ function editBookmark(bookmark) {
 const dashboardLabels = {bookmarks: "Bookmarks", shortcuts: "Home Assistant tiles"};
 const defaultDashboard = Object.keys(dashboardLabels).map(section => ({section, visible: true}));
 
-function editDashboard() {
+const todayLabels = {
+  briefing: "Briefing", nextUp: "Next up", overview: "Overview",
+  quickActions: "Quick actions", aroundTheHouse: "Around the house", bookmarks: "Bookmarks",
+};
+const defaultTodayDashboard = Object.keys(todayLabels).map(section => ({section, visible: true}));
+
+function editDashboard(view) {
+  const today = view === "Today";
+  const field = today ? "todayDashboard" : "dashboard";
+  const labels = today ? todayLabels : dashboardLabels;
+  const defaults = today ? defaultTodayDashboard : defaultDashboard;
   const user = username;
   const version = snapshot.profileVersion;
-  const draft = (snapshot.dashboard ?? defaultDashboard).map(entry => ({...entry}));
+  const draft = (snapshot[field] ?? defaults).map(entry => ({...entry}));
   const dialog = node("dialog", null, "sheet");
   dialog.setAttribute("aria-label", "Edit dashboard");
   const form = node("form", null, "sheet-body");
@@ -797,7 +823,7 @@ function editDashboard() {
   save.type = "submit";
   actions.append(node("span", null, "spacer"), cancel, save);
   form.append(node("h2", "Edit dashboard", "sheet-head"),
-    node("p", "Choose which sections appear on Home and in what order.", "muted"), rows, errors, actions);
+    node("p", `Choose which sections appear on ${view} and in what order.`, "muted"), rows, errors, actions);
   dialog.append(form);
   let saving = false;
   let stale = false;
@@ -805,7 +831,7 @@ function editDashboard() {
   function draw() {
     rows.replaceChildren();
     draft.forEach((entry, index) => {
-      const title = dashboardLabels[entry.section];
+      const title = labels[entry.section];
       const row = node("div", null, "dashboard-row");
       const label = node("label");
       const checkbox = node("input");
@@ -835,9 +861,9 @@ function editDashboard() {
     rows.inert = true;
     errors.hidden = true;
     try {
-      const stored = await saveProfile(user, {dashboard: draft}, version);
+      const stored = await saveProfile(user, {[field]: draft}, version);
       if (username === user && snapshot?.profileVersion <= stored.version) {
-        snapshot = {...snapshot, dashboard: stored.dashboard, profileVersion: stored.version};
+        snapshot = {...snapshot, [field]: stored[field], profileVersion: stored.version};
         render();
       }
       dialog.close();
@@ -861,15 +887,18 @@ function editDashboard() {
 function renderHome(content) {
   const head = node("div", null, "page-head");
   head.append(node("h1", "Home", "page-title"));
-  if (!canWrite("home")) editingHome = false;
+  if (!canWrite("home")) editingHome = managingHome = false;
   if (editingHome) {
     head.append(button("Done", () => {
       editingHome = false;
       void refresh().catch(() => {});
       render();
     }, "button primary", "check"));
-  } else if (canWrite("home") && online()) {
-    head.append(button("Edit dashboard", editDashboard, "button", "edit"));
+  } else if (canWrite("home") && (online() || managingHome)) {
+    head.append(button(managingHome ? "Done" : "Edit", () => {
+      managingHome = !managingHome;
+      render();
+    }, managingHome ? "button primary" : "button", managingHome ? "check" : "edit"));
   }
   content.append(head);
   if (!canWrite("home")) content.append(node("p", readOnlyText("home"), "muted"));
@@ -878,11 +907,18 @@ function renderHome(content) {
       homeEditor({user: username, tiles: snapshot.shortcuts, admin: snapshot.user.admin}));
     return;
   }
-  const sections = (snapshot.dashboard ?? defaultDashboard).filter(entry => entry.visible);
+  if (managingHome) {
+    const actions = node("div", null, "home-edit-actions");
+    const layout = button("Edit dashboard", () => editDashboard("Home"), "button", "edit");
+    layout.disabled = !online();
+    actions.append(layout);
+    content.append(actions);
+  }
+  const sections = (snapshot.dashboard ?? defaultDashboard).filter(entry => entry.visible || managingHome);
   let shown = false;
   for (const {section} of sections) {
     if (section === "bookmarks") {
-      const bookmarks = bookmarkSection();
+      const bookmarks = bookmarkSection(managingHome);
       if (bookmarks) { content.append(bookmarks); shown = true; }
     } else if (section === "shortcuts" && snapshot.user.connectors.homeAssistant) {
       renderHomeShortcuts(content);
@@ -890,21 +926,21 @@ function renderHome(content) {
     }
   }
   if (!shown) content.append(empty("home", "No sections to show.",
-    canWrite("home") && online() ? "Choose Edit dashboard to show sections on Home." : ""));
+    canWrite("home") && online() ? "Choose Edit to show sections on Home." : ""));
 }
 
 function renderHomeShortcuts(content) {
   const section = node("section", null, "home-section");
   const head = node("div", null, "home-section-head");
   head.append(sectionTitle(dashboardLabels.shortcuts));
-  if (canWrite("home") && online()) {
+  if (managingHome && online()) {
     head.append(button("Edit tiles", () => { editingHome = true; render(); }, "button", "edit"));
   }
   section.append(head);
   content.append(section);
   if (!snapshot.shortcuts.length) {
     section.append(empty("home", "No tiles yet.", canWrite("home") && online() ?
-      "Choose Edit tiles to add lights, scripts and scenes from Home Assistant." : ""));
+      "Choose Edit to add lights, scripts and scenes from Home Assistant." : ""));
     return;
   }
   const grid = node("div", null, "shortcuts");
@@ -929,7 +965,7 @@ function renderHomeShortcuts(content) {
       tileButton.append(node("span", null, "spinner"));
     }
     tileButton.setAttribute("aria-label", [shortcut.title, shortcut.subtitle, shortcut.state?.state].filter(Boolean).join(", "));
-    attachMenu(tileButton, () => tileMenu(shortcut), shortcut.title);
+    if (managingHome) attachMenu(tileButton, () => tileMenu(shortcut), shortcut.title);
     tileButton.onclick = event => {
       const box = tileButton.getBoundingClientRect();
       const x = event.clientX ? event.clientX - box.left : box.width / 2;
@@ -3245,7 +3281,7 @@ function paletteItems(query) {
   add("action", {icon: "repeat", title: "Sync now", sub: "Fetch the latest dashboard", kw: "refresh reload update",
     run: () => run(async () => { await refresh(); toast("Up to date"); })});
   if (user?.connectors.homeAssistant) add("action", {icon: "bulb", title: "Edit Home tiles", sub: "Add, reorder or change tiles", kw: "customize shortcuts",
-    run: () => { editingHome = true; setRoute("/home"); void run(renderRoute); }});
+    run: () => { editingHome = managingHome = true; setRoute("/home"); void run(renderRoute); }});
   if (user?.connectors.hermes) add("action", {icon: "chat", title: "New chat", sub: "Start a conversation with Hermes", kw: "hermes message",
     run: () => { composingChat = true; setRoute("/chat"); void run(renderRoute); }});
   add("action", {icon: "bell", title: store.getItem("alles.push") === "enabled" ? "Turn off notifications" : "Turn on notifications",
@@ -3944,12 +3980,13 @@ document.addEventListener("click", event => {
   const path = new URL(link.href).pathname;
   if (path === location.pathname && view !== "chat") return;
   composingChat = false;
-  editingHome = false;
+  editingHome = managingHome = false;
   setRoute(path);
   void run(renderRoute);
 });
 window.addEventListener("popstate", () => {
   const route = readRoute(location.pathname);
+  editingHome = managingHome = false;
   view = route.view;
   conversation = route.conversation;
   managedUser = route.managed;

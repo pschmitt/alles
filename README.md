@@ -50,9 +50,9 @@ when the network returns.
   for actions on them. [Web and admin](docs/web.md)
 - **Task details**: open a Todoist task to edit it, tick off subtasks and
   read or add comments, in both apps. [API](docs/api.md)
-- **Editable Home**: show, hide and reorder dashboard sections, and manage
-  Home Assistant tiles in either app. Your layout syncs through your profile.
-  [Home dashboard](docs/web.md#home-dashboard)
+- **Editable dashboards**: show, hide and reorder Today and Home sections.
+  Your layouts sync between web and Android.
+  [Dashboards](docs/web.md#today-dashboard)
 - **TV**: what you are watching in Jellyfin, played right in the app with
   subtitles, audio tracks and Up next; your Seerr requests (search and
   request from the app), Transmission downloads with pause, resume and
@@ -111,7 +111,7 @@ Then install the app, sign in, and pick a UnifiedPush distributor when asked.
 | [API](docs/api.md) | The `/api/v1` endpoints the app uses |
 | [Sync](docs/sync.md) | Snapshot, outbox and how offline works |
 | [Push](docs/push.md) | Live events, Web Push via UnifiedPush, notifications from automations |
-| [Web and admin](docs/web.md) | Browser app, Home dashboard, bookmarks, admin access, and location requests |
+| [Web and admin](docs/web.md) | Browser app, Today and Home dashboards, bookmarks, admin access, and location requests |
 | [TV](docs/tv.md) | Jellyfin, Seerr, Transmission, Sonarr and Radarr in the TV tab |
 | [Android app](docs/android.md) | Building, signing, releases, F-Droid |
 

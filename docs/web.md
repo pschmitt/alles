@@ -9,21 +9,28 @@ stored session. Home, Tasks, Chat, TV, individual conversations, and Admin
 have bookmarkable URLs. The TV tab is described in [tv.md](tv.md); in
 Settings, **Tabs** hides the tabs you don't use.
 
+## Today dashboard
+
+Choose **Edit dashboard** on Today to show, hide, or reorder Briefing, Next
+up, Overview, Quick actions, Around the house, and Bookmarks. Choose **Save**
+to apply the layout on web and Android. Bookmarks come from your shared
+list on Home. Sections with no content appear when it becomes available.
+
 ## Home dashboard
 
-Choose **Edit dashboard** on Home to show, hide, or reorder **Bookmarks** and
-**Home Assistant tiles**. Use the arrows to move a section, then choose
+Choose **Edit**, then **Edit dashboard** on Home to show, hide, or reorder
+**Bookmarks** and **Home Assistant tiles**. Use the arrows to move a section, then choose
 **Save** to apply the layout on web and Android. Hidden sections keep their
 items. Layout changes require a connection and write access to Home.
 
-Choose **Edit tiles** in the Home Assistant section to add, change, reorder,
-or remove tiles. A tile can toggle an entity, run a script, or activate a
+In edit mode, choose **Edit tiles** in the Home Assistant section to add,
+change, reorder, or remove tiles. A tile can toggle an entity, run a script, or activate a
 scene from Home Assistant. Admins can also add tiles that call any service.
 
 ## Bookmarks
 
-On **Home**, choose **Add bookmark** to save a named website shortcut. A website
-link can also open its associated app when the device supports it. On Android,
+On **Home**, choose **Edit**, then **Add bookmark** to save a named website
+shortcut. A website link can also open its associated app when the device supports it. On Android,
 **Choose app** adds a shortcut to an installed app by name. App-only shortcuts
 appear on Android, and tapping one requires that app to be installed.
 

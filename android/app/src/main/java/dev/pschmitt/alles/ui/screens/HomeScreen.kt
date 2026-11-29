@@ -23,7 +23,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PushPin
@@ -46,8 +45,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.pschmitt.alles.data.AppState
 import dev.pschmitt.alles.net.AllesApi
-import dev.pschmitt.alles.net.ApiException
-import dev.pschmitt.alles.net.DashboardSection
 import dev.pschmitt.alles.net.HomeSection
 import dev.pschmitt.alles.net.Profile
 import dev.pschmitt.alles.net.ProfileUpdate
@@ -60,7 +57,6 @@ import dev.pschmitt.alles.ui.components.MenuEntry
 import dev.pschmitt.alles.ui.components.iconFor
 import dev.pschmitt.alles.ui.components.pressable
 import dev.pschmitt.alles.ui.theme.Alles
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /** Shortcut tiles: Home Assistant scripts, scenes, toggles, quick adds. */
@@ -77,66 +73,42 @@ fun HomeScreen(
     val snapshot = state.snapshot
     val shortcuts = snapshot?.shortcuts.orEmpty()
     var editing by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(editRequest) { if (editRequest > 0 && !readOnly) editing = true }
-    val scope = rememberCoroutineScope()
-    var removing by remember { mutableStateOf<Shortcut?>(null) }
-    val username = snapshot?.user?.username
-    var dashboardDraft by
-        remember(username) { mutableStateOf<Pair<Long, List<DashboardSection>>?>(null) }
-    var savedDashboard by remember(username) { mutableStateOf<Profile?>(null) }
-    var dashboardSaving by remember(username) { mutableStateOf(false) }
-    var dashboardError by remember(username) { mutableStateOf<String?>(null) }
-    var dashboardStale by remember(username) { mutableStateOf(false) }
-    val latestDashboard = savedDashboard?.takeIf { it.version > (snapshot?.profileVersion ?: 0) }
-    val dashboard = latestDashboard?.dashboard ?: snapshot?.dashboard.orEmpty()
-    val visibleSections = dashboard.filter {
-        it.visible &&
-            when (it.section) {
-                HomeSection.Bookmarks -> !readOnly || snapshot?.bookmarks.orEmpty().isNotEmpty()
-                HomeSection.Shortcuts -> snapshot?.user?.connectors?.homeAssistant == true
-            }
+    var managing by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(editRequest) {
+        if (editRequest > 0 && !readOnly) {
+            managing = true
+            editing = true
+        }
     }
     LaunchedEffect(readOnly) {
         if (readOnly) {
             editing = false
-            dashboardDraft = null
+            managing = false
         }
     }
-    val draft = dashboardDraft
-    if (username != null && draft != null && !readOnly) {
-        DashboardEditor(
-            sections = draft.second,
-            canSave = state.online && !dashboardStale,
-            saving = dashboardSaving,
-            error = dashboardError,
-            onDismiss = { dashboardDraft = null },
-            onSave = { sections ->
-                dashboardSaving = true
-                dashboardError = null
-                scope.launch {
-                    try {
-                        savedDashboard =
-                            api.saveProfile(
-                                username,
-                                ProfileUpdate(draft.first, dashboard = sections),
-                            )
-                        dashboardDraft = null
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        dashboardStale = e is ApiException && e.code == 409
-                        dashboardError =
-                            if (dashboardStale)
-                                "The profile changed. Reopen Edit dashboard to try again."
-                            else e.message ?: "Couldn't save the dashboard."
-                    } finally {
-                        dashboardSaving = false
-                        onProfileChanged()
-                    }
-                }
-            },
+    val scope = rememberCoroutineScope()
+    var removing by remember { mutableStateOf<Shortcut?>(null) }
+    val layout =
+        dashboardLayout(
+            snapshot,
+            snapshot?.dashboard.orEmpty(),
+            view = "Home",
+            labelFor = HomeSection::label,
+            api = api,
+            online = state.online,
+            allowed = !readOnly && managing,
+            fromProfile = { it.dashboard },
+            update = { version, sections -> ProfileUpdate(version, dashboard = sections) },
+            onChanged = onProfileChanged,
         )
-    }
+    val visibleSections =
+        layout.sections.filter {
+            (it.visible || managing) &&
+                when (it.section) {
+                    HomeSection.Bookmarks -> managing || snapshot?.bookmarks.orEmpty().isNotEmpty()
+                    HomeSection.Shortcuts -> snapshot?.user?.connectors?.homeAssistant == true
+                }
+        }
     // Change the tiles from a long-press menu; the editor's rules apply on the server.
     fun saveTiles(
         change: (List<dev.pschmitt.alles.net.Tile>) -> List<dev.pschmitt.alles.net.Tile>,
@@ -165,7 +137,7 @@ fun HomeScreen(
     fun menuFor(shortcut: Shortcut): List<MenuEntry> {
         val index = shortcuts.indexOfFirst { it.id == shortcut.id }
         val online = state.online
-        if (readOnly)
+        if (readOnly || !managing)
             return listOf(MenuEntry("Run", iconFor(shortcut.icon)) { onShortcut(shortcut.id) })
         fun move(delta: Int) =
             saveTiles({ list ->
@@ -266,44 +238,18 @@ fun HomeScreen(
                         color = Alles.Text,
                     )
                 }
-                if (editing && !readOnly) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier =
-                            Modifier.clip(RoundedCornerShape(24.dp))
-                                .background(Alles.Lime)
-                                .pressable(
-                                    onClick = {
-                                        onProfileChanged()
-                                        editing = false
-                                    },
-                                    label = "Done",
-                                )
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
-                    ) {
-                        Icon(
-                            Icons.Rounded.Check,
-                            null,
-                            tint = Alles.Ink,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            "Done",
-                            color = Alles.Ink,
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                    }
-                } else if (snapshot != null && !readOnly && state.online) {
+                if (!readOnly && snapshot != null && (state.online || managing)) {
                     TextButton(
                         onClick = {
-                            dashboardError = null
-                            dashboardStale = false
-                            dashboardDraft =
-                                (latestDashboard?.version ?: snapshot.profileVersion) to dashboard
+                            if (editing) {
+                                onProfileChanged()
+                                editing = false
+                            } else {
+                                managing = !managing
+                            }
                         }
                     ) {
-                        Text("Edit dashboard")
+                        Text(if (managing) "Done" else "Edit")
                     }
                 }
             }
@@ -340,11 +286,20 @@ fun HomeScreen(
             }
             return@LazyVerticalGrid
         }
+        if (managing) {
+            item(span = { GridItemSpan(2) }) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = layout.open, enabled = state.online) {
+                        Text("Edit dashboard")
+                    }
+                }
+            }
+        }
         if (snapshot != null && visibleSections.isEmpty()) {
             item(span = { GridItemSpan(2) }) {
                 Text(
                     if (readOnly || !state.online) "No sections to show."
-                    else "No sections to show. Choose Edit dashboard to show sections on Home.",
+                    else "No sections to show. Choose Edit to show sections on Home.",
                     style = MaterialTheme.typography.bodyLarge,
                     color = Alles.Muted,
                 )
@@ -358,8 +313,8 @@ fun HomeScreen(
                             Bookmarks(
                                 snapshot = snapshot,
                                 api = api,
-                                editable = !readOnly && state.online,
-                                readOnly = readOnly,
+                                editable = managing && !readOnly && state.online,
+                                readOnly = readOnly || !managing,
                                 onMessage = onMessage,
                                 onProfileChanged = onProfileChanged,
                             )
@@ -374,7 +329,7 @@ fun HomeScreen(
                                 modifier = Modifier.weight(1f),
                                 style = MaterialTheme.typography.titleLarge,
                             )
-                            if (!readOnly && state.online) {
+                            if (managing && !readOnly && state.online) {
                                 TextButton(onClick = { editing = true }) { Text("Edit tiles") }
                             }
                         }
@@ -384,7 +339,7 @@ fun HomeScreen(
                             Text(
                                 if (readOnly) "No tiles yet."
                                 else
-                                    "No tiles yet. Choose Edit tiles to add lights, scripts and scenes from Home Assistant.",
+                                    "No tiles yet. Choose Edit to add lights, scripts and scenes from Home Assistant.",
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = Alles.Muted,
                             )

@@ -16,7 +16,7 @@ use crate::connectors::Health;
 use crate::connectors::home_assistant::EntityState;
 use crate::connectors::todoist::Task;
 use crate::error::ApiResult;
-use crate::profile::{Bookmark, Dashboard, Settings, Tile};
+use crate::profile::{Bookmark, Dashboard, Settings, Tile, TodayDashboard};
 use crate::state::AppState;
 
 #[derive(Serialize)]
@@ -27,6 +27,7 @@ pub struct Snapshot {
     pub shortcuts: Vec<ShortcutView>,
     pub bookmarks: Vec<Bookmark>,
     pub dashboard: Dashboard,
+    pub today_dashboard: TodayDashboard,
     pub tasks: Vec<Task>,
     pub groceries: Option<Vec<Task>>,
     pub groceries_only: bool,
@@ -179,6 +180,7 @@ pub async fn build(state: &AppState, username: &str) -> ApiResult<Snapshot> {
         groceries,
         groceries_only,
         dashboard: profile.profile.dashboard,
+        today_dashboard: profile.profile.today_dashboard,
         health,
         settings: profile.profile.settings,
         tabs: visible_tabs,

@@ -35,6 +35,8 @@ pub struct Profile {
     #[serde(default)]
     pub dashboard: Dashboard,
     #[serde(default)]
+    pub today_dashboard: TodayDashboard,
+    #[serde(default)]
     pub settings: Settings,
     /// Which tabs the user gets and may change (see `access.rs`).
     #[serde(default)]
@@ -44,11 +46,11 @@ pub struct Profile {
 /// The order of Home sections and whether each appears on the dashboard.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(transparent)]
-pub struct Dashboard([DashboardSection; 2]);
+pub struct Dashboard([DashboardSection<HomeSection>; 2]);
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-struct DashboardSection {
-    section: HomeSection,
+struct DashboardSection<S> {
+    section: S,
     visible: bool,
 }
 
@@ -63,6 +65,41 @@ impl Default for Dashboard {
     fn default() -> Self {
         Self(
             [HomeSection::Bookmarks, HomeSection::Shortcuts].map(|section| DashboardSection {
+                section,
+                visible: true,
+            }),
+        )
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(transparent)]
+pub struct TodayDashboard([DashboardSection<TodaySection>; 6]);
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "camelCase")]
+enum TodaySection {
+    Briefing,
+    NextUp,
+    Overview,
+    QuickActions,
+    AroundTheHouse,
+    Bookmarks,
+}
+
+impl Default for TodayDashboard {
+    fn default() -> Self {
+        use TodaySection::*;
+        Self(
+            [
+                Briefing,
+                NextUp,
+                Overview,
+                QuickActions,
+                AroundTheHouse,
+                Bookmarks,
+            ]
+            .map(|section| DashboardSection {
                 section,
                 visible: true,
             }),
@@ -166,6 +203,8 @@ pub struct Update {
     #[serde(default)]
     pub dashboard: Option<Dashboard>,
     #[serde(default)]
+    pub today_dashboard: Option<TodayDashboard>,
+    #[serde(default)]
     pub settings: Option<Settings>,
     #[serde(default)]
     pub tabs: Option<crate::access::Tabs>,
@@ -210,6 +249,7 @@ pub async fn load(state: &AppState, username: &str) -> ApiResult<Stored> {
             .collect(),
         bookmarks: Vec::new(),
         dashboard: Dashboard::default(),
+        today_dashboard: TodayDashboard::default(),
         settings: Settings::default(),
         tabs: Default::default(),
     };
@@ -300,6 +340,19 @@ pub async fn save(
             ));
         }
         next.dashboard = dashboard;
+    }
+    if let Some(dashboard) = update.today_dashboard {
+        let mut sections = HashSet::new();
+        if !dashboard
+            .0
+            .iter()
+            .all(|entry| sections.insert(entry.section))
+        {
+            return Err(ApiError::BadRequest(
+                "Include each Today section exactly once.".into(),
+            ));
+        }
+        next.today_dashboard = dashboard;
     }
     if let Some(mut tabs) = update.tabs {
         if !admin && tabs.access != current.profile.tabs.access {
@@ -641,10 +694,24 @@ mod tests {
                 {"section": "shortcuts", "visible": true}
             ]),
         );
+        assert_eq!(
+            serde_json::to_value(profile.today_dashboard).unwrap(),
+            serde_json::json!([
+                {"section": "briefing", "visible": true},
+                {"section": "nextUp", "visible": true},
+                {"section": "overview", "visible": true},
+                {"section": "quickActions", "visible": true},
+                {"section": "aroundTheHouse", "visible": true},
+                {"section": "bookmarks", "visible": true}
+            ]),
+        );
     }
 
     #[test]
     fn profile_round_trips() {
+        let mut today_dashboard = TodayDashboard::default();
+        today_dashboard.0.reverse();
+        today_dashboard.0[1].visible = false;
         let profile = Profile {
             shortcuts: vec![tile(ShortcutAction::Toggle {
                 entity_id: "light.kitchen".into(),
@@ -655,6 +722,7 @@ mod tests {
                 {"section": "bookmarks", "visible": true}
             ]))
             .unwrap(),
+            today_dashboard,
             settings: Settings {
                 notification_mode: Some(NotificationMode::Unifiedpush),
                 location_sharing: true,
