@@ -31,6 +31,7 @@ data class Snapshot(
     val shortcuts: List<Shortcut> = emptyList(),
     val tasks: List<Task> = emptyList(),
     val groceries: List<Task>? = null,
+    val grocerySections: List<GrocerySection> = emptyList(),
     val groceriesOnly: Boolean = false,
     val health: HealthView = HealthView(),
     /** From the user's profile on the server; every device applies them. */
@@ -316,7 +317,10 @@ data class Task(
     val labels: List<String> = emptyList(),
     val projectId: String = "",
     val commentCount: Int = 0,
+    val sectionId: String? = null,
 )
+
+@Serializable data class GrocerySection(val id: String, val name: String)
 
 /** One task with what its detail view shows (`GET /api/v1/tasks/{id}`). */
 @Serializable

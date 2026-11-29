@@ -30,6 +30,8 @@ pub struct Task {
     #[serde(default)]
     pub labels: Vec<String>,
     pub project_id: String,
+    #[serde(default)]
+    pub section_id: Option<String>,
     /// Comments on the task, for a marker in lists.
     #[serde(default)]
     pub comment_count: u32,
@@ -58,6 +60,7 @@ struct RawTask {
     #[serde(default)]
     labels: Vec<String>,
     project_id: String,
+    section_id: Option<String>,
     #[serde(default)]
     note_count: u32,
 }
@@ -71,8 +74,8 @@ struct RawDue {
 }
 
 #[derive(Deserialize)]
-struct Page {
-    results: Vec<RawTask>,
+struct Page<T> {
+    results: Vec<T>,
     next_cursor: Option<String>,
 }
 
@@ -90,13 +93,39 @@ impl From<RawTask> for Task {
             }),
             labels: raw.labels,
             project_id: raw.project_id,
+            section_id: raw.section_id,
             comment_count: raw.note_count,
         }
     }
 }
 
+#[derive(Clone, Serialize, PartialEq, Eq)]
+pub struct Section {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Deserialize)]
+struct RawSection {
+    id: String,
+    name: String,
+    project_id: String,
+    section_order: u32,
+    order_key: Option<String>,
+    #[serde(default)]
+    is_archived: bool,
+    #[serde(default)]
+    is_deleted: bool,
+}
+
+#[derive(Clone, Default, PartialEq)]
+pub struct OpenTasks {
+    pub tasks: Vec<Task>,
+    pub grocery_sections: Vec<Section>,
+}
+
 struct Cache {
-    tasks: Vec<Task>,
+    open: OpenTasks,
     fetched: Instant,
 }
 
@@ -136,11 +165,11 @@ impl Todoist {
 
     /// Today's and overdue tasks plus open groceries, cached for a minute. The last
     /// good list is returned while Todoist is unreachable.
-    pub async fn open_tasks(&self) -> Vec<Task> {
+    pub async fn open_tasks(&self) -> OpenTasks {
         if let Some(cache) = self.cache.read().await.as_ref()
             && cache.fetched.elapsed() < FRESH_FOR
         {
-            return cache.tasks.clone();
+            return cache.open.clone();
         }
         match self.refresh().await {
             Ok(tasks) => tasks,
@@ -151,36 +180,91 @@ impl Todoist {
                     .read()
                     .await
                     .as_ref()
-                    .map(|c| c.tasks.clone())
+                    .map(|c| c.open.clone())
                     .unwrap_or_default()
             }
         }
     }
 
     /// Fetch now; returns the list and stores it.
-    pub async fn refresh(&self) -> anyhow::Result<Vec<Task>> {
+    async fn refresh(&self) -> anyhow::Result<OpenTasks> {
         let mut tasks = self
-            .list("tasks/filter", ("query", "today | overdue"))
-            .await?;
-        if let Some(project) = self.groceries_project() {
-            let groceries = self.list("tasks", ("project_id", project)).await?;
-            tasks.retain(|task| !self.is_grocery(task));
-            tasks.extend(groceries.into_iter().filter(|task| self.is_grocery(task)));
-        }
+            .list::<RawTask>("tasks/filter", ("query", "today | overdue"))
+            .await?
+            .into_iter()
+            .map(Task::from)
+            .collect::<Vec<_>>();
+        let mut grocery_sections = Vec::new();
+        let mut health = Health::Ok;
         tasks.sort_by(|a, b| {
             let due = |t: &Task| t.due.as_ref().map(|d| d.date.clone()).unwrap_or_default();
             due(a).cmp(&due(b)).then(b.priority.cmp(&a.priority))
         });
+        if let Some(project) = self.groceries_project() {
+            let (groceries, sections) = tokio::join!(
+                self.list::<RawTask>("tasks", ("project_id", project)),
+                self.grocery_sections(project),
+            );
+            grocery_sections = match sections {
+                Ok(sections) => sections,
+                Err(error) => {
+                    tracing::warn!(error = %format!("{error:#}"), "Todoist sections refresh failed");
+                    health = Health::Degraded;
+                    self.cache
+                        .read()
+                        .await
+                        .as_ref()
+                        .map(|cache| cache.open.grocery_sections.clone())
+                        .unwrap_or_default()
+                }
+            };
+            tasks.retain(|task| !self.is_grocery(task));
+            tasks.extend(
+                groceries?
+                    .into_iter()
+                    .map(Task::from)
+                    .filter(|task| self.is_grocery(task)),
+            );
+        }
+        let open = OpenTasks {
+            tasks,
+            grocery_sections,
+        };
         *self.cache.write().await = Some(Cache {
-            tasks: tasks.clone(),
+            open: open.clone(),
             fetched: Instant::now(),
         });
-        *self.health.write().await = Health::Ok;
-        Ok(tasks)
+        *self.health.write().await = health;
+        Ok(open)
     }
 
-    async fn list(&self, path: &str, filter: (&str, &str)) -> anyhow::Result<Vec<Task>> {
-        let mut tasks = Vec::new();
+    pub async fn grocery_sections(&self, project: &str) -> anyhow::Result<Vec<Section>> {
+        let mut sections = self
+            .list::<RawSection>("sections", ("project_id", project))
+            .await?;
+        sections.retain(|section| {
+            section.project_id == project && !section.is_archived && !section.is_deleted
+        });
+        if sections.iter().all(|section| section.order_key.is_some()) {
+            sections.sort_by(|a, b| a.order_key.cmp(&b.order_key));
+        } else {
+            sections.sort_by_key(|section| section.section_order);
+        }
+        Ok(sections
+            .into_iter()
+            .map(|section| Section {
+                id: section.id,
+                name: section.name,
+            })
+            .collect())
+    }
+
+    async fn list<T: serde::de::DeserializeOwned>(
+        &self,
+        path: &str,
+        filter: (&str, &str),
+    ) -> anyhow::Result<Vec<T>> {
+        let mut results = Vec::new();
         let mut cursor: Option<String> = None;
         for _ in 0..10 {
             let mut request = self
@@ -191,20 +275,20 @@ impl Todoist {
             if let Some(cursor) = &cursor {
                 request = request.query(&[("cursor", cursor)]);
             }
-            let page: Page = request
+            let page: Page<T> = request
                 .send()
                 .await
                 .context("Todoist unreachable")?
                 .error_for_status()?
                 .json()
                 .await?;
-            tasks.extend(page.results.into_iter().map(Task::from));
+            results.extend(page.results);
             match page.next_cursor {
                 Some(next) => cursor = Some(next),
                 None => break,
             }
         }
-        Ok(tasks)
+        Ok(results)
     }
 
     pub async fn invalidate(&self) {
@@ -230,12 +314,17 @@ impl Todoist {
             .await
     }
 
-    pub async fn add_grocery(&self, project: &str, content: &str) -> anyhow::Result<()> {
-        self.post(
-            "tasks",
-            Some(json!({ "project_id": project, "content": content })),
-        )
-        .await
+    pub async fn add_grocery(
+        &self,
+        project: &str,
+        content: &str,
+        section: Option<&str>,
+    ) -> anyhow::Result<()> {
+        let mut body = json!({ "project_id": project, "content": content });
+        if let Some(section) = section {
+            body["section_id"] = json!(section);
+        }
+        self.post("tasks", Some(body)).await
     }
 
     async fn post(&self, path: &str, body: Option<serde_json::Value>) -> anyhow::Result<()> {
@@ -471,13 +560,13 @@ fn task_id(id: &str) -> anyhow::Result<&str> {
 /// Poll Todoist and tell the user's devices when the list changed upstream
 /// (edits in Todoist's own apps, Bob assigning something).
 pub async fn watch(account: String, client: Arc<Todoist>, app: AppState) {
-    let mut last: Option<Vec<Task>> = None;
+    let mut last: Option<OpenTasks> = None;
     let mut interval = tokio::time::interval(POLL_EVERY);
     loop {
         interval.tick().await;
         match client.refresh().await {
-            Ok(tasks) => {
-                if last.as_ref().is_some_and(|previous| previous != &tasks) {
+            Ok(open) => {
+                if last.as_ref().is_some_and(|previous| previous != &open) {
                     let users: Vec<String> = app
                         .config
                         .users_of_todoist(&account)
@@ -486,10 +575,15 @@ pub async fn watch(account: String, client: Arc<Todoist>, app: AppState) {
                     for user in users {
                         if app.groceries_only(&user)
                             && last.as_ref().is_some_and(|previous| {
-                                previous
-                                    .iter()
-                                    .filter(|task| client.is_grocery(task))
-                                    .eq(tasks.iter().filter(|task| client.is_grocery(task)))
+                                previous.grocery_sections == open.grocery_sections
+                                    && previous
+                                        .tasks
+                                        .iter()
+                                        .filter(|task| client.is_grocery(task))
+                                        .eq(open
+                                            .tasks
+                                            .iter()
+                                            .filter(|task| client.is_grocery(task)))
                             })
                         {
                             continue;
@@ -497,7 +591,7 @@ pub async fn watch(account: String, client: Arc<Todoist>, app: AppState) {
                         app.snapshot_changed(&user, "tasks").await;
                     }
                 }
-                last = Some(tasks);
+                last = Some(open);
             }
             Err(error) => {
                 *client.health.write().await = Health::Degraded;
@@ -513,14 +607,15 @@ mod tests {
 
     #[test]
     fn maps_api_tasks() {
-        let page: Page = serde_json::from_str(
+        let page: Page<RawTask> = serde_json::from_str(
             r#"{"results":[{"id":"6X7rM8997g3RQmvh","content":"Call plumber","description":"","priority":4,
                 "due":{"date":"2026-11-28T10:30:00","string":"today 10:30","is_recurring":false,"lang":"en"},
-                "labels":["home"],"project_id":"6Jf8VQXxpwv56VQ7","checked":false}],"next_cursor":null}"#,
+                "labels":["home"],"project_id":"6Jf8VQXxpwv56VQ7","section_id":"section1","checked":false}],"next_cursor":null}"#,
         )
         .unwrap();
         let task: Task = page.results.into_iter().next().unwrap().into();
         assert_eq!(task.priority, 4);
+        assert_eq!(task.section_id.as_deref(), Some("section1"));
         assert_eq!(task.due.unwrap().date, "2026-11-28T10:30:00");
     }
 

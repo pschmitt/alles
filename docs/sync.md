@@ -32,7 +32,9 @@ stored, and the row stays queued.
 
 A `task_add` action can include `groceries: true` in its parameters. The
 server selects the configured Groceries project and also uses it for any
-task added by a grocery-only user.
+task added by a grocery-only user. Grocery additions can also include a
+`sectionId` belonging to the configured grocery project. Omit it to add
+an unsectioned item.
 
 ## When the app refreshes
 

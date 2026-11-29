@@ -100,8 +100,8 @@ const iconButton = (name, label, action, className = "icon-button") => {
   result.onclick = event => run(() => action(event), result);
   return result;
 };
-const sectionTitle = (text, count) => {
-  const heading = node("h2", text, "section-title");
+const sectionTitle = (text, count, tag = "h2") => {
+  const heading = node(tag, text, "section-title");
   if (count != null) heading.append(node("span", String(count), "count"));
   return heading;
 };
@@ -575,11 +575,12 @@ function renderView(content) {
     return;
   }
   disposeLocationMaps(content);
+  const grocerySectionId = content.querySelector(".grocery-composer select")?.value;
   content.replaceChildren();
   content.classList.remove("first-load");
   if (!snapshot) { content.append(loading()); return; }
   if (view === "today") renderToday(content);
-  else if (view === "tasks") renderTasks(content);
+  else if (view === "tasks") renderTasks(content, grocerySectionId);
   else if (view === "tv") renderTv(content);
   else if (view === "settings") renderSettings(content);
   else if (view === "manage") {
@@ -1025,7 +1026,7 @@ function renderHomeShortcuts(content) {
   section.append(grid);
 }
 
-function renderTasks(content) {
+function renderTasks(content, grocerySectionId) {
   const {tasks, user} = snapshot;
   const queued = queuedTaskIds();
   const open = tasks.filter(task => !queued.has(task.id));
@@ -1038,9 +1039,15 @@ function renderTasks(content) {
   if (!canWrite("tasks")) content.append(node("p", readOnlyText("tasks"), "muted"));
   if (Array.isArray(snapshot.groceries)) {
     const groceries = snapshot.groceries.filter(task => !queued.has(task.id));
-    const section = taskSection("groceries", "Groceries", groceries);
-    if (canWrite("tasks")) section.insertBefore(taskComposer(true), section.children[1]);
+    const sections = snapshot.grocerySections ?? [];
+    const known = new Set(sections.map(section => section.id));
+    const unsectioned = groceries.filter(task => !known.has(task.sectionId));
+    const section = taskSection("groceries", "Groceries", unsectioned);
+    if (canWrite("tasks")) section.insertBefore(taskComposer(true, sections, grocerySectionId), section.children[1]);
     if (!groceries.length) section.append(node("p", "No grocery items.", "muted"));
+    for (const {id, name} of sections) {
+      section.append(taskSection(`grocery-section-${id}`, name, groceries.filter(task => task.sectionId === id), "h3"));
+    }
     content.append(section);
   }
   if (canWrite("tasks") && !snapshot.groceriesOnly) content.append(taskComposer());
@@ -1053,17 +1060,17 @@ function renderTasks(content) {
   if (openTaskId && !document.querySelector("dialog.task-sheet")) void taskSheet(openTaskId);
 }
 
-function taskSection(id, heading, tasks) {
+function taskSection(id, heading, tasks, headingTag) {
   const section = node("section", null, "task-group");
   section.dataset.group = id;
-  section.append(sectionTitle(heading, tasks.length));
+  section.append(sectionTitle(heading, tasks.length, headingTag));
   const list = node("ul", null, "task-list");
   for (const task of tasks) list.append(taskRow(task));
   section.append(list);
   return section;
 }
 
-function taskComposer(groceries = false) {
+function taskComposer(groceries = false, sections = [], selectedSectionId) {
   const form = node("form", null, "composer-line");
   const input = node("input");
   input.setAttribute("aria-label", groceries ? "New grocery item" : "New task");
@@ -1074,14 +1081,26 @@ function taskComposer(groceries = false) {
   const submit = node("button", null, "button primary");
   submit.append(icon("plus"), document.createTextNode("Add"));
   form.append(icon("tasks"), input, submit);
+  const section = node("select");
+  if (sections.length) {
+    section.setAttribute("aria-label", "Grocery section");
+    section.add(new Option("No section", ""));
+    for (const {id, name} of sections) section.add(new Option(name, id));
+    if (sections.some(({id}) => id === selectedSectionId)) section.value = selectedSectionId;
+  }
+  const composer = sections.length ? node("div", null, "grocery-composer") : form;
+  if (sections.length) composer.append(section, form);
   form.onsubmit = event => {
     event.preventDefault();
     const value = input.value.trim();
     if (!value) return;
-    enqueue("task_add", groceries ? {text: value, groceries: true} : {text: value});
+    const params = {text: value};
+    if (groceries) params.groceries = true;
+    if (section.value) params.sectionId = section.value;
+    enqueue("task_add", params);
     input.value = "";
   };
-  return form;
+  return composer;
 }
 
 function taskRow(task) {

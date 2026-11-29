@@ -26,17 +26,21 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.EventBusy
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Today
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -69,13 +73,20 @@ fun TasksScreen(
     openTaskId: String?,
     onOpenTask: (String?) -> Unit,
     onComplete: (String) -> Unit,
-    onAdd: (String, Boolean) -> Unit,
+    onAdd: (String, Boolean, String?) -> Unit,
     onMessage: (String) -> Unit,
     onChanged: () -> Unit,
     readOnly: Boolean = false,
 ) {
     val tasks = state.snapshot?.tasks.orEmpty()
     val groceries = state.snapshot?.groceries
+    val grocerySections = state.snapshot?.grocerySections.orEmpty()
+    val groceriesBySection =
+        groceries.orEmpty().groupBy { task ->
+            task.sectionId?.takeIf { id -> grocerySections.any { it.id == id } }
+        }
+    var selectedSectionId by rememberSaveable { mutableStateOf<String?>(null) }
+    val selectedSection = grocerySections.firstOrNull { it.id == selectedSectionId }
     val groceriesOnly = state.snapshot?.groceriesOnly == true
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -221,8 +232,41 @@ fun TasksScreen(
                 }
                 if (!readOnly) {
                     item {
+                        var sectionMenu by remember { mutableStateOf(false) }
+                        if (grocerySections.isNotEmpty()) {
+                            Box {
+                                TextButton(onClick = { sectionMenu = true }) {
+                                    Text(selectedSection?.name ?: "No section")
+                                    Icon(
+                                        Icons.Rounded.ArrowDropDown,
+                                        contentDescription = "Grocery section",
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = sectionMenu,
+                                    onDismissRequest = { sectionMenu = false },
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("No section") },
+                                        onClick = {
+                                            selectedSectionId = null
+                                            sectionMenu = false
+                                        },
+                                    )
+                                    for (section in grocerySections) {
+                                        DropdownMenuItem(
+                                            text = { Text(section.name) },
+                                            onClick = {
+                                                selectedSectionId = section.id
+                                                sectionMenu = false
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         QuickAdd(
-                            onSubmit = { onAdd(it, true) },
+                            onSubmit = { onAdd(it, true, selectedSection?.id) },
                             placeholder = "Add a grocery item",
                             maxLength = 500,
                         )
@@ -231,15 +275,23 @@ fun TasksScreen(
                 if (groceries.isEmpty()) {
                     item { Text("No grocery items.", color = Alles.Muted) }
                 }
-                items(groceries, key = { it.id }) {
-                    TaskRow(
-                        it,
-                        it.id in state.pendingTaskIds,
-                        false,
-                        onComplete,
-                        onOpenTask,
-                        menuFor(it),
-                    )
+                for ((sectionId, heading) in
+                    listOf(null to null) + grocerySections.map { it.id to it.name }) {
+                    if (heading != null) {
+                        item(key = "grocery-section-$sectionId") {
+                            SectionLabel(heading, modifier = Modifier.padding(top = 12.dp))
+                        }
+                    }
+                    items(groceriesBySection[sectionId].orEmpty(), key = { it.id }) {
+                        TaskRow(
+                            it,
+                            it.id in state.pendingTaskIds,
+                            false,
+                            onComplete,
+                            onOpenTask,
+                            menuFor(it),
+                        )
+                    }
                 }
             }
             if (overdue.isNotEmpty()) {
@@ -295,7 +347,7 @@ fun TasksScreen(
         if (!readOnly && !groceriesOnly && adding) {
             QuickAdd(
                 onSubmit = {
-                    onAdd(it, false)
+                    onAdd(it, false, null)
                     adding = false
                 },
                 modifier =

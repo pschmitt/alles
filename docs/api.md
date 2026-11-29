@@ -11,7 +11,7 @@ All `/api/v1` routes except `/auth/token` need `Authorization: Bearer
 | `POST` | `/api/v1/auth/token` | `{code, codeVerifier, deviceName}` → `{token, user}` |
 | `POST` | `/api/v1/auth/logout` | Forget this device |
 | `GET` | `/api/v1/me` | User, which connectors are set up, and their `avatar` URL |
-| `GET` | `/api/v1/snapshot` | Briefing, shortcuts, bookmarks, tasks, health, profile `settings` and `profileVersion`, and `tabs` (`[{id, access, hidden}]`); honours `If-None-Match` |
+| `GET` | `/api/v1/snapshot` | Briefing, shortcuts, bookmarks, tasks, shared groceries and their Todoist sections, health, profile `settings` and `profileVersion`, and `tabs` (`[{id, access, hidden}]`); honours `If-None-Match` |
 | `GET` | `/api/v1/tasks/{id}` | The caller's Todoist task with `projectName`, `url`, open `subtasks` and `comments` |
 | `PATCH` | `/api/v1/tasks/{id}` | Edit it: `{content?, description?, dueString?, priority?, labels?}`; `dueString` takes natural language, `"no date"` clears it |
 | `POST` | `/api/v1/tasks/{id}/comments` | `{content}`: comment on the task |

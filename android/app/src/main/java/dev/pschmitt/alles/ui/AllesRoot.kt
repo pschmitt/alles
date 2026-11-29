@@ -481,9 +481,9 @@ private fun Main(
                         openTaskId = openTaskId,
                         onOpenTask = { openTaskId = it },
                         onComplete = closeTask,
-                        onAdd = { text, groceries ->
+                        onAdd = { text, groceries, sectionId ->
                             if (!denied("tasks"))
-                                scope.launch { repository.addTask(text, groceries) }
+                                scope.launch { repository.addTask(text, groceries, sectionId) }
                         },
                         onMessage = { scope.launch { snackbar.showSnackbar(it) } },
                         onChanged = { scope.launch { repository.refresh() } },

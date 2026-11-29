@@ -46,6 +46,8 @@ pub enum Action {
         text: String,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         groceries: bool,
+        #[serde(rename = "sectionId", default, skip_serializing_if = "Option::is_none")]
+        section_id: Option<String>,
     },
     HomeToggle {
         #[serde(rename = "entityId")]
@@ -166,7 +168,7 @@ async fn run(state: &AppState, username: &str, action: &Action) -> Result<(), Ap
             match &shortcut.action {
                 ShortcutAction::TodoistQuickAdd { text } => {
                     crate::access::require(state, username, Tab::Tasks, Access::Write).await?;
-                    add_task(state, username, text, false).await
+                    add_task(state, username, text, false, None).await
                 }
                 other => {
                     let (domain, service, data) = shortcut_call(other).ok_or(ApiError::NotFound)?;
@@ -208,11 +210,21 @@ async fn run(state: &AppState, username: &str, action: &Action) -> Result<(), Ap
             };
             result.map_err(crate::tasks::upstream)
         }
-        Action::TaskAdd { text, groceries } => add_task(state, username, text, *groceries).await,
+        Action::TaskAdd {
+            text,
+            groceries,
+            section_id,
+        } => add_task(state, username, text, *groceries, section_id.as_deref()).await,
     }
 }
 
-async fn add_task(state: &AppState, username: &str, text: &str, groceries: bool) -> ApiResult<()> {
+async fn add_task(
+    state: &AppState,
+    username: &str,
+    text: &str,
+    groceries: bool,
+    section_id: Option<&str>,
+) -> ApiResult<()> {
     let client = todoist(state, username)?;
     let result = if groceries || state.groceries_only(username) {
         let project = client
@@ -224,7 +236,23 @@ async fn add_task(state: &AppState, username: &str, text: &str, groceries: bool)
                 "A grocery item needs a title of up to 500 characters.".into(),
             ));
         }
-        client.add_grocery(project, text).await
+        if let Some(id) = section_id
+            && !client
+                .grocery_sections(project)
+                .await
+                .map_err(crate::tasks::upstream)?
+                .iter()
+                .any(|section| section.id == id)
+        {
+            return Err(ApiError::BadRequest(
+                "This grocery section is no longer available.".into(),
+            ));
+        }
+        client.add_grocery(project, text, section_id).await
+    } else if section_id.is_some() {
+        return Err(ApiError::BadRequest(
+            "Choose a section from Groceries.".into(),
+        ));
     } else {
         client.quick_add(text).await
     };

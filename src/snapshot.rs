@@ -14,7 +14,7 @@ use crate::briefing::Briefing;
 use crate::config::ShortcutAction;
 use crate::connectors::Health;
 use crate::connectors::home_assistant::EntityState;
-use crate::connectors::todoist::Task;
+use crate::connectors::todoist::{Section, Task};
 use crate::error::ApiResult;
 use crate::profile::{Bookmark, Dashboard, MergedDashboard, Settings, Tile, TodayDashboard};
 use crate::state::AppState;
@@ -31,6 +31,7 @@ pub struct Snapshot {
     pub merged_dashboard: MergedDashboard,
     pub tasks: Vec<Task>,
     pub groceries: Option<Vec<Task>>,
+    pub grocery_sections: Vec<Section>,
     pub groceries_only: bool,
     pub health: HealthView,
     /// Settings from the user's profile, applied by every device.
@@ -118,19 +119,20 @@ pub async fn build(state: &AppState, username: &str) -> ApiResult<Snapshot> {
     let home_assistant = state.home_assistant_for(username);
     let home_on = level(state, username, tabs, Tab::Home) != Access::Off;
     let groceries_only = state.groceries_only(username);
-    let (groceries, tasks) = match todoist {
+    let (groceries, tasks, grocery_sections) = match todoist {
         Some(client) => {
-            let (groceries, tasks) = client
-                .open_tasks()
-                .await
+            let open = client.open_tasks().await;
+            let (groceries, tasks) = open
+                .tasks
                 .into_iter()
                 .partition(|task| client.is_grocery(task));
             (
                 client.groceries_project().map(|_| groceries),
                 if groceries_only { Vec::new() } else { tasks },
+                open.grocery_sections,
             )
         }
-        None => (None, Vec::new()),
+        None => (None, Vec::new(), Vec::new()),
     };
     let briefing = crate::briefing::build(state, username, &tasks).await;
     let visible_tabs = crate::access::visible(state, username, tabs);
@@ -180,6 +182,7 @@ pub async fn build(state: &AppState, username: &str) -> ApiResult<Snapshot> {
         },
         tasks,
         groceries,
+        grocery_sections,
         groceries_only,
         dashboard: profile.profile.dashboard,
         today_dashboard: profile.profile.today_dashboard,

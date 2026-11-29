@@ -296,12 +296,13 @@ class Repository(
     suspend fun closeTask(id: String) =
         enqueue(Kinds.TASK_CLOSE, buildJsonObject { put("taskId", id) }, id)
 
-    suspend fun addTask(text: String, groceries: Boolean = false) =
+    suspend fun addTask(text: String, groceries: Boolean = false, sectionId: String? = null) =
         enqueue(
             Kinds.TASK_ADD,
             buildJsonObject {
                 put("text", text)
                 if (groceries) put("groceries", true)
+                if (sectionId != null) put("sectionId", sectionId)
             },
             null,
         )

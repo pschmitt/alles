@@ -28,7 +28,7 @@ when the network returns.
 - **Bookmarks**: open websites and Android apps from Home, with the same
   bookmarks and order across devices. [Web and admin](docs/web.md#bookmarks)
 - **Tasks**: today's and overdue Todoist tasks, plus a shared Groceries
-  checklist with optional grocery-only access. [Server](docs/server.md#shared-groceries)
+  checklist with Todoist sections and optional grocery-only access. [Server](docs/server.md#shared-groceries)
 - **Chat with Hermes**: streamed replies over SSE, history on the server,
   cached on the device; a reply that finishes after you left arrives as a
   notification.
