@@ -139,7 +139,7 @@ a.button { text-decoration: none; }
 .nav-indicator.instant { transition: none; }
 
 /* Sync status and account */
-.sync { display: inline-flex; align-items: center; gap: .55rem; min-height: 2.25rem; padding: 0 .9rem 0 .75rem; border-radius: 999px; background: var(--surface); color: var(--soft); font-size: .875rem; }
+.sync { display: inline-flex; align-items: center; gap: .55rem; min-height: 2.25rem; padding: 0 .75rem; color: var(--soft); font-size: .875rem; }
 #sync-topbar:empty { display: none; }
 #sync-sidebar .sync { max-width: 100%; }
 #sync-sidebar .sync-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
