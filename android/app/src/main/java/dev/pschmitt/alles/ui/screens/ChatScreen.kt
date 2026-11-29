@@ -932,48 +932,40 @@ private fun CodeBlock(language: String, code: String) {
             copied = false
         }
     }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Alles.Ink)) {
+    val copy: @Composable (Modifier) -> Unit = { modifier ->
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 2.dp),
+            modifier =
+                modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .pressable(
+                        onClick = {
+                            scope.launch {
+                                clipboard.setClipEntry(
+                                    ClipEntry(ClipData.newPlainText("Code from Hermes", code))
+                                )
+                                copied = true
+                            }
+                        },
+                        label = "Copy code",
+                    )
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
         ) {
-            Text(
-                language,
-                style = MaterialTheme.typography.labelSmall,
-                color = Alles.Muted,
-                modifier = Modifier.weight(1f),
+            Icon(
+                if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                contentDescription = null,
+                tint = Alles.TextSoft,
+                modifier = Modifier.size(15.dp),
             )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier =
-                    Modifier.clip(RoundedCornerShape(8.dp))
-                        .pressable(
-                            onClick = {
-                                scope.launch {
-                                    clipboard.setClipEntry(
-                                        ClipEntry(ClipData.newPlainText("Code from Hermes", code))
-                                    )
-                                    copied = true
-                                }
-                            },
-                            label = "Copy code",
-                        )
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-            ) {
-                Icon(
-                    if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
-                    contentDescription = null,
-                    tint = Alles.TextSoft,
-                    modifier = Modifier.size(15.dp),
-                )
-                Spacer(Modifier.width(5.dp))
-                Text(
-                    if (copied) "Copied" else "Copy",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Alles.TextSoft,
-                )
-            }
+            Spacer(Modifier.width(5.dp))
+            Text(
+                if (copied) "Copied" else "Copy",
+                style = MaterialTheme.typography.labelMedium,
+                color = Alles.TextSoft,
+            )
         }
+    }
+    val text: @Composable (Modifier) -> Unit = { modifier ->
         Text(
             code,
             style =
@@ -983,10 +975,37 @@ private fun CodeBlock(language: String, code: String) {
                 ),
             color = Alles.TextSoft,
             softWrap = false,
-            modifier =
-                Modifier.horizontalScroll(rememberScrollState())
-                    .padding(start = 12.dp, end = 12.dp, bottom = 10.dp, top = 2.dp),
+            modifier = modifier.horizontalScroll(rememberScrollState()),
         )
+    }
+    val shape = RoundedCornerShape(12.dp)
+    if (language.isNotEmpty()) {
+        Column(Modifier.fillMaxWidth().clip(shape).background(Alles.Ink)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 2.dp),
+            ) {
+                Text(
+                    language,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Alles.Muted,
+                    modifier = Modifier.weight(1f),
+                )
+                copy(Modifier)
+            }
+            text(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp, top = 2.dp))
+        }
+    } else {
+        // Without a language there is nothing to label: Copy floats in the corner instead.
+        Box(Modifier.fillMaxWidth().clip(shape).background(Alles.Ink)) {
+            text(Modifier.padding(horizontal = 12.dp, vertical = 10.dp))
+            copy(
+                Modifier.align(Alignment.TopEnd)
+                    .padding(4.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Alles.Ink.copy(alpha = 0.85f))
+            )
+        }
     }
 }
 

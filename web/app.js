@@ -3536,7 +3536,9 @@ function renderChatReply(message, content) {
     const block = node("div", null, "code-block");
     const head = node("div", null, "code-head");
     const language = [...(pre.querySelector("code")?.classList ?? [])].find(name => name.startsWith("language-"));
-    head.append(node("span", language?.slice(9) ?? ""));
+    // Without a language there is nothing to label: Copy floats in the corner instead.
+    if (language) head.append(node("span", language.slice(9)));
+    else block.classList.add("bare");
     const copy = node("button", null, "code-copy");
     copy.type = "button";
     const label = node("span", "Copy");

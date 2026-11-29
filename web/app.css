@@ -449,6 +449,10 @@ a.tile:active { transform: scale(.98); }
 .code-copy:hover { background: var(--surface-high); color: var(--text); }
 .code-copy svg.icon { width: .9rem; height: .9rem; }
 .message[data-role="assistant"] .code-block pre { margin: 0; border-radius: 0; padding-top: .25rem; }
+.code-block.bare { position: relative; }
+.code-block.bare .code-head { position: absolute; top: .3rem; right: .3rem; min-height: 0; padding: 0; }
+.code-block.bare .code-copy { background: color-mix(in srgb, var(--ink) 85%, transparent); }
+.message[data-role="assistant"] .code-block.bare pre { padding-top: .65rem; }
 .message[data-role="assistant"] :not(pre) > code { padding: .12em .25em; border-radius: .25em; background: var(--ink); }
 .message[data-role="assistant"] a { text-decoration: underline; }
 .message[data-role="assistant"] blockquote { margin-inline: 0; padding-inline-start: .75rem; border-inline-start: 2px solid var(--outline); }
