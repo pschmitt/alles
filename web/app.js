@@ -767,9 +767,8 @@ function decorateNav() {
     link.replaceChildren(icon(link.dataset.icon), label);
   }
 }
-function placeIndicator(instant = false) {
+function placeIndicator(instant = false, active = document.querySelector('.nav a[aria-current="page"]')) {
   const indicator = $(".nav-indicator");
-  const active = document.querySelector('.nav a[aria-current="page"]');
   if (!indicator) return;
   if (!active || !active.offsetWidth) { indicator.classList.remove("ready"); return; }
   indicator.classList.toggle("instant", instant || !indicator.classList.contains("ready"));
@@ -6886,13 +6885,62 @@ document.addEventListener("click", event => {
   const link = event.target.closest("a[data-view], a[data-route]");
   if (!link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
+  if (navSlid) { navSlid = false; return; }
+  openLink(link);
+});
+
+function openLink(link) {
   const path = new URL(link.href).pathname;
   if (path === location.pathname && view !== "chat") return;
   composingChat = false;
   homeEdit = null;
   setRoute(path);
   void run(renderRoute);
-});
+}
+
+/* Slide along the bottom bar to move the pill a tab at a time; the tab opens
+   when the finger lifts, and a short flick moves one tab. */
+let navSlid = false;
+{
+  const nav = $("#navigation");
+  const bottomBar = matchMedia("(max-width: 860px)");
+  nav.addEventListener("pointerdown", event => {
+    if (!bottomBar.matches || !event.isPrimary || event.button !== 0) return;
+    const tabs = [...nav.querySelectorAll("a[data-view]")].filter(tab => !tab.hidden);
+    const start = Math.max(0, tabs.findIndex(tab => tab.getAttribute("aria-current") === "page"));
+    const width = nav.getBoundingClientRect().width / Math.max(1, tabs.length);
+    const origin = {x: event.clientX, y: event.clientY};
+    let target = null, sliding = false;
+    const listeners = new AbortController();
+    const options = {signal: listeners.signal};
+    const show = steps => {
+      target = tabs[Math.min(tabs.length - 1, Math.max(0, start + steps))];
+      for (const tab of tabs) tab.classList.toggle("nav-preview", tab === target && tab !== tabs[start]);
+      placeIndicator(false, target);
+    };
+    addEventListener("pointermove", move => {
+      if (move.pointerId !== event.pointerId) return;
+      const dx = move.clientX - origin.x;
+      if (!sliding && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(move.clientY - origin.y)) sliding = true;
+      if (sliding) show(Math.trunc(dx / width));
+    }, options);
+    const end = up => {
+      if (up.pointerId !== event.pointerId) return;
+      listeners.abort();
+      const dx = up.clientX - origin.x;
+      if (sliding && target === tabs[start] && up.type === "pointerup" && Math.abs(dx) > 32) show(dx > 0 ? 1 : -1);
+      for (const tab of tabs) tab.classList.remove("nav-preview");
+      if (!sliding) return;
+      navSlid = true;
+      setTimeout(() => { navSlid = false; }, 0);
+      if (up.type === "pointerup" && target && target !== tabs[start]) openLink(target);
+      else placeIndicator();
+    };
+    addEventListener("pointerup", end, options);
+    addEventListener("pointercancel", end, options);
+  });
+}
+
 window.addEventListener("popstate", () => {
   const route = readRoute(location.pathname);
   homeEdit = null;

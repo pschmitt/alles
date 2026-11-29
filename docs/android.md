@@ -69,7 +69,9 @@ when you leave the app, and Up next at the end of an episode. See
 ## Palette and menus
 
 Flick up on the tab bar, or tap the search button on Home, for the same
-command palette as the web app. Long-press a Home tile, a task, a chat or a
+command palette as the web app. Slide left or right along the tab bar to
+switch tabs, as on the web: the pill follows your finger and the tab opens
+when you let go. Long-press a Home tile, a task, a chat or a
 person for their menu. In Chat, tap the conversation's title to switch
 conversations (with **Archived** at the bottom of that list); the pencil starts
 a new one and **⋯** archives or deletes the open one. The message field and

@@ -1031,6 +1031,11 @@ video::cue { font: 500 clamp(1rem, 2.6vw, 1.6rem)/1.35 var(--body); color: #fff;
   .nav a { flex: 1; justify-content: center; gap: .45rem; min-height: 0; height: 100%; padding: 0 .6rem; font-size: .9rem; }
   .nav a:not([aria-current="page"]) .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .nav a[aria-current="page"] { flex: 1.6; }
+  /* Sliding along the bar previews another tab; vertical moves still scroll. */
+  .nav { touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+  .nav a { -webkit-user-drag: none; }
+  .nav a.nav-preview { color: var(--ink); }
+  .nav:has(.nav-preview) a[aria-current="page"] { color: var(--soft); }
   .topbar-mark { display: block; margin-right: auto; }
   .avatar { margin-left: 0; }
   .menu { top: 3.75rem; right: 1rem; }

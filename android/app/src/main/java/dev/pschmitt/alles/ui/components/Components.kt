@@ -8,6 +8,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -45,7 +46,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,6 +62,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.pschmitt.alles.ui.theme.Alles
+import kotlin.math.abs
 
 /** Server icon names to glyphs. */
 fun iconFor(name: String?): ImageVector =
@@ -92,7 +97,11 @@ enum class Tab(val route: String, val label: String, val icon: ImageVector) {
         get() = this != Today && this != Home && this != Admin
 }
 
-/** The floating pill navigation: the selected tab grows into a labelled lime pill. */
+/**
+ * The floating pill navigation: the selected tab grows into a labelled lime pill. Slide along the
+ * bar to move the pill a tab at a time; the tab opens when the finger lifts, and a short flick
+ * moves one tab.
+ */
 @Composable
 fun PillNav(
     current: Tab,
@@ -125,11 +134,56 @@ fun PillNav(
                 },
             )
         }
+    var preview by remember { mutableStateOf<Tab?>(null) }
+    val latestTabs by rememberUpdatedState(tabs)
+    val latestCurrent by rememberUpdatedState(current)
+    val latestSelect by rememberUpdatedState(onSelect)
+    val slide =
+        Modifier.pointerInput(Unit) {
+            var travelled = 0f
+            var start = 0
+            var moved = 0
+            fun show(steps: Int) {
+                val list = latestTabs
+                val target = list[(start + steps).coerceIn(0, list.lastIndex)]
+                if (target != (preview ?: latestCurrent)) {
+                    haptics.performHapticFeedback(
+                        androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove
+                    )
+                }
+                preview = target
+            }
+            detectHorizontalDragGestures(
+                onDragStart = {
+                    travelled = 0f
+                    moved = 0
+                    start = latestTabs.indexOf(latestCurrent).coerceAtLeast(0)
+                },
+                onHorizontalDrag = { change, amount ->
+                    change.consume()
+                    travelled += amount
+                    val steps =
+                        (travelled / (size.width / latestTabs.size.coerceAtLeast(1))).toInt()
+                    if (steps != moved) {
+                        moved = steps
+                        show(steps)
+                    }
+                },
+                onDragEnd = {
+                    if (moved == 0 && abs(travelled) > 32.dp.toPx()) {
+                        show(if (travelled > 0) 1 else -1)
+                    }
+                    preview?.takeIf { it != latestCurrent }?.let(latestSelect)
+                    preview = null
+                },
+                onDragCancel = { preview = null },
+            )
+        }
     Surface(
         color = Alles.SurfaceHigh,
         shape = RoundedCornerShape(34.dp),
         shadowElevation = 12.dp,
-        modifier = modifier.fillMaxWidth().height(68.dp).then(gesture),
+        modifier = modifier.fillMaxWidth().height(68.dp).then(gesture).then(slide),
     ) {
         Row(
             horizontalArrangement = Arrangement.SpaceAround,
@@ -138,7 +192,7 @@ fun PillNav(
         ) {
             val compact = tabs.size > 5
             tabs.forEach { tab ->
-                val selected = tab == current
+                val selected = tab == (preview ?: current)
                 val background by
                     animateColorAsState(
                         if (selected) Alles.Lime else Color.Transparent,

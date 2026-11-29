@@ -147,6 +147,10 @@ is in the sidebar on wide screens and the top bar on phones. It shows
 **Up to date** with a green dot after a successful sync with no pending changes.
 In Chat, Enter sends and Shift+Enter starts a new line on a keyboard.
 
+On a phone, slide left or right along the bar at the bottom to switch tabs:
+the pill follows your finger a tab at a time and the tab opens when you let
+go. A short flick moves one tab.
+
 Press Ctrl+K (⌘K on a Mac), the search button, or swipe up on the bar at the
 bottom of a phone for the command palette: one search over pages, actions,
 Home Assistant tiles, tasks, chats and people, each marked with its own icon and colour.
