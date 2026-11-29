@@ -60,6 +60,8 @@ const icons = {
   speed: "M12 21a9 9 0 1 1 9-9M12 12l4-4M21 12h-2",
   pip: "M3 5h18v14H3zM12 12h7v5h-7z",
   expand: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5",
+  more: "M5 12h.01M12 12h.01M19 12h.01",
+  edit: "M4 20h4L20 8l-4-4L4 16zM14 6l4 4",
   blank: "",
 };
 const iconAliases = {light: "bulb", heating: "thermometer", ac: "snow", temperature: "thermometer"};
@@ -653,6 +655,126 @@ function tile(tag, iconName, value, label, slot, href) {
 }
 
 const onStates = new Set(["on", "open", "playing", "home", "unlocked", "heat", "cool", "auto"]);
+function bookmarkSection() {
+  const bookmarks = snapshot.bookmarks ?? [];
+  const visible = bookmarks.filter(bookmark => bookmark.kind === "website" && /^https?:\/\//i.test(bookmark.target));
+  const editable = canWrite("home") && online();
+  if (!visible.length && !canWrite("home")) return null;
+  const section = node("section", null, "bookmark-section");
+  const head = node("div", null, "bookmark-head");
+  head.append(sectionTitle("Bookmarks"));
+  if (canWrite("home")) {
+    const add = button("Add bookmark", () => editBookmark(), "button", "plus");
+    add.disabled = !editable || bookmarks.length >= 100;
+    head.append(add);
+  }
+  section.append(head);
+  const grid = node("div", null, "bookmark-grid");
+  visible.forEach((bookmark, index) => {
+    const card = node("div", null, "bookmark-card");
+    const link = node("a", null, "bookmark-link");
+    link.href = bookmark.target;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    const glyph = node("span", null, "bookmark-glyph");
+    glyph.append(icon("external"));
+    link.append(glyph, node("span", bookmark.title));
+    card.append(link);
+    if (editable) {
+      const move = delta => saveBookmarks(list => {
+        const from = list.findIndex(item => item.id === bookmark.id);
+        const to = list.findIndex(item => item.id === visible[index + delta].id);
+        if (from >= 0 && to >= 0) [list[from], list[to]] = [list[to], list[from]];
+        return list;
+      });
+      const menu = iconButton("more", `Manage ${bookmark.title}`, () => {
+        const box = menu.getBoundingClientRect();
+        contextMenu(box.left, box.bottom, [
+          {label: "Edit bookmark", icon: "edit", run: () => editBookmark(bookmark)},
+          {label: "Move earlier", icon: "back", disabled: index === 0, run: () => move(-1)},
+          {label: "Move later", icon: "forward", disabled: index === visible.length - 1, run: () => move(1)},
+          {label: "Remove bookmark", icon: "trash", danger: true, run: async () => {
+            if (await confirmDialog("Remove bookmark?", bookmark.title, "Remove")) {
+              await saveBookmarks(list => list.filter(item => item.id !== bookmark.id));
+            }
+          }},
+        ], bookmark.title);
+      });
+      menu.setAttribute("aria-haspopup", "menu");
+      card.append(menu);
+    }
+    grid.append(card);
+  });
+  section.append(grid);
+  return section;
+}
+
+async function saveBookmarks(change) {
+  const user = username;
+  const version = snapshot.profileVersion;
+  const bookmarks = change([...(snapshot.bookmarks ?? [])]);
+  profileVersions.set(user, version);
+  try {
+    const stored = await saveProfile(user, {bookmarks});
+    if (username === user && snapshot?.profileVersion <= stored.version) {
+      snapshot = {...snapshot, bookmarks: stored.bookmarks, profileVersion: stored.version};
+      render();
+    }
+  } finally {
+    await refresh().catch(() => {});
+  }
+}
+
+function editBookmark(bookmark) {
+  const user = username;
+  const dialog = node("dialog", null, "sheet");
+  const form = node("form", null, "sheet-body");
+  const title = node("h2", bookmark ? "Edit bookmark" : "Add bookmark", "sheet-head");
+  dialog.setAttribute("aria-label", title.textContent);
+  const name = node("input");
+  name.value = bookmark?.title ?? "";
+  name.maxLength = 80;
+  name.required = true;
+  const url = node("input");
+  url.type = "url";
+  url.value = bookmark?.target ?? "";
+  url.placeholder = "https://";
+  url.maxLength = 4096;
+  url.required = true;
+  const field = (label, input) => {
+    const wrap = node("label", null, "field");
+    wrap.append(node("span", label), input);
+    return wrap;
+  };
+  const actions = node("div", null, "sheet-actions");
+  const save = node("button", "Save", "button primary");
+  save.type = "submit";
+  actions.append(node("span", null, "spacer"), button("Cancel", () => dialog.close()), save);
+  const error = node("p", null, "muted");
+  error.setAttribute("role", "alert");
+  error.hidden = true;
+  form.append(title, field("Name", name), field("URL", url), error, actions);
+  dialog.append(form);
+  dialog.addEventListener("close", () => dialog.remove(), {once: true});
+  form.onsubmit = event => {
+    event.preventDefault();
+    const next = {id: bookmark?.id ?? crypto.randomUUID(), title: name.value.trim(), kind: "website", target: url.value.trim()};
+    if (username !== user || !canWrite("home")) { dialog.close(); return; }
+    error.hidden = true;
+    save.disabled = true;
+    void saveBookmarks(list => {
+      if (!bookmark) return [...list, next];
+      if (!list.some(item => item.id === next.id)) throw new Error("This bookmark was removed on another device");
+      return list.map(item => item.id === next.id ? next : item);
+    }).then(() => dialog.close()).catch(failure => {
+      error.textContent = failure.message || "Couldn't save bookmarks";
+      error.hidden = false;
+    }).finally(() => { save.disabled = false; });
+  };
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
 function renderHome(content) {
   const head = node("div", null, "page-head");
   head.append(node("h1", "Home", "page-title"));
@@ -671,6 +793,9 @@ function renderHome(content) {
       homeEditor({user: username, tiles: snapshot.shortcuts, admin: snapshot.user.admin}));
     return;
   }
+  const bookmarks = bookmarkSection();
+  if (bookmarks) content.append(bookmarks);
+  if (!snapshot.user.connectors.homeAssistant) return;
   if (!snapshot.shortcuts.length) {
     content.append(empty("home", "No tiles yet.", "Choose Edit to add lights, scripts and scenes from Home Assistant."));
     return;

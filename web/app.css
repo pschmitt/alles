@@ -834,3 +834,17 @@ video::cue { font: 500 clamp(1rem, 2.6vw, 1.6rem)/1.35 var(--body); color: #fff;
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; transition-delay: 0s !important; scroll-behavior: auto !important; }
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }
+
+.bookmark-section { margin-bottom: 1.5rem; }
+.bookmark-head { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: .75rem; }
+.bookmark-head .section-title { margin: 0; }
+.bookmark-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); gap: .75rem; }
+.bookmark-card { display: flex; align-items: center; padding-right: .25rem; background: var(--surface); border-radius: var(--radius-l); }
+.bookmark-link { display: flex; align-items: center; flex: 1; min-width: 0; min-height: 3.5rem; gap: .65rem; padding: .5rem .65rem; color: var(--text); text-decoration: none; font-weight: 700; border-radius: var(--radius-l); }
+.bookmark-link:hover { background: var(--surface-high); }
+.bookmark-link > :last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bookmark-glyph { display: grid; flex: none; width: 2rem; height: 2rem; place-items: center; color: var(--sky); background: color-mix(in srgb, var(--sky) 15%, transparent); border-radius: .65rem; }
+.bookmark-glyph .icon { width: 1.1rem; height: 1.1rem; }
+@media (max-width: 520px) {
+  .bookmark-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

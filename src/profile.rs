@@ -31,10 +31,29 @@ pub struct Profile {
     #[serde(default)]
     pub shortcuts: Vec<Tile>,
     #[serde(default)]
+    pub bookmarks: Vec<Bookmark>,
+    #[serde(default)]
     pub settings: Settings,
     /// Which tabs the user gets and may change (see `access.rs`).
     #[serde(default)]
     pub tabs: crate::access::Tabs,
+}
+
+/// A Home shortcut to a website or an installed Android app.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Bookmark {
+    pub id: String,
+    pub title: String,
+    pub kind: BookmarkKind,
+    pub target: String,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum BookmarkKind {
+    Website,
+    AndroidApp,
 }
 
 /// A Home tile. Same shape as a TOML shortcut, minus the `users` filter.
@@ -112,6 +131,8 @@ pub struct Update {
     #[serde(default)]
     pub shortcuts: Option<Vec<Tile>>,
     #[serde(default)]
+    pub bookmarks: Option<Vec<Bookmark>>,
+    #[serde(default)]
     pub settings: Option<Settings>,
     #[serde(default)]
     pub tabs: Option<crate::access::Tabs>,
@@ -154,6 +175,7 @@ pub async fn load(state: &AppState, username: &str) -> ApiResult<Stored> {
             .into_iter()
             .map(Tile::from)
             .collect(),
+        bookmarks: Vec::new(),
         settings: Settings::default(),
         tabs: Default::default(),
     };
@@ -206,21 +228,30 @@ pub async fn save(
     }
     let admin = is_admin(state, actor);
     let mut next = current.profile.clone();
+    // An admin made Home read-only (or switched it off) for this user.
+    let locked = current
+        .profile
+        .tabs
+        .access
+        .get(&crate::access::Tab::Home)
+        .is_some_and(|access| *access < crate::access::Access::Write);
     if let Some(tiles) = update.shortcuts {
         validate_tiles(&tiles, &current.profile.shortcuts, admin)?;
-        // An admin made Home read-only (or switched it off) for this user.
-        let locked = current
-            .profile
-            .tabs
-            .access
-            .get(&crate::access::Tab::Home)
-            .is_some_and(|access| *access < crate::access::Access::Write);
         if !admin && locked && tiles != current.profile.shortcuts {
             return Err(ApiError::Denied(
                 "You can look at Home but not change anything.".into(),
             ));
         }
         next.shortcuts = tiles;
+    }
+    if let Some(mut bookmarks) = update.bookmarks {
+        if !admin && locked && bookmarks != current.profile.bookmarks {
+            return Err(ApiError::Denied(
+                "You can look at Home but not change anything.".into(),
+            ));
+        }
+        validate_bookmarks(&mut bookmarks)?;
+        next.bookmarks = bookmarks;
     }
     if let Some(mut tabs) = update.tabs {
         if !admin && tabs.access != current.profile.tabs.access {
@@ -281,6 +312,60 @@ pub async fn refresh_watched(state: &AppState, username: &str) -> ApiResult<()> 
     if let Some(ha) = state.home_assistants.get(&name) {
         let watched = crate::snapshot::watched_entities(state, &name).await?;
         ha.set_watched(watched).await;
+    }
+    Ok(())
+}
+
+fn validate_bookmarks(bookmarks: &mut [Bookmark]) -> ApiResult<()> {
+    if bookmarks.len() > 100 {
+        return Err(ApiError::BadRequest(
+            "You can save up to 100 bookmarks.".into(),
+        ));
+    }
+    let mut ids = HashSet::new();
+    for bookmark in bookmarks {
+        if !valid_id(&bookmark.id) || !ids.insert(bookmark.id.clone()) {
+            return Err(ApiError::BadRequest(
+                "Bookmark IDs must be valid and unique.".into(),
+            ));
+        }
+        bookmark.title = bookmark.title.trim().to_owned();
+        if bookmark.title.is_empty() || bookmark.title.chars().count() > 80 {
+            return Err(ApiError::BadRequest(
+                "Enter a bookmark name of 1 to 80 characters.".into(),
+            ));
+        }
+        let target = bookmark.target.trim();
+        if target.len() > 4096 || target.chars().any(char::is_control) {
+            return Err(ApiError::BadRequest("Invalid bookmark destination.".into()));
+        }
+        bookmark.target = match bookmark.kind {
+            BookmarkKind::Website => {
+                let url = url::Url::parse(target).ok().filter(|url| {
+                    matches!(url.scheme(), "http" | "https")
+                        && url.has_host()
+                        && url.username().is_empty()
+                        && url.password().is_none()
+                });
+                url.ok_or_else(|| {
+                    ApiError::BadRequest("Enter an HTTP or HTTPS URL without login details.".into())
+                })?
+                .into()
+            }
+            BookmarkKind::AndroidApp => {
+                let valid_part = |part: &str| {
+                    part.starts_with(|ch: char| ch.is_ascii_alphabetic())
+                        && part
+                            .bytes()
+                            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+                };
+                if target.len() > 255 || !target.contains('.') || !target.split('.').all(valid_part)
+                {
+                    return Err(ApiError::BadRequest("Invalid Android app package.".into()));
+                }
+                target.to_owned()
+            }
+        };
     }
     Ok(())
 }
@@ -464,11 +549,52 @@ mod tests {
     }
 
     #[test]
+    fn bookmarks_accept_links_and_apps_but_reject_unsafe_destinations() {
+        let website = Bookmark {
+            id: "website".into(),
+            title: " Example ".into(),
+            kind: BookmarkKind::Website,
+            target: "https://example.com".into(),
+        };
+        let app = Bookmark {
+            id: "android-app".into(),
+            title: "App".into(),
+            kind: BookmarkKind::AndroidApp,
+            target: "com.example.android_app".into(),
+        };
+        let mut bookmarks = [website.clone(), app];
+        assert!(validate_bookmarks(&mut bookmarks).is_ok());
+        assert_eq!(bookmarks[0].title, "Example");
+        assert_eq!(bookmarks[0].target, "https://example.com/");
+        for target in [
+            "javascript:alert(1)",
+            "file:///tmp/example",
+            "https://user:pass@example.com/",
+        ] {
+            assert!(
+                validate_bookmarks(&mut [Bookmark {
+                    target: target.into(),
+                    ..website.clone()
+                }])
+                .is_err()
+            );
+        }
+        assert!(validate_bookmarks(&mut [website.clone(), website]).is_err());
+    }
+
+    #[test]
+    fn existing_profiles_default_to_empty_bookmarks() {
+        let profile: Profile = serde_json::from_str(r#"{"shortcuts":[],"settings":{}}"#).unwrap();
+        assert!(profile.bookmarks.is_empty());
+    }
+
+    #[test]
     fn profile_round_trips() {
         let profile = Profile {
             shortcuts: vec![tile(ShortcutAction::Toggle {
                 entity_id: "light.kitchen".into(),
             })],
+            bookmarks: Vec::new(),
             settings: Settings {
                 notification_mode: Some(NotificationMode::Unifiedpush),
                 location_sharing: true,

@@ -9,6 +9,19 @@ stored session. Home, Tasks, Chat, TV, individual conversations, and Admin
 have bookmarkable URLs. The TV tab is described in [tv.md](tv.md); in
 Settings, **Tabs** hides the tabs you don't use.
 
+## Bookmarks
+
+On **Home**, choose **Add bookmark** to save a named website shortcut. A website
+link can also open its associated app when the device supports it. On Android,
+**Choose app** adds a shortcut to an installed app by name. App-only shortcuts
+appear on Android, and tapping one requires that app to be installed.
+
+Open a bookmark’s menu to edit it, move it earlier or later, or remove it.
+Bookmarks and their order sync through your Alles profile. You can open saved
+shortcuts while offline and make changes when connected.
+
+## Browser app
+
 Alles is an installable web app: choose **Install Alles** in Settings (or your
 browser's Install or Add to Home Screen item) to get its own window, icon and
 shortcuts to Home, Tasks and Chat. It stays signed in until you sign out and

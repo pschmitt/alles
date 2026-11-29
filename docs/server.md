@@ -52,13 +52,14 @@ on location sharing; an admin can turn it off.
 
 ## Tabs and access
 
-Today is always there. Home, Tasks, Chat and TV each need their service (Home
-Assistant, Todoist, Hermes, a media stack); a user without it doesn't get
-the tab. On top of that, the profile's `tabs` section holds:
+Today is always there. Home has bookmarks and shows automation tiles when
+Home Assistant is connected. Tasks, Chat and TV need Todoist, Hermes and a
+media stack respectively. The profile's `tabs` section holds:
 
 - `access`, set only by admins: per tab `off`, `read` or `write` (the
   default). `off` removes the tab and its data from the user's snapshot.
-  `read` shows everything but refuses changes: tiles don't run, tasks can't
+  `read` allows opening saved bookmarks. Editing bookmarks, running automation
+  tiles, and making changes in the other tabs require write access. Tasks can't
   be added, completed or edited, chat can't be sent, and on TV nothing can be
   requested or paused. The server enforces both; the apps hide the controls.
 - `hidden`, set by the user: tabs they don't want in their navigation. A

@@ -1,0 +1,421 @@
+package dev.pschmitt.alles.ui.screens
+
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dev.pschmitt.alles.net.AllesApi
+import dev.pschmitt.alles.net.Bookmark
+import dev.pschmitt.alles.net.BookmarkKind
+import dev.pschmitt.alles.net.Profile
+import dev.pschmitt.alles.net.ProfileUpdate
+import dev.pschmitt.alles.net.Snapshot
+import dev.pschmitt.alles.ui.components.ItemMenu
+import dev.pschmitt.alles.ui.components.MenuEntry
+import dev.pschmitt.alles.ui.components.pressable
+import dev.pschmitt.alles.ui.theme.Alles
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+internal fun Bookmarks(
+    snapshot: Snapshot,
+    api: AllesApi,
+    editable: Boolean,
+    readOnly: Boolean,
+    onMessage: (String) -> Unit,
+    onProfileChanged: () -> Unit,
+) {
+    val context = LocalContext.current
+    val username = snapshot.user.username
+    val scope = rememberCoroutineScope()
+    var saved by remember(username) { mutableStateOf<Profile?>(null) }
+    val current = saved?.takeIf { it.version > snapshot.profileVersion }
+    val bookmarks = current?.bookmarks ?: snapshot.bookmarks
+    var saving by remember(username) { mutableStateOf(false) }
+    var draft by remember(username) { mutableStateOf<Bookmark?>(null) }
+    var removing by remember(username) { mutableStateOf<Bookmark?>(null) }
+    val canEdit = editable && !saving
+
+    fun save(next: List<Bookmark>, onSaved: () -> Unit = {}) {
+        if (!canEdit) return
+        saving = true
+        scope.launch {
+            try {
+                saved =
+                    api.saveProfile(
+                        username,
+                        ProfileUpdate(
+                            current?.version ?: snapshot.profileVersion,
+                            bookmarks = next,
+                        ),
+                    )
+                onSaved()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onMessage(e.message ?: "Couldn't save bookmarks")
+            } finally {
+                saving = false
+                onProfileChanged()
+            }
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Bookmarks", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            if (!readOnly) {
+                TextButton(
+                    onClick = {
+                        draft = Bookmark(UUID.randomUUID().toString(), "", BookmarkKind.Website, "")
+                    },
+                    enabled = canEdit && bookmarks.size < 100,
+                ) {
+                    Icon(Icons.Rounded.Add, null, Modifier.size(18.dp))
+                    Text("Add bookmark", Modifier.padding(start = 4.dp))
+                }
+            }
+        }
+        bookmarks.chunked(2).forEachIndexed { rowIndex, row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEachIndexed { columnIndex, bookmark ->
+                    val index = rowIndex * 2 + columnIndex
+                    BookmarkTile(
+                        bookmark = bookmark,
+                        modifier = Modifier.weight(1f),
+                        onOpen = {
+                            val intent =
+                                when (bookmark.kind) {
+                                    BookmarkKind.Website ->
+                                        Intent(Intent.ACTION_VIEW, Uri.parse(bookmark.target))
+                                            .addCategory(Intent.CATEGORY_BROWSABLE)
+                                    BookmarkKind.AndroidApp ->
+                                        context.packageManager.getLaunchIntentForPackage(
+                                            bookmark.target
+                                        )
+                                }
+                            try {
+                                if (intent == null)
+                                    onMessage("This app isn't installed on this device")
+                                else context.startActivity(intent)
+                            } catch (_: ActivityNotFoundException) {
+                                onMessage("Couldn't open this bookmark")
+                            } catch (_: SecurityException) {
+                                onMessage("Couldn't open this bookmark")
+                            }
+                        },
+                        entries =
+                            if (!canEdit) emptyList()
+                            else
+                                listOf(
+                                    MenuEntry("Edit bookmark", Icons.Rounded.Edit) {
+                                        draft = bookmark
+                                    },
+                                    MenuEntry(
+                                        "Move earlier",
+                                        Icons.AutoMirrored.Rounded.ArrowBack,
+                                        enabled = index > 0,
+                                    ) {
+                                        save(
+                                            bookmarks.toMutableList().apply {
+                                                add(index - 1, removeAt(index))
+                                            }
+                                        )
+                                    },
+                                    MenuEntry(
+                                        "Move later",
+                                        Icons.AutoMirrored.Rounded.ArrowForward,
+                                        enabled = index < bookmarks.lastIndex,
+                                    ) {
+                                        save(
+                                            bookmarks.toMutableList().apply {
+                                                add(index + 1, removeAt(index))
+                                            }
+                                        )
+                                    },
+                                    MenuEntry(
+                                        "Remove bookmark",
+                                        Icons.Rounded.Delete,
+                                        danger = true,
+                                    ) {
+                                        removing = bookmark
+                                    },
+                                ),
+                    )
+                }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+    draft
+        ?.takeUnless { readOnly }
+        ?.let { bookmark ->
+            BookmarkEditor(
+                bookmark = bookmark,
+                existing = bookmark.title.isNotEmpty(),
+                canEdit = canEdit,
+                saving = saving,
+                onDismiss = { draft = null },
+                onSave = { next ->
+                    val index = bookmarks.indexOfFirst { it.id == next.id }
+                    if (index == -1 && bookmark.title.isNotEmpty()) {
+                        draft = null
+                        onMessage("This bookmark was removed on another device")
+                    } else {
+                        save(
+                            bookmarks.toMutableList().apply {
+                                if (index == -1) add(next) else set(index, next)
+                            }
+                        ) {
+                            draft = null
+                        }
+                    }
+                },
+            )
+        }
+    removing
+        ?.takeUnless { readOnly }
+        ?.let { bookmark ->
+            AlertDialog(
+                onDismissRequest = { if (!saving) removing = null },
+                title = { Text("Remove bookmark?") },
+                text = { Text(bookmark.title) },
+                confirmButton = {
+                    TextButton(
+                        enabled = canEdit,
+                        onClick = {
+                            save(bookmarks.filterNot { it.id == bookmark.id }) { removing = null }
+                        },
+                    ) {
+                        Text("Remove", color = Alles.Coral)
+                    }
+                },
+                dismissButton = {
+                    TextButton(enabled = !saving, onClick = { removing = null }) { Text("Cancel") }
+                },
+            )
+        }
+}
+
+@Composable
+private fun BookmarkTile(
+    bookmark: Bookmark,
+    modifier: Modifier,
+    onOpen: () -> Unit,
+    entries: List<MenuEntry>,
+) {
+    var menu by remember(bookmark.id) { mutableStateOf(false) }
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        modifier.clip(shape).background(Alles.Surface),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            Modifier.weight(1f)
+                .clip(shape)
+                .pressable(onClick = onOpen, label = bookmark.title)
+                .heightIn(min = 56.dp)
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(
+                Modifier.size(30.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(Alles.Sky.copy(alpha = .15f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (bookmark.kind == BookmarkKind.Website) Icons.Rounded.OpenInNew
+                    else Icons.Rounded.Apps,
+                    null,
+                    Modifier.size(17.dp),
+                    tint = Alles.Sky,
+                )
+            }
+            Text(bookmark.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (entries.isNotEmpty()) {
+            Box {
+                IconButton(onClick = { menu = true }) {
+                    Icon(Icons.Rounded.MoreVert, "Manage ${bookmark.title}")
+                }
+                ItemMenu(menu, { menu = false }, bookmark.title, entries)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BookmarkEditor(
+    bookmark: Bookmark,
+    existing: Boolean,
+    canEdit: Boolean,
+    saving: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (Bookmark) -> Unit,
+) {
+    var name by rememberSaveable(bookmark.id) { mutableStateOf(bookmark.title) }
+    var url by
+        rememberSaveable(bookmark.id) {
+            mutableStateOf(
+                bookmark.target.takeIf { bookmark.kind == BookmarkKind.Website }.orEmpty()
+            )
+        }
+    var app by
+        rememberSaveable(bookmark.id) {
+            mutableStateOf(bookmark.target.takeIf { bookmark.kind == BookmarkKind.AndroidApp })
+        }
+    var appLabel by rememberSaveable(bookmark.id) { mutableStateOf(bookmark.target) }
+    var pickingApp by rememberSaveable(bookmark.id) { mutableStateOf(false) }
+    if (pickingApp) {
+        AppPicker(
+            onDismiss = { pickingApp = false },
+            onPick = { packageName, label ->
+                if (name.isBlank()) name = label.take(80)
+                app = packageName
+                appLabel = label
+                pickingApp = false
+            },
+        )
+        return
+    }
+    AlertDialog(
+        onDismissRequest = { if (!saving) onDismiss() },
+        title = { Text(if (existing) "Edit bookmark" else "Add bookmark") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    name,
+                    { if (it.length <= 80) name = it },
+                    label = { Text("Name") },
+                    singleLine = true,
+                    enabled = !saving,
+                )
+                if (app == null) {
+                    OutlinedTextField(
+                        url,
+                        { if (it.length <= 4096) url = it },
+                        label = { Text("URL") },
+                        placeholder = { Text("https://") },
+                        singleLine = true,
+                        enabled = !saving,
+                    )
+                } else {
+                    Text(appLabel, style = MaterialTheme.typography.bodyMedium)
+                }
+                Row {
+                    TextButton(enabled = !saving, onClick = { pickingApp = true }) {
+                        Text(if (app == null) "Choose app" else "Change app")
+                    }
+                    if (app != null) {
+                        TextButton(enabled = !saving, onClick = { app = null }) { Text("Use URL") }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = canEdit && name.isNotBlank() && (app != null || url.isNotBlank()),
+                onClick = {
+                    onSave(
+                        bookmark.copy(
+                            title = name.trim(),
+                            kind =
+                                if (app == null) BookmarkKind.Website else BookmarkKind.AndroidApp,
+                            target = app ?: url.trim(),
+                        )
+                    )
+                },
+            ) {
+                Text("Save")
+            }
+        },
+        dismissButton = {
+            TextButton(enabled = !saving, onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+@Composable
+@Suppress("DEPRECATION") // The int overload also works on Android 10–12.
+private fun AppPicker(onDismiss: () -> Unit, onPick: (String, String) -> Unit) {
+    val context = LocalContext.current
+    var apps by remember { mutableStateOf<List<Pair<String, String>>?>(null) }
+    LaunchedEffect(context) {
+        apps =
+            withContext(Dispatchers.IO) {
+                val manager = context.packageManager
+                val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                manager
+                    .queryIntentActivities(intent, 0)
+                    .filter { it.activityInfo.packageName != context.packageName }
+                    .distinctBy { it.activityInfo.packageName }
+                    .map { it.activityInfo.packageName to it.loadLabel(manager).toString() }
+                    .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { app -> app.second })
+            }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Choose app") },
+        text = {
+            when (val available = apps) {
+                null -> Text("Loading apps…")
+                emptyList<Pair<String, String>>() -> Text("No apps available")
+                else ->
+                    LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                        items(available, key = { it.first }) { (packageName, label) ->
+                            TextButton(onClick = { onPick(packageName, label) }) { Text(label) }
+                        }
+                    }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}

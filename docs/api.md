@@ -11,12 +11,12 @@ All `/api/v1` routes except `/auth/token` need `Authorization: Bearer
 | `POST` | `/api/v1/auth/token` | `{code, codeVerifier, deviceName}` → `{token, user}` |
 | `POST` | `/api/v1/auth/logout` | Forget this device |
 | `GET` | `/api/v1/me` | User, which connectors are set up, and their `avatar` URL |
-| `GET` | `/api/v1/snapshot` | Briefing, shortcuts, tasks, health, profile `settings` and `profileVersion`, and `tabs` (`[{id, access, hidden}]`); honours `If-None-Match` |
+| `GET` | `/api/v1/snapshot` | Briefing, shortcuts, bookmarks, tasks, health, profile `settings` and `profileVersion`, and `tabs` (`[{id, access, hidden}]`); honours `If-None-Match` |
 | `GET` | `/api/v1/tasks/{id}` | The caller's Todoist task with `projectName`, `url`, open `subtasks` and `comments` |
 | `PATCH` | `/api/v1/tasks/{id}` | Edit it: `{content?, description?, dueString?, priority?, labels?}`; `dueString` takes natural language, `"no date"` clears it |
 | `POST` | `/api/v1/tasks/{id}/comments` | `{content}`: comment on the task |
-| `GET` | `/api/v1/users/{username}/profile` | That user or an admin: `{username, version, updatedAt, updatedBy, shortcuts, settings, tabs, availableTabs}` |
-| `PUT` | `/api/v1/users/{username}/profile` | That user or an admin: `{version, shortcuts?, settings?, tabs?}` replaces the given sections; only admins may change `tabs.access`; a stale `version` answers 409 |
+| `GET` | `/api/v1/users/{username}/profile` | That user or an admin: `{username, version, updatedAt, updatedBy, shortcuts, bookmarks, settings, tabs, availableTabs}` |
+| `PUT` | `/api/v1/users/{username}/profile` | That user or an admin: `{version, shortcuts?, bookmarks?, settings?, tabs?}` replaces the given sections; only admins may change `tabs.access`; a stale `version` answers 409 |
 | `GET` | `/api/v1/users/{username}/avatar` | That user or an admin: `{url, uploaded}` |
 | `PUT` | `/api/v1/users/{username}/avatar` | That user or an admin: the photo as the body (PNG, JPEG, WebP or GIF, up to 512 KB) |
 | `DELETE` | `/api/v1/users/{username}/avatar` | That user or an admin: drop the photo; Gravatar or Home Assistant take over |
@@ -43,6 +43,11 @@ All `/api/v1` routes except `/auth/token` need `Authorization: Bearer
 | `DELETE` | `/api/v1/push/subscriptions` | Drop this device's subscription |
 | `POST` | `/api/v1/notify` | Service token: `{users?, title, body, tag?, url?, actions?}`; buttons in [push.md](push.md#notification-buttons) |
 | `GET` | `/healthz` | `ok` |
+
+A profile’s `bookmarks` is an ordered list of `{id, title, kind, target}`.
+`website` targets are HTTP or HTTPS URLs. `androidApp` targets are Android
+package names. A profile update replaces the list in one write and respects
+the profile’s Home access level.
 
 ## Admin and locations
 

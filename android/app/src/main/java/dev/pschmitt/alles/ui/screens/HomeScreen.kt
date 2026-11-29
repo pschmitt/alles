@@ -196,8 +196,10 @@ fun HomeScreen(
                 modifier = Modifier.padding(top = 40.dp, bottom = 8.dp),
             ) {
                 Column(Modifier.weight(1f)) {
-                    SectionLabel("Home Assistant")
-                    Spacer(Modifier.height(6.dp))
+                    if (snapshot?.user?.connectors?.homeAssistant == true) {
+                        SectionLabel("Home Assistant")
+                        Spacer(Modifier.height(6.dp))
+                    }
                     Text(
                         "Home",
                         style = MaterialTheme.typography.displayMedium,
@@ -267,6 +269,19 @@ fun HomeScreen(
             }
             return@LazyVerticalGrid
         }
+        if (snapshot != null && (!readOnly || snapshot.bookmarks.isNotEmpty())) {
+            item(span = { GridItemSpan(2) }) {
+                Bookmarks(
+                    snapshot = snapshot,
+                    api = api,
+                    editable = !readOnly && state.online,
+                    readOnly = readOnly,
+                    onMessage = onMessage,
+                    onProfileChanged = onProfileChanged,
+                )
+            }
+        }
+        if (snapshot?.user?.connectors?.homeAssistant != true) return@LazyVerticalGrid
         if (shortcuts.isEmpty()) {
             item(span = { GridItemSpan(2) }) {
                 Text(

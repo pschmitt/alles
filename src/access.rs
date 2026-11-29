@@ -64,17 +64,17 @@ pub struct TabView {
     pub hidden: bool,
 }
 
-/// The user has the service the tab needs.
+/// The user has the service the tab needs, or the tab works on its own.
 pub fn connected(state: &AppState, username: &str, tab: Tab) -> bool {
     match tab {
-        Tab::Home => state.home_assistant_for(username).is_some(),
+        Tab::Home => true,
         Tab::Tasks => state.todoist_for(username).is_some(),
         Tab::Chat => state.hermes_for(username).is_some(),
         Tab::Tv => state.media_for(username).is_some(),
     }
 }
 
-/// Tabs the user could have (their services are set up).
+/// Tabs the user could have with their current services.
 pub fn available(state: &AppState, username: &str) -> Vec<Tab> {
     Tab::ALL
         .into_iter()

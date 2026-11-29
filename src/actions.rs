@@ -148,6 +148,9 @@ async fn run(state: &AppState, username: &str, action: &Action) -> Result<(), Ap
         Action::RunShortcut { .. } | Action::HomeToggle { .. } => Tab::Home,
         Action::TaskClose { .. } | Action::TaskReopen { .. } | Action::TaskAdd { .. } => Tab::Tasks,
     };
+    if tab == Tab::Home && state.home_assistant_for(username).is_none() {
+        return Err(ApiError::Denied("Home isn't available to you.".into()));
+    }
     crate::access::require(state, username, tab, Access::Write).await?;
     match action {
         Action::RunShortcut { shortcut_id } => {

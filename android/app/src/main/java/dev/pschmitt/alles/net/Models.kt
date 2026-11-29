@@ -36,6 +36,7 @@ data class Snapshot(
     val profileVersion: Long = 0,
     /** The tabs the user has; null from servers that predate access levels. */
     val tabs: List<TabInfo>? = null,
+    val bookmarks: List<Bookmark> = emptyList(),
 )
 
 /** One tab the user has: `access` is `read` or `write`; `hidden` is the user's own choice. */
@@ -97,6 +98,15 @@ data class Tile(
 )
 
 @Serializable
+data class Bookmark(val id: String, val title: String, val kind: BookmarkKind, val target: String)
+
+@Serializable
+enum class BookmarkKind {
+    @SerialName("website") Website,
+    @SerialName("androidApp") AndroidApp,
+}
+
+@Serializable
 data class Profile(
     val username: String,
     val version: Long,
@@ -107,6 +117,7 @@ data class Profile(
     val tabs: ProfileTabs = ProfileTabs(),
     /** The tabs whose services the user has (read only). */
     val availableTabs: List<String> = emptyList(),
+    val bookmarks: List<Bookmark> = emptyList(),
 )
 
 /** `access`: tab to `off`, `read` or `write` (a missing entry means write); `hidden`: tab ids. */
@@ -122,6 +133,7 @@ data class ProfileUpdate(
     val shortcuts: List<Tile>? = null,
     val settings: ProfileSettings? = null,
     val tabs: ProfileTabs? = null,
+    val bookmarks: List<Bookmark>? = null,
 )
 
 /** A user's picture: uploaded in Alles, else Gravatar, else Home Assistant. */

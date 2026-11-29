@@ -16,7 +16,7 @@ use crate::connectors::Health;
 use crate::connectors::home_assistant::EntityState;
 use crate::connectors::todoist::Task;
 use crate::error::ApiResult;
-use crate::profile::{Settings, Tile};
+use crate::profile::{Bookmark, Settings, Tile};
 use crate::state::AppState;
 
 #[derive(Serialize)]
@@ -25,6 +25,7 @@ pub struct Snapshot {
     pub user: Me,
     pub briefing: Briefing,
     pub shortcuts: Vec<ShortcutView>,
+    pub bookmarks: Vec<Bookmark>,
     pub tasks: Vec<Task>,
     pub health: HealthView,
     /// Settings from the user's profile, applied by every device.
@@ -118,7 +119,12 @@ pub async fn build(state: &AppState, username: &str) -> ApiResult<Snapshot> {
     let briefing = crate::briefing::build(state, username, &tasks).await;
     let visible_tabs = crate::access::visible(state, username, tabs);
     let mut shortcuts = Vec::new();
-    for shortcut in profile.profile.shortcuts.into_iter().filter(|_| home_on) {
+    for shortcut in profile
+        .profile
+        .shortcuts
+        .into_iter()
+        .filter(|_| home_on && home_assistant.is_some())
+    {
         let entity = shortcut
             .state_entity
             .clone()
@@ -150,6 +156,11 @@ pub async fn build(state: &AppState, username: &str) -> ApiResult<Snapshot> {
         user: me_for(state, username).await?,
         briefing,
         shortcuts,
+        bookmarks: if home_on {
+            profile.profile.bookmarks
+        } else {
+            Vec::new()
+        },
         tasks,
         health,
         settings: profile.profile.settings,

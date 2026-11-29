@@ -25,6 +25,8 @@ when the network returns.
   phrased by Hermes when it is configured, built from facts when it is not.
 - **Shortcuts**: Home Assistant scripts, scenes, toggles and Todoist quick
   adds as big tiles, launcher shortcuts and a Quick Settings tile.
+- **Bookmarks**: open websites and Android apps from Home, with the same
+  bookmarks and order across devices. [Web and admin](docs/web.md#bookmarks)
 - **Tasks**: today's and overdue Todoist tasks per user; complete or add one
   with natural language.
 - **Chat with Hermes**: streamed replies over SSE, history on the server,
@@ -109,7 +111,7 @@ Then install the app, sign in, and pick a UnifiedPush distributor when asked.
 | [API](docs/api.md) | The `/api/v1` endpoints the app uses |
 | [Sync](docs/sync.md) | Snapshot, outbox and how offline works |
 | [Push](docs/push.md) | Live events, Web Push via UnifiedPush, notifications from automations |
-| [Web and admin](docs/web.md) | Browser app, admin access, and location requests |
+| [Web and admin](docs/web.md) | Browser app, bookmarks, admin access, and location requests |
 | [TV](docs/tv.md) | Jellyfin, Seerr, Transmission, Sonarr and Radarr in the TV tab |
 | [Android app](docs/android.md) | Building, signing, releases, F-Droid |
 
