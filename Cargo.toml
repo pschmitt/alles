@@ -16,18 +16,18 @@ path = "src/main.rs"
 anyhow = "1"
 async-stream = "0.3"
 axum = { version = "0.8", features = ["macros", "multipart"] }
-base64 = "0.22"
+base64 = "0.23"
 clap = { version = "4", features = ["derive", "env"] }
 futures-util = "0.3"
 http = "1"
 jiff = { version = "0.2", features = ["serde", "tzdb-bundle-always"] }
 openidconnect = { version = "4.1", default-features = false }
-p256 = { version = "0.13", default-features = false, features = ["ecdsa", "std"] }
+p256 = { version = "0.14", default-features = false, features = ["ecdsa", "std"] }
 rand = "0.10"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "query", "stream", "http2"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sha2 = "0.10"
+sha2 = "0.11"
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
 subtle = "2"
 sentry = { version = "0.49.6", default-features = false, features = ["backtrace", "panic", "reqwest", "rustls"] }
