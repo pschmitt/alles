@@ -77,6 +77,7 @@ const icons = {
   "eye-off": "M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.2M6.6 6.6C3.9 8.3 2 12 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2",
   minus: "M5 12h14",
   stop: "M7 7h10v10H7z",
+  copy: "M9 9h11v11H9zM5 15H4V4h11v1",
   undo: "M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-1",
   redo: "m15 14 5-5-5-5M20 9H9a5 5 0 0 0 0 10h1",
   "tiles-small": "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
@@ -3462,6 +3463,44 @@ function chatComposer(messages, active) {
 }
 function renderChatReply(message, content) {
   message.innerHTML = chatMarkdown.render(content);
+  // Code blocks get a small header: their language and a Copy button.
+  for (const pre of message.querySelectorAll("pre")) {
+    const block = node("div", null, "code-block");
+    const head = node("div", null, "code-head");
+    const language = [...(pre.querySelector("code")?.classList ?? [])].find(name => name.startsWith("language-"));
+    head.append(node("span", language?.slice(9) ?? ""));
+    const copy = node("button", null, "code-copy");
+    copy.type = "button";
+    const label = node("span", "Copy");
+    copy.append(icon("copy"), label);
+    copy.onclick = async () => {
+      if (await copyText(pre.textContent.replace(/\n$/, ""))) {
+        label.textContent = "Copied";
+        setTimeout(() => { label.textContent = "Copy"; }, 1500);
+      } else toast("Couldn't copy. Select the text instead.", "error");
+    };
+    head.append(copy);
+    pre.replaceWith(block);
+    block.append(head, pre);
+  }
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // Older browsers and plain-HTTP pages: copy through a hidden field.
+    const field = node("textarea");
+    field.value = text;
+    field.setAttribute("readonly", "");
+    field.style.cssText = "position:fixed;opacity:0;pointer-events:none";
+    document.body.append(field);
+    field.select();
+    const done = document.execCommand?.("copy") ?? false;
+    field.remove();
+    return done;
+  }
 }
 
 function chatMessage(content, role, fresh = false, item, pendingFiles) {

@@ -14,7 +14,9 @@ Settings, **Tabs** hides the tabs you don't use.
 A conversation has one slim header: the title, and a menu with **Archive**
 and **Delete**. On a phone the app's own bar and tab pill step aside while a
 conversation is open on the web; **Back** returns to the list. Hermes replies
-as plain text across the width, your messages sit in a bubble on the right.
+in a bubble on the left, your messages sit in a bubble on the right. Code
+blocks in a reply show their language and a **Copy** button, on web and
+Android.
 The pencil next to **Chats** starts a new conversation.
 
 The message field is one line tall and grows as you type. **+** inside it

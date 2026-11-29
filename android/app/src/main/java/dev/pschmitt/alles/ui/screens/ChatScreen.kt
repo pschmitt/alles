@@ -1,5 +1,6 @@
 package dev.pschmitt.alles.ui.screens
 
+import android.content.ClipData
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
@@ -20,6 +21,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,6 +43,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -52,7 +55,9 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.ChatBubble
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FolderZip
@@ -92,14 +97,18 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mikepenz.markdown.m3.Markdown
@@ -121,6 +130,7 @@ import java.util.UUID
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -388,15 +398,16 @@ private fun Bubble(
         Modifier.fillMaxWidth(),
         horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
     ) {
-        // Hermes answers as plain text across the width; your messages sit in a quiet bubble.
+        // Hermes and you each get a quiet bubble: Hermes on the left, a little wider.
         Box(
             modifier =
-                if (mine)
-                    Modifier.widthIn(max = 300.dp)
-                        .clip(RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp))
-                        .background(MineBubble)
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                else Modifier.fillMaxWidth().padding(horizontal = 2.dp)
+                Modifier.widthIn(max = if (mine) 300.dp else 340.dp)
+                    .clip(
+                        if (mine) RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp)
+                        else RoundedCornerShape(20.dp, 20.dp, 20.dp, 6.dp)
+                    )
+                    .background(if (mine) MineBubble else Alles.Surface)
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
             if (mine) {
                 val attachments =
@@ -433,7 +444,7 @@ private fun Bubble(
                     }
                 }
             } else {
-                Markdown(message.content)
+                HermesReply(message.content)
             }
         }
         if (failed) {
@@ -871,6 +882,94 @@ private fun shortDate(millis: Long): String {
 }
 
 private val MineBubble = Color(0xFF25252D)
+
+// ``` fences, also an unfinished one while a reply streams in.
+private val codeFence = Regex("```([\\w+#.-]*)[^\\n]*\\n([\\s\\S]*?)(?:\\n```|$)")
+
+/** A reply as Markdown, with code blocks drawn here so each gets a Copy button. */
+@Composable
+private fun HermesReply(content: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        var last = 0
+        for (match in codeFence.findAll(content)) {
+            val before = content.substring(last, match.range.first)
+            if (before.isNotBlank()) Markdown(before)
+            CodeBlock(match.groupValues[1], match.groupValues[2])
+            last = match.range.last + 1
+        }
+        val rest = content.substring(last.coerceAtMost(content.length))
+        if (rest.isNotBlank() || last == 0) Markdown(rest)
+    }
+}
+
+@Composable
+private fun CodeBlock(language: String, code: String) {
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    var copied by remember(code) { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1500)
+            copied = false
+        }
+    }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Alles.Ink)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 2.dp),
+        ) {
+            Text(
+                language,
+                style = MaterialTheme.typography.labelSmall,
+                color = Alles.Muted,
+                modifier = Modifier.weight(1f),
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier =
+                    Modifier.clip(RoundedCornerShape(8.dp))
+                        .pressable(
+                            onClick = {
+                                scope.launch {
+                                    clipboard.setClipEntry(
+                                        ClipEntry(ClipData.newPlainText("Code from Hermes", code))
+                                    )
+                                    copied = true
+                                }
+                            },
+                            label = "Copy code",
+                        )
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+            ) {
+                Icon(
+                    if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                    contentDescription = null,
+                    tint = Alles.TextSoft,
+                    modifier = Modifier.size(15.dp),
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    if (copied) "Copied" else "Copy",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Alles.TextSoft,
+                )
+            }
+        }
+        Text(
+            code,
+            style =
+                MaterialTheme.typography.bodySmall.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 13.sp,
+                ),
+            color = Alles.TextSoft,
+            softWrap = false,
+            modifier =
+                Modifier.horizontalScroll(rememberScrollState())
+                    .padding(start = 12.dp, end = 12.dp, bottom = 10.dp, top = 2.dp),
+        )
+    }
+}
 
 private val imageExtensions =
     setOf("avif", "bmp", "gif", "heic", "heif", "jpeg", "jpg", "png", "webp")

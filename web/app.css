@@ -395,8 +395,8 @@ a.tile:active { transform: scale(.98); }
 .messages { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: .75rem; padding: 1.25rem; scroll-behavior: smooth; overscroll-behavior: contain; }
 .message { max-width: min(42rem, 85%); padding: .75rem 1rem; border-radius: 1.25rem; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
 .message[data-role="user"] { align-self: flex-end; padding: .55rem .85rem; background: var(--surface-top); color: var(--text); border-bottom-right-radius: .35rem; }
-/* Hermes answers as plain text across the width, without a bubble. */
-.message[data-role="assistant"] { align-self: stretch; max-width: 46rem; padding: 0 .1rem; border-radius: 0; background: none; color: var(--soft); }
+/* Hermes answers in a quiet bubble on the left, a little wider than yours for lists and code. */
+.message[data-role="assistant"] { align-self: flex-start; max-width: min(46rem, 92%); padding: .6rem .9rem; background: var(--surface); color: var(--soft); border-bottom-left-radius: .35rem; }
 .message.new { animation: bubble .4s var(--ease-spring); }
 .messages.swap { animation: rise .3s var(--ease-out); }
 /* Three dots (one dot plus two shadows) that light up in turn. */
@@ -442,6 +442,12 @@ a.tile:active { transform: scale(.98); }
 .message[data-role="assistant"] > :last-child { margin-bottom: 0; }
 .message[data-role="assistant"] p, .message[data-role="assistant"] ul, .message[data-role="assistant"] ol { margin-block: .45rem; }
 .message[data-role="assistant"] pre { overflow: auto; white-space: pre; overflow-wrap: normal; padding: .65rem .75rem; border-radius: .65rem; background: var(--ink); font-size: .85em; }
+.code-block { margin-block: .45rem; border-radius: .65rem; background: var(--ink); overflow: hidden; }
+.code-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; min-height: 2rem; padding: .2rem .3rem 0 .75rem; color: var(--muted); font-size: .75rem; }
+.code-copy { display: inline-flex; align-items: center; gap: .3rem; padding: .2rem .55rem; border: 0; border-radius: .45rem; background: transparent; color: var(--soft); font-size: .75rem; font-weight: 600; cursor: pointer; }
+.code-copy:hover { background: var(--surface-high); color: var(--text); }
+.code-copy svg.icon { width: .9rem; height: .9rem; }
+.message[data-role="assistant"] .code-block pre { margin: 0; border-radius: 0; padding-top: .25rem; }
 .message[data-role="assistant"] :not(pre) > code { padding: .12em .25em; border-radius: .25em; background: var(--ink); }
 .message[data-role="assistant"] a { text-decoration: underline; }
 .message[data-role="assistant"] blockquote { margin-inline: 0; padding-inline-start: .75rem; border-inline-start: 2px solid var(--outline); }
