@@ -190,7 +190,12 @@ private fun defaultDashboard() = HomeSection.entries.map { DashboardSection(it, 
 
 /** An Alles user an admin can message, locate or manage. */
 @Serializable
-data class Recipient(val username: String, val displayName: String, val avatar: String? = null)
+data class Recipient(
+    val username: String,
+    val displayName: String,
+    val avatar: String? = null,
+    val admin: Boolean = false,
+)
 
 @Serializable
 data class AdminNotify(

@@ -206,7 +206,12 @@ for (const name of [authKey, "alles.user", "alles.push"]) {
     session.removeItem(name);
   } catch {}
 }
-let token = store.getItem(authKey);
+const impersonationKey = "alles.impersonation";
+let impersonation = null;
+try {
+  if (store.getItem(authKey)) impersonation = JSON.parse(session.getItem(impersonationKey));
+} catch {}
+let token = impersonation?.token ?? store.getItem(authKey);
 let snapshot, username, view, conversation, eventController;
 let fetchedAt = 0;
 let liveConnected = false;
@@ -280,11 +285,17 @@ let recipientsLoaded = false;
 let renderedView;
 let sentRequests = [];
 const worker = navigator.serviceWorker?.register("/sw.js").catch(() => null);
+const temporaryCache = new Map();
 const read = (key, fallback) => {
-  try { return JSON.parse(store.getItem(key)) ?? fallback; } catch { return fallback; }
+  try { return JSON.parse((impersonation ? temporaryCache.get(key) : store.getItem(key)) ?? "null") ?? fallback; }
+  catch { return fallback; }
 };
 const key = name => `alles.${username}.${name}`;
-const write = (name, value) => store.setItem(key(name), JSON.stringify(value));
+const write = (name, value) => {
+  if (impersonation) temporaryCache.set(key(name), JSON.stringify(value));
+  else store.setItem(key(name), JSON.stringify(value));
+};
+const removeCached = name => impersonation ? temporaryCache.delete(key(name)) : store.removeItem(key(name));
 const outbox = () => read(key("outbox"), []);
 
 async function api(path, {method = "GET", body, signal} = {}) {
@@ -344,7 +355,29 @@ function showAccount(signedIn) {
   $("#app").hidden = !signedIn;
   if (signedIn) requestAnimationFrame(() => placeIndicator(true));
 }
+function restoreAdmin() {
+  session.removeItem(impersonationKey);
+  location.replace("/admin");
+}
+
+async function stopImpersonating() {
+  try { await api("/auth/logout", {method: "POST", signal: AbortSignal.timeout(2500)}); }
+  catch {}
+  restoreAdmin();
+}
+
+async function startImpersonating(recipient) {
+  if (!(await confirmDialog("Impersonate this user?",
+    `Changes made during this session will apply to ${recipient.displayName}’s account.`, "Impersonate user"))) return;
+  const result = await json("/auth/impersonate", {method: "POST", body: {username: recipient.username}});
+  session.setItem(impersonationKey, JSON.stringify({
+    token: result.token, username: result.user.username, displayName: result.user.displayName,
+  }));
+  location.assign("/");
+}
+
 function forgetAccount() {
+  if (impersonation) { restoreAdmin(); return; }
   eventController?.abort();
   liveConnected = false;
   if (username) {
@@ -1427,7 +1460,7 @@ function drawChat({active, conversations, items}) {
     head.append(iconButton("trash", "Delete conversation", async () => {
       if (!await confirmDialog("Delete this conversation?", "Hermes forgets it on every device. This cannot be undone.", "Delete")) return;
       await api(`/chat/conversations/${encodeURIComponent(active)}`, {method: "DELETE"});
-      store.removeItem(key(`chat.${active}`));
+      removeCached(`chat.${active}`);
       composingChat = false;
       setRoute("/chat", true);
       toast("Conversation deleted");
@@ -2917,7 +2950,14 @@ function renderAdmin() {
   }
   manage.append(people);
   const panels = node("div", null, "panels");
-  panels.append(notify, locate, manage);
+  const impersonate = node("section", null, "panel");
+  const impersonateTitle = node("h2");
+  impersonateTitle.append(icon("shield"), document.createTextNode("Impersonate a user"));
+  impersonate.append(impersonateTitle, node("p", "Open Alles as another user on this device."));
+  for (const recipient of recipients.filter(person => person.username !== username && !person.admin)) {
+    impersonate.append(button(`Impersonate ${recipient.displayName}`, () => startImpersonating(recipient), "button"));
+  }
+  panels.append(notify, locate, manage, impersonate);
   panel.append(picker, panels);
   renderSent();
 }
@@ -4211,7 +4251,7 @@ function chatMenu(item) {
     {label: "Delete", icon: "trash", danger: true, disabled: !connected, run: async () => {
       if (!await confirmDialog("Delete this conversation?", "Hermes forgets it on every device. This cannot be undone.", "Delete")) return;
       await api(`/chat/conversations/${encodeURIComponent(item.id)}`, {method: "DELETE"});
-      store.removeItem(key(`chat.${item.id}`));
+      removeCached(`chat.${item.id}`);
       if (conversation === item.id) setRoute("/chat", true);
       toast("Conversation deleted");
       await renderChat();
@@ -4295,6 +4335,7 @@ async function runCommand(command, args = {}) {
 }
 /** A command from a notification button (sw.js opens `/?action=...`). */
 function runPendingCommand() {
+  if (impersonation) return;
   const query = new URLSearchParams(location.search);
   const command = query.get("action");
   if (!command) return;
@@ -4306,6 +4347,7 @@ function runPendingCommand() {
 
 /* ---------- Push notifications ---------- */
 async function toggleNotifications() {
+  if (impersonation) { toast("Notifications are unavailable while impersonating.", "info"); return; }
   if (!worker || !window.PushManager || !window.Notification) throw new Error("This browser does not support Web Push.");
   const registration = await worker;
   if (!registration) throw new Error("Notifications could not start.");
@@ -4330,6 +4372,7 @@ async function toggleNotifications() {
 
 /* ---------- Live events ---------- */
 async function live() {
+  if (impersonation) return;
   eventController?.abort();
   const controller = new AbortController();
   eventController = controller;
@@ -4359,6 +4402,7 @@ async function live() {
 /* ---------- Wiring ---------- */
 $("#sign-in").onclick = () => run(signIn, $("#sign-in"));
 async function signOut() {
+  if (impersonation) return stopImpersonating();
   await api("/auth/logout", {method: "POST"});
   if (store.getItem("alles.push") === "enabled") {
     void worker?.then(registration => registration?.pushManager.getSubscription())
@@ -4495,11 +4539,17 @@ void run(async () => {
   showAccount(false);
   try { await finishSignIn(); } catch (error) { toast(error.message, "error"); }
   if (!token) return;
-  username = store.getItem("alles.user");
+  username = impersonation?.username ?? store.getItem("alles.user");
   if (!username) { forgetAccount(); return; }
   snapshot = read(key("snapshot"), undefined);
   setRoute(location.pathname);
   showAccount(true);
+  if (impersonation) {
+    $("#impersonation-banner").hidden = false;
+    $("#impersonation-banner").append(node("strong", `Impersonating ${impersonation.displayName}`),
+      button("Stop impersonating", stopImpersonating, "button"));
+    $("#logout").textContent = "Stop impersonating";
+  }
   updateAccount();
   updateSync();
   const cached = JSON.stringify(snapshot ?? null);
@@ -4512,7 +4562,17 @@ void run(async () => {
   if (view === "admin" || view === "chat") void run(renderRoute);
   else if (JSON.stringify(snapshot ?? null) !== cached) render();
   runPendingCommand();
-  void live();
+  if (impersonation) {
+    setInterval(() => void run(async () => {
+      try { await refresh(); } catch (error) {
+        if (error.status === 401) restoreAdmin();
+        return;
+      }
+      await flush();
+    }), 30000);
+  } else {
+    void live();
+  }
   void run(refreshRequests);
   void flush();
 });

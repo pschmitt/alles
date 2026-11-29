@@ -46,6 +46,7 @@ fn require_admin(state: &AppState, user: &CurrentUser) -> ApiResult<()> {
 struct Recipient {
     username: String,
     display_name: String,
+    admin: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     avatar: Option<String>,
 }
@@ -60,6 +61,7 @@ async fn users(
         recipients.push(Recipient {
             username: username.clone(),
             display_name: user.display_name.clone(),
+            admin: user.admin,
             avatar: crate::avatar::url_for(&state, username).await?,
         });
     }
@@ -334,6 +336,84 @@ mod tests {
         let status = reply.status();
         let body = to_bytes(reply.into_body(), 64 * 1024).await.unwrap();
         (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
+    }
+
+    #[tokio::test]
+    async fn impersonation_is_separate_and_revocable() {
+        let state = setup().await;
+        let app = crate::api::router(state.clone());
+        let path = "/api/v1/auth/impersonate";
+        let target = json!({"username":"alice"});
+        assert_eq!(
+            send(&app, Method::POST, path, "bob", target.clone())
+                .await
+                .0,
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            send(
+                &app,
+                Method::POST,
+                path,
+                "admin",
+                json!({"username":"admin"})
+            )
+            .await
+            .0,
+            StatusCode::BAD_REQUEST
+        );
+        let (status, child) = send(&app, Method::POST, path, "admin", target.clone()).await;
+        assert_eq!(status, StatusCode::OK);
+        let token = child["token"].as_str().unwrap();
+        let (_, me) = send(&app, Method::GET, "/api/v1/me", token, Value::Null).await;
+        assert_eq!(me["username"], "alice");
+        assert_eq!(me["admin"], false);
+        assert_eq!(
+            send(&app, Method::POST, path, token, target.clone())
+                .await
+                .0,
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            send(&app, Method::GET, "/api/v1/events", token, Value::Null)
+                .await
+                .0,
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            crate::push::registered_devices(&state).await.unwrap().len(),
+            3
+        );
+        assert_eq!(
+            send(
+                &app,
+                Method::POST,
+                "/api/v1/auth/logout",
+                token,
+                Value::Null
+            )
+            .await
+            .0,
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            send(&app, Method::GET, "/api/v1/me", token, Value::Null)
+                .await
+                .0,
+            StatusCode::UNAUTHORIZED
+        );
+        let (_, me) = send(&app, Method::GET, "/api/v1/me", "admin", Value::Null).await;
+        assert_eq!(me["username"], "admin");
+        let (_, child) = send(&app, Method::POST, path, "admin", target).await;
+        let token = child["token"].as_str().unwrap();
+        sqlx::query("UPDATE sessions SET impersonation_expires_at = 0 WHERE impersonator_session_id IS NOT NULL")
+            .execute(&state.db).await.unwrap();
+        assert_eq!(
+            send(&app, Method::GET, "/api/v1/me", token, Value::Null)
+                .await
+                .0,
+            StatusCode::UNAUTHORIZED
+        );
     }
 
     #[tokio::test]

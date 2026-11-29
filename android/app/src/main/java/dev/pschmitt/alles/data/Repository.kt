@@ -1,6 +1,7 @@
 package dev.pschmitt.alles.data
 
 import android.content.Context
+import androidx.room.Room
 import dev.pschmitt.alles.data.db.AllesDatabase
 import dev.pschmitt.alles.data.db.CachedSnapshot
 import dev.pschmitt.alles.data.db.ConversationEntity
@@ -16,6 +17,7 @@ import dev.pschmitt.alles.net.SendMessage
 import dev.pschmitt.alles.net.Snapshot
 import dev.pschmitt.alles.net.SnapshotFetch
 import dev.pschmitt.alles.net.Tile
+import dev.pschmitt.alles.net.TokenResponse
 import dev.pschmitt.alles.net.TvOverview
 import dev.pschmitt.alles.shortcuts.ShortcutPublisher
 import dev.pschmitt.alles.sync.SyncWorker
@@ -63,6 +65,7 @@ class Repository(
     private val db: AllesDatabase,
     val api: AllesApi,
     val session: SessionStore,
+    val impersonating: Boolean = false,
 ) {
     private val online = MutableStateFlow(true)
     private val serverDown = MutableStateFlow(false)
@@ -157,6 +160,7 @@ class Repository(
      * Only the changed fields are sent, so an admin's change to another setting survives.
      */
     suspend fun pushSettings(vararg fields: String) {
+        if (impersonating) return
         session.unsentSettings = session.unsentSettings + fields
         uploadSettings()
     }
@@ -242,14 +246,15 @@ class Repository(
                                 fetchedAt = now(),
                             )
                         )
-                    decode(result.json)?.let {
-                        ShortcutPublisher.publish(context, it.shortcuts)
-                        applySettings(it.settings)
-                        // The server learns this phone's choice once.
-                        if (it.settings.notificationMode == null) {
-                            session.unsentSettings += NOTIFICATION_MODE
+                    if (!impersonating)
+                        decode(result.json)?.let {
+                            ShortcutPublisher.publish(context, it.shortcuts)
+                            applySettings(it.settings)
+                            // The server learns this phone's choice once.
+                            if (it.settings.notificationMode == null) {
+                                session.unsentSettings += NOTIFICATION_MODE
+                            }
                         }
-                    }
                 }
                 SnapshotFetch.NotModified -> db.snapshots().touch(now())
             }
@@ -282,7 +287,7 @@ class Repository(
                     createdAt = now(),
                 )
             )
-        SyncWorker.kick(context)
+        if (impersonating) flush() else SyncWorker.kick(context)
     }
 
     suspend fun runShortcut(id: String) =
@@ -453,20 +458,40 @@ class Repository(
 
     // --- Session ------------------------------------------------------------
 
+    fun impersonated(result: TokenResponse): Repository {
+        val temporary = SessionStore(context, temporary = true)
+        temporary.setServerUrl(session.serverUrl)
+        temporary.signIn(result.token, result.user.displayName)
+        return Repository(
+            context,
+            Room.inMemoryDatabaseBuilder(context, AllesDatabase::class.java).build(),
+            AllesApi(temporary),
+            temporary,
+            impersonating = true,
+        )
+    }
+
+    fun closeImpersonation() {
+        if (impersonating) {
+            session.signOut()
+            db.close()
+        }
+    }
+
     suspend fun signOut() {
-        runCatching { api.unsubscribePush() }
+        if (!impersonating) runCatching { api.unsubscribePush() }
         runCatching { api.logout() }
         signOutLocally()
     }
 
     private suspend fun signOutLocally() {
-        session.signOut()
         _tv.value = null
         db.snapshots().clear()
         db.outbox().clear()
         db.chat().clearMessages()
         db.chat().clearConversations()
-        ShortcutPublisher.publish(context, emptyList())
+        if (!impersonating) ShortcutPublisher.publish(context, emptyList())
+        session.signOut()
     }
 
     private fun now() = System.currentTimeMillis()

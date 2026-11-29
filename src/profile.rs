@@ -274,7 +274,7 @@ pub fn routes() -> Router<AppState> {
         .route("/users/{username}/entities", get(entities))
 }
 
-fn is_admin(state: &AppState, username: &str) -> bool {
+pub(crate) fn is_admin(state: &AppState, username: &str) -> bool {
     state.config.users.get(username).is_some_and(|u| u.admin)
 }
 

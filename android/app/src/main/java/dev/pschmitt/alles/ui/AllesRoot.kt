@@ -13,7 +13,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -25,9 +27,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -38,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.pschmitt.alles.AllesApplication
 import dev.pschmitt.alles.data.AppState
 import dev.pschmitt.alles.data.Repository
 import dev.pschmitt.alles.net.TvItem
@@ -63,6 +69,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 @Composable
 fun AllesRoot(
@@ -74,11 +81,69 @@ fun AllesRoot(
 ) {
     val token by repository.session.token.collectAsStateWithLifecycle()
     val error by signInError.collectAsStateWithLifecycle()
+    val app = AllesApplication.from(LocalContext.current)
+    val active by app.impersonation.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
     Box(Modifier.fillMaxSize().background(Alles.Ink)) {
-        if (token == null) {
+        val child = active
+        if (child != null && token != null) {
+            val childToken by child.session.token.collectAsStateWithLifecycle()
+            var stopping by remember(child) { mutableStateOf(false) }
+            val noDeepLink = remember(child) { MutableStateFlow<Uri?>(null) }
+            LaunchedEffect(childToken) {
+                if (childToken == null) app.impersonation.value = null
+            }
+            DisposableEffect(child) {
+                onDispose {
+                    if (app.impersonation.value !== child) child.closeImpersonation()
+                }
+            }
+            val stop: () -> Unit = {
+                if (!stopping) {
+                    stopping = true
+                    scope.launch {
+                        try {
+                            withTimeoutOrNull(2_500) { child.api.logout() }
+                        } catch (_: java.io.IOException) {
+                            // The server session also expires on its own.
+                        } finally {
+                            app.impersonation.value = null
+                        }
+                    }
+                }
+            }
+            Column(Modifier.fillMaxSize().statusBarsPadding()) {
+                Row(
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .background(Alles.SurfaceHigh)
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Impersonating ${child.session.displayName.orEmpty()}",
+                        Modifier.weight(1f),
+                        color = Alles.Coral,
+                    )
+                    TextButton(onClick = stop, enabled = !stopping) { Text("Stop impersonating") }
+                }
+                key(child) {
+                    Main(child, noDeepLink, {}, onEndSession = stop, onImpersonate = {})
+                }
+            }
+        } else if (token == null) {
             SignInScreen(error = error, onSignIn = onSignIn)
         } else {
-            Main(repository, deepLink, onNotificationMode)
+            Main(
+                repository,
+                deepLink,
+                onNotificationMode,
+                onEndSession = { scope.launch { repository.signOut() } },
+                onImpersonate = { username ->
+                    val result = repository.api.impersonate(username)
+                    app.impersonation.value = repository.impersonated(result)
+                },
+            )
         }
     }
 }
@@ -88,6 +153,8 @@ private fun Main(
     repository: Repository,
     deepLink: MutableStateFlow<Uri?>,
     onNotificationMode: (direct: Boolean) -> Unit,
+    onEndSession: () -> Unit,
+    onImpersonate: suspend (String) -> Unit,
 ) {
     val state by
         repository.state.collectAsStateWithLifecycle(
@@ -132,9 +199,16 @@ private fun Main(
     val tv by repository.tv.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) { repository.messages.collect { snackbar.showSnackbar(it) } }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(repository) {
         repository.refresh()
         repository.syncChat()
+        if (repository.impersonating) {
+            while (true) {
+                delay(30_000)
+                repository.refresh()
+                repository.flush()
+            }
+        }
     }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showUpdate by rememberSaveable { mutableStateOf(false) }
@@ -205,7 +279,7 @@ private fun Main(
                 tab = Tab.Chat
             },
             checkUpdates = { showUpdate = true },
-            signOut = { scope.launch { repository.signOut() } },
+            signOut = onEndSession,
             runTile = runShortcut,
             findOnTv = {
                 showSettings = false
@@ -308,7 +382,8 @@ private fun Main(
                         onRefresh = { repository.refresh() },
                         onShortcut = runShortcut,
                         onCompleteTask = closeTask,
-                        onSignOut = { scope.launch { repository.signOut() } },
+                        onSignOut = onEndSession,
+                        impersonating = repository.impersonating,
                         onOpenTasks = { tab = Tab.Tasks },
                         onSettings = { showSettings = true },
                         onAdmin = { tab = Tab.Admin }.takeIf { isAdmin },
@@ -354,6 +429,7 @@ private fun Main(
                         onManageHandled = { manageRequest = null },
                         onMessage = { scope.launch { snackbar.showSnackbar(it) } },
                         onOwnProfileChanged = { scope.launch { repository.refresh() } },
+                        onImpersonate = onImpersonate,
                     )
                 Tab.Chat ->
                     ChatScreen(
@@ -424,13 +500,14 @@ private fun Main(
                         }
                         .takeIf { isAdmin },
                 onNotificationMode = onNotificationMode,
+                impersonating = repository.impersonating,
                 onLocationSharingChanged = {
                     scope.launch { repository.pushSettings(Repository.LOCATION_SHARING) }
                 },
                 onTabsChanged = { scope.launch { repository.refresh() } },
                 onSignOut = {
                     showSettings = false
-                    scope.launch { repository.signOut() }
+                    onEndSession()
                 },
                 onBack = { showSettings = false },
             )

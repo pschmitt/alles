@@ -38,10 +38,12 @@ import androidx.compose.material.icons.rounded.GroupWork
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -98,6 +100,7 @@ fun AdminScreen(
     me: String,
     onMessage: (String) -> Unit,
     onOwnProfileChanged: () -> Unit,
+    onImpersonate: suspend (String) -> Unit,
     manageRequest: String? = null,
     onManageHandled: () -> Unit = {},
 ) {
@@ -117,6 +120,46 @@ fun AdminScreen(
     var sending by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf(NotificationDraft()) }
     var devices by remember { mutableStateOf<List<NotificationDevice>>(emptyList()) }
+    var impersonateTarget by remember { mutableStateOf<Recipient?>(null) }
+    var starting by remember { mutableStateOf(false) }
+    impersonateTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { if (!starting) impersonateTarget = null },
+            title = { Text("Impersonate this user?") },
+            text = {
+                Text(
+                    "Changes made during this session will apply to ${target.displayName}’s account."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !starting,
+                    onClick = {
+                        starting = true
+                        scope.launch {
+                            try {
+                                onImpersonate(target.username)
+                                impersonateTarget = null
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                onMessage(e.message ?: "Couldn't start impersonation.")
+                            } finally {
+                                starting = false
+                            }
+                        }
+                    },
+                ) {
+                    Text("Impersonate user")
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !starting, onClick = { impersonateTarget = null }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
 
     LaunchedEffect(Unit) {
         recipients =
@@ -171,6 +214,19 @@ fun AdminScreen(
                             session.lastRecipient = recipient.username
                         }
                     }
+                }
+            }
+            item {
+                Panel(Icons.Rounded.GroupWork, Alles.Coral, "Impersonate a user") {
+                    Text("Open Alles as another user on this device.", color = Alles.Muted)
+                    recipients
+                        .orEmpty()
+                        .filter { it.username != me && !it.admin }
+                        .forEach { recipient ->
+                            TextButton(onClick = { impersonateTarget = recipient }) {
+                                Text("Impersonate ${recipient.displayName}")
+                            }
+                        }
                 }
             }
             item {

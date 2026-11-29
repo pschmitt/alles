@@ -26,6 +26,7 @@ const PLAYED_AT: f64 = 0.92;
 
 pub struct Stream {
     pub username: String,
+    impersonation: Option<i64>,
     jellyfin_user: String,
     item: String,
     play_session: Option<String>,
@@ -116,6 +117,7 @@ impl Media {
         &self,
         username: &str,
         user: &str,
+        impersonation: Option<i64>,
         mut request: Request,
     ) -> anyhow::Result<Playback> {
         if !valid_item(&request.item) {
@@ -304,6 +306,7 @@ impl Media {
             token.clone(),
             Stream {
                 username: username.to_owned(),
+                impersonation,
                 jellyfin_user: uid,
                 item: request.item.to_lowercase(),
                 play_session,
@@ -387,19 +390,14 @@ impl Media {
     }
 
     /// The stream for `token`, if it is alive and `path` belongs to its item.
-    pub async fn stream_allows(&self, token: &str, path: &str) -> bool {
+    pub async fn stream_allows(&self, token: &str, path: &str) -> Option<Option<i64>> {
         let mut streams = self.streams.write().await;
-        let Some(stream) = streams.get_mut(token) else {
-            return false;
-        };
-        if stream.last_used.elapsed() >= IDLE {
-            return false;
+        let stream = streams.get_mut(token)?;
+        if stream.last_used.elapsed() >= IDLE || !path_matches(&stream.item, path) {
+            return None;
         }
-        let allowed = path_matches(&stream.item, path);
-        if allowed {
-            stream.last_used = Instant::now();
-        }
-        allowed
+        stream.last_used = Instant::now();
+        Some(stream.impersonation)
     }
 
     pub async fn stream_owner(&self, token: &str) -> Option<String> {

@@ -86,6 +86,7 @@ fun SettingsScreen(
     onAvatarChanged: () -> Unit,
     onMessage: (String) -> Unit,
     onNotificationMode: (direct: Boolean) -> Unit,
+    impersonating: Boolean = false,
     onLocationSharingChanged: () -> Unit,
     onTabsChanged: () -> Unit,
     onSignOut: () -> Unit,
@@ -168,44 +169,46 @@ fun SettingsScreen(
             }
         }
 
-        item { Label("Notifications") }
-        item {
-            Card {
-                if (!canNotify) {
-                    SettingRow(
-                        icon = Icons.Rounded.NotificationsOff,
-                        tint = Alles.Coral,
-                        title = "Notifications are off",
-                        subtitle = "Tap to allow Alles to show notifications.",
-                        onClick = { onNotificationMode(direct) },
+        if (!impersonating) {
+            item { Label("Notifications") }
+            item {
+                Card {
+                    if (!canNotify) {
+                        SettingRow(
+                            icon = Icons.Rounded.NotificationsOff,
+                            tint = Alles.Coral,
+                            title = "Notifications are off",
+                            subtitle = "Tap to allow Alles to show notifications.",
+                            onClick = { onNotificationMode(direct) },
+                        )
+                        Divider()
+                    }
+                    Choice(
+                        title = "Always-on delivery",
+                        subtitle =
+                            "Connects directly to Alles. Android shows a small status notification while it runs.",
+                        selected = direct,
+                        onClick = {
+                            onNotificationMode(true)
+                            direct = session.directNotifications
+                        },
                     )
                     Divider()
+                    Choice(
+                        title = "UnifiedPush",
+                        subtitle = "Delivers through a distributor app such as ntfy.",
+                        selected = !direct,
+                        onClick = {
+                            onNotificationMode(false)
+                            direct = session.directNotifications
+                        },
+                    )
                 }
-                Choice(
-                    title = "Always-on delivery",
-                    subtitle =
-                        "Connects directly to Alles. Android shows a small status notification while it runs.",
-                    selected = direct,
-                    onClick = {
-                        onNotificationMode(true)
-                        direct = session.directNotifications
-                    },
-                )
-                Divider()
-                Choice(
-                    title = "UnifiedPush",
-                    subtitle = "Delivers through a distributor app such as ntfy.",
-                    selected = !direct,
-                    onClick = {
-                        onNotificationMode(false)
-                        direct = session.directNotifications
-                    },
-                )
             }
-        }
 
-        item { Label("Location") }
-        item { Card { LocationSharingSettings(session, onLocationSharingChanged) } }
+            item { Label("Location") }
+            item { Card { LocationSharingSettings(session, onLocationSharingChanged) } }
+        }
 
         profile?.let { current ->
             item {
@@ -247,8 +250,10 @@ fun SettingsScreen(
                 SettingRow(
                     icon = Icons.AutoMirrored.Rounded.Logout,
                     tint = Alles.Coral,
-                    title = "Sign out",
-                    subtitle = "Removes this device's session and cached data.",
+                    title = if (impersonating) "Stop impersonating" else "Sign out",
+                    subtitle =
+                        if (impersonating) "Return to your account."
+                        else "Removes this device's session and cached data.",
                     onClick = onSignOut,
                 )
             }

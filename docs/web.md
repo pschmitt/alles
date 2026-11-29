@@ -105,3 +105,13 @@ radius until the request expires. Drag to pan, pinch or scroll to zoom, and
 use **Center on location** to return to the point. The browser fetches tiles
 for the surrounding area from OpenStreetMap. Alles draws the reported point
 locally. Location coordinates stay out of push payloads and live events.
+
+## Impersonation
+
+In **Admin**, choose **Impersonate a user**, select a non-admin user who has
+signed in to Alles, and confirm. Web and Android show an **Impersonating**
+banner across the app. Changes you make apply to the account shown in the
+banner. Use **Stop impersonating** to return to your own account. A session
+expires after one hour. Android also ends the session if the app process
+stops. The session does not register your device for the other user's push
+notifications.

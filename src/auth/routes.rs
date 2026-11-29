@@ -219,6 +219,64 @@ pub async fn token(
     Ok(Json(TokenResponse { token, user }))
 }
 
+#[derive(Deserialize)]
+pub struct ImpersonationRequest {
+    username: String,
+}
+
+/// Issue a one-hour session tied to the initiating admin device.
+pub async fn impersonate(
+    State(state): State<AppState>,
+    admin: CurrentUser,
+    Json(request): Json<ImpersonationRequest>,
+) -> ApiResult<Json<TokenResponse>> {
+    if admin.impersonating || !crate::profile::is_admin(&state, &admin.username) {
+        return Err(ApiError::Forbidden);
+    }
+    let username = request.username;
+    if !state.config.users.contains_key(&username) {
+        return Err(ApiError::NotFound);
+    }
+    if username == admin.username || crate::profile::is_admin(&state, &username) {
+        return Err(ApiError::BadRequest(
+            "Choose a non-admin account to impersonate.".into(),
+        ));
+    }
+    let known: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM users WHERE username = ?)")
+        .bind(&username)
+        .fetch_one(&state.db)
+        .await?;
+    if !known {
+        return Err(ApiError::BadRequest(
+            "This user needs to sign in to Alles once first.".into(),
+        ));
+    }
+    let user = me_for(&state, &username).await?;
+    let token = random_token();
+    let now = now_ms();
+    let mut transaction = state.db.begin().await?;
+    sqlx::query("DELETE FROM sessions WHERE impersonator_session_id = ?")
+        .bind(admin.session_id)
+        .execute(&mut *transaction)
+        .await?;
+    sqlx::query(
+        "INSERT INTO sessions (username, token_hash, device_name, created_at, last_seen_at,
+                              impersonator_session_id, impersonation_expires_at)
+         VALUES (?, ?, 'Impersonation', ?, ?, ?, ?)",
+    )
+    .bind(&username)
+    .bind(sha256(token.as_bytes()).to_vec())
+    .bind(now)
+    .bind(now)
+    .bind(admin.session_id)
+    .bind(now + 60 * 60 * 1000)
+    .execute(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    tracing::info!(admin = %admin.username, user = %username, "impersonation started");
+    Ok(Json(TokenResponse { token, user }))
+}
+
 /// `POST /api/v1/auth/logout`: forget this device (and its push subscription).
 pub async fn logout(
     State(state): State<AppState>,
@@ -228,6 +286,9 @@ pub async fn logout(
         .bind(user.session_id)
         .execute(&state.db)
         .await?;
+    if user.impersonating {
+        tracing::info!(user = %user.username, "impersonation stopped");
+    }
     Ok(axum::http::StatusCode::NO_CONTENT)
 }
 

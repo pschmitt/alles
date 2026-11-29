@@ -20,9 +20,14 @@ import kotlinx.coroutines.flow.asStateFlow
  * The device token (AES-GCM with a non-exportable Android Keystore key), the server URL and the
  * sign-in values that must survive the trip through the browser.
  */
-class SessionStore(context: Context) {
+class SessionStore(context: Context, private val temporary: Boolean = false) {
     private val prefs: SharedPreferences =
-        context.getSharedPreferences("alles-session", Context.MODE_PRIVATE)
+        context
+            .getSharedPreferences(
+                if (temporary) "alles-temporary-session" else "alles-session",
+                Context.MODE_PRIVATE,
+            )
+            .also { if (temporary) it.edit { clear() } }
 
     private val _token = MutableStateFlow(prefs.getString(KEY_TOKEN, null)?.let(::decrypt))
     val token: StateFlow<String?> = _token.asStateFlow()
@@ -34,7 +39,7 @@ class SessionStore(context: Context) {
 
     fun signIn(token: String, displayName: String) {
         prefs.edit {
-            putString(KEY_TOKEN, encrypt(token))
+            if (!temporary) putString(KEY_TOKEN, encrypt(token))
             putString(KEY_NAME, displayName)
         }
         _token.value = token
@@ -85,7 +90,9 @@ class SessionStore(context: Context) {
     /** The last TV overview the server sent (JSON): the offline copy of the TV tab. */
     var tvCache: String?
         get() = prefs.getString(KEY_TV, null)
-        set(value) = prefs.edit { putString(KEY_TV, value) }
+        set(value) {
+            if (!temporary) prefs.edit { putString(KEY_TV, value) }
+        }
 
     /** Profile settings changed on this phone that the server has not received yet. */
     var unsentSettings: Set<String>

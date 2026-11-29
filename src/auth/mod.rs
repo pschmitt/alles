@@ -145,6 +145,45 @@ pub struct CurrentUser {
     pub username: String,
     pub session_id: i64,
     pub device_id: String,
+    pub impersonating: bool,
+}
+
+#[derive(sqlx::FromRow)]
+struct SessionRow {
+    id: i64,
+    username: String,
+    notification_device_id: String,
+    impersonator_session_id: Option<i64>,
+    impersonation_expires_at: Option<i64>,
+    actor: Option<String>,
+}
+
+fn valid_impersonation(
+    state: &AppState,
+    username: &str,
+    expires: Option<i64>,
+    actor: Option<&str>,
+) -> bool {
+    expires.is_some_and(|expiry| now_ms() < expiry)
+        && actor.is_some_and(|admin| crate::profile::is_admin(state, admin))
+        && !crate::profile::is_admin(state, username)
+        && state.config.users.contains_key(username)
+}
+
+pub(crate) async fn impersonation_active(
+    state: &AppState,
+    session_id: i64,
+) -> Result<bool, sqlx::Error> {
+    let row: Option<(String, Option<i64>, String)> = sqlx::query_as(
+        "SELECT s.username, s.impersonation_expires_at, parent.username
+         FROM sessions s JOIN sessions parent ON parent.id = s.impersonator_session_id WHERE s.id = ?",
+    )
+    .bind(session_id)
+    .fetch_optional(&state.db)
+    .await?;
+    Ok(row.is_some_and(|(user, expires, actor)| {
+        valid_impersonation(state, &user, expires, Some(&actor))
+    }))
 }
 
 impl FromRequestParts<AppState> for CurrentUser {
@@ -156,18 +195,42 @@ impl FromRequestParts<AppState> for CurrentUser {
     ) -> Result<Self, Self::Rejection> {
         let token = bearer(parts).ok_or(ApiError::Unauthorized)?;
         let hash = sha256(token.as_bytes()).to_vec();
-        let row: Option<(i64, String, String)> = sqlx::query_as(
-            "SELECT id, username, notification_device_id FROM sessions WHERE token_hash = ?",
+        let row: Option<SessionRow> = sqlx::query_as(
+            "SELECT s.id, s.username, s.notification_device_id, s.impersonator_session_id,
+                        s.impersonation_expires_at, parent.username AS actor
+                 FROM sessions s LEFT JOIN sessions parent ON parent.id = s.impersonator_session_id
+                 WHERE s.token_hash = ?",
         )
         .bind(&hash)
         .fetch_optional(&state.db)
         .await?;
-        let (session_id, username, device_id) = row.ok_or(ApiError::Unauthorized)?;
+        let SessionRow {
+            id: session_id,
+            username,
+            notification_device_id: device_id,
+            impersonator_session_id: parent,
+            impersonation_expires_at: expires,
+            actor,
+        } = row.ok_or(ApiError::Unauthorized)?;
+        let now = now_ms();
+        if parent.is_some() {
+            if !valid_impersonation(state, &username, expires, actor.as_deref()) {
+                return Err(ApiError::Unauthorized);
+            }
+            if !matches!(parts.method, http::Method::GET | http::Method::HEAD) {
+                tracing::info!(admin = ?actor, user = %username, method = %parts.method, "impersonated request");
+            }
+            return Ok(Self {
+                username,
+                session_id,
+                device_id,
+                impersonating: true,
+            });
+        }
         // A user removed from the config loses access immediately.
         if !state.config.users.contains_key(&username) {
             return Err(ApiError::Forbidden);
         }
-        let now = now_ms();
         let browser = parts
             .headers
             .get(axum::http::header::USER_AGENT)
@@ -188,6 +251,7 @@ impl FromRequestParts<AppState> for CurrentUser {
             username,
             session_id,
             device_id,
+            impersonating: false,
         })
     }
 }
@@ -236,10 +300,13 @@ pub async fn prune_sessions(db: SqlitePool) {
     loop {
         interval.tick().await;
         let cutoff = now_ms() - SESSION_IDLE_DAYS * 24 * 60 * 60 * 1000;
-        match sqlx::query("DELETE FROM sessions WHERE last_seen_at < ?")
-            .bind(cutoff)
-            .execute(&db)
-            .await
+        match sqlx::query(
+            "DELETE FROM sessions WHERE last_seen_at < ? OR impersonation_expires_at <= ?",
+        )
+        .bind(cutoff)
+        .bind(now_ms())
+        .execute(&db)
+        .await
         {
             Ok(result) if result.rows_affected() > 0 => {
                 tracing::info!(removed = result.rows_affected(), "pruned idle sessions");

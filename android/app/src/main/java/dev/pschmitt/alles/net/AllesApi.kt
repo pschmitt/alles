@@ -291,6 +291,9 @@ class AllesApi(private val session: SessionStore) {
     suspend fun redeem(code: String, verifier: String, deviceName: String): TokenResponse =
         post("/api/v1/auth/token", TokenRequest(code, verifier, deviceName))
 
+    suspend fun impersonate(username: String): TokenResponse =
+        post("/api/v1/auth/impersonate", mapOf("username" to username))
+
     suspend fun logout() {
         execute(
                 Request.Builder()

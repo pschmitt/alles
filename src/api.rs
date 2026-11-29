@@ -23,6 +23,7 @@ pub fn router(state: AppState) -> Router {
     let api = Router::new()
         .route("/auth/token", post(auth::token))
         .route("/auth/logout", post(auth::logout))
+        .route("/auth/impersonate", post(auth::impersonate))
         .route("/me", get(auth::me))
         .route("/snapshot", get(crate::snapshot::handler))
         .route("/actions", post(crate::actions::handler))
@@ -69,7 +70,10 @@ pub fn router(state: AppState) -> Router {
 async fn events(
     State(state): State<AppState>,
     user: CurrentUser,
-) -> Sse<impl Stream<Item = Result<SseEvent, Infallible>>> {
+) -> ApiResult<Sse<impl Stream<Item = Result<SseEvent, Infallible>>>> {
+    if user.impersonating {
+        return Err(ApiError::Forbidden);
+    }
     let mut subscription = state.hub.subscribe(&user.username, user.device_id);
     let stream = async_stream::stream! {
         yield Ok(SseEvent::default().event("hello").data("{}"));
@@ -93,7 +97,7 @@ async fn events(
             }
         }
     };
-    Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(20)))
+    Ok(Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(20))))
 }
 
 #[derive(Serialize)]
@@ -123,6 +127,9 @@ async fn subscribe(
     user: CurrentUser,
     Json(req): Json<SubscribeRequest>,
 ) -> ApiResult<StatusCode> {
+    if user.impersonating {
+        return Err(ApiError::Forbidden);
+    }
     use base64::Engine;
     use base64::engine::general_purpose::URL_SAFE_NO_PAD;
     if !state.push.endpoint_allowed(&req.endpoint) {
@@ -162,6 +169,9 @@ async fn subscribe(
 }
 
 async fn unsubscribe(State(state): State<AppState>, user: CurrentUser) -> ApiResult<StatusCode> {
+    if user.impersonating {
+        return Err(ApiError::Forbidden);
+    }
     sqlx::query("DELETE FROM push_subscriptions WHERE session_id = ?")
         .bind(user.session_id)
         .execute(&state.db)

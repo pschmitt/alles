@@ -112,6 +112,9 @@ a.button { text-decoration: none; }
 .app.rail-collapsed .rail-toggle svg.icon { transform: rotate(180deg); }
 .app.rail-instant, .app.rail-instant * { transition: none !important; }
 .topbar { grid-area: top; position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: .75rem; padding: .9rem var(--gutter); background: color-mix(in srgb, var(--ink) 82%, transparent); backdrop-filter: blur(16px) saturate(140%); }
+.topbar:has(.impersonation-banner:not([hidden])) { flex-wrap: wrap; }
+.impersonation-banner { flex: 0 0 100%; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem 1rem; padding: .5rem .75rem; border: 1px solid var(--coral); border-radius: var(--radius-l); background: var(--surface); }
+.impersonation-banner[hidden] { display: none; }
 .topbar-mark { display: none; }
 .main { grid-area: main; min-width: 0; padding: .5rem var(--gutter) 4rem; }
 .view { width: min(100%, 64rem); margin-inline: auto; }

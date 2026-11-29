@@ -25,6 +25,8 @@ class AllesApplication : Application() {
     lateinit var repository: Repository
         private set
 
+    val impersonation = kotlinx.coroutines.flow.MutableStateFlow<Repository?>(null)
+
     private lateinit var live: LiveUpdates
 
     lateinit var notificationInbox: dev.pschmitt.alles.push.NotificationInbox

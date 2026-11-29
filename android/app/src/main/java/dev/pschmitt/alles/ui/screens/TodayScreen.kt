@@ -85,6 +85,7 @@ fun TodayScreen(
     onShortcut: (String) -> Unit,
     onCompleteTask: (String) -> Unit,
     onSignOut: () -> Unit,
+    impersonating: Boolean = false,
     onOpenTasks: () -> Unit,
     onSettings: () -> Unit,
     onAdmin: (() -> Unit)?,
@@ -181,6 +182,7 @@ fun TodayScreen(
                         avatar = snapshot?.user?.avatar,
                         onSettings = onSettings,
                         onSignOut = onSignOut,
+                        impersonating = impersonating,
                         onAdmin = onAdmin,
                     )
                 }
@@ -602,6 +604,7 @@ private fun ProfileButton(
     avatar: String?,
     onSettings: () -> Unit,
     onSignOut: () -> Unit,
+    impersonating: Boolean,
     onAdmin: (() -> Unit)?,
 ) {
     var open by remember { mutableStateOf(false) }
@@ -630,7 +633,7 @@ private fun ProfileButton(
                 )
             }
             DropdownMenuItem(
-                text = { Text("Sign out") },
+                text = { Text(if (impersonating) "Stop impersonating" else "Sign out") },
                 onClick = {
                     open = false
                     onSignOut()

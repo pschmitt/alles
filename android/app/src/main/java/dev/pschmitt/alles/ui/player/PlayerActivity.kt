@@ -48,9 +48,17 @@ class PlayerActivity : ComponentActivity() {
         hideSystemBars()
 
         val app = AllesApplication.from(this)
+        val repository =
+            if (intent.getBooleanExtra(EXTRA_IMPERSONATION, false)) {
+                app.impersonation.value?.takeIf { it.session.token.value != null }
+            } else app.repository
+        if (repository == null) {
+            finish()
+            return
+        }
         session =
             PlayerSession(
-                repository = app.repository,
+                repository = repository,
                 scope = lifecycleScope,
                 appScope = app.scope,
                 player = ExoPlayer.Builder(this).build(),
@@ -141,6 +149,7 @@ class PlayerActivity : ComponentActivity() {
 
     companion object {
         private const val EXTRA_ITEM_ID = "itemId"
+        private const val EXTRA_IMPERSONATION = "impersonating"
         private const val EXTRA_FROM_START = "fromStart"
         private const val EXTRA_URL = "url"
         private const val EXTRA_TITLE = "title"
@@ -160,5 +169,9 @@ class PlayerActivity : ComponentActivity() {
                 .putExtra(EXTRA_SUBTITLE, subtitle)
                 .putExtra(EXTRA_URL, jellyfinUrl)
                 .putExtra(EXTRA_FROM_START, fromStart)
+                .putExtra(
+                    EXTRA_IMPERSONATION,
+                    AllesApplication.from(context).impersonation.value != null,
+                )
     }
 }

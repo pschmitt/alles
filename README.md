@@ -65,6 +65,9 @@ when the network returns.
   location from Android devices with automatic sharing enabled, then view the
   result on a map, in the web Admin page or the Android Admin tab.
   [Web and admin](docs/web.md)
+- **Admin impersonation**: open a non-admin account temporarily from Admin
+  on web or Android, with a banner to return to your account.
+  [Web and admin](docs/web.md#impersonation)
 - **Android self-updates**: check for signed GitHub APKs and install them
   through Shizuku. [Android app](docs/android.md)
 - **Sign-in through Authelia**: confidential OIDC code flow with PKCE on the
@@ -110,7 +113,7 @@ Then install the app, sign in, and pick a UnifiedPush distributor when asked.
 | [API](docs/api.md) | The `/api/v1` endpoints the app uses |
 | [Sync](docs/sync.md) | Snapshot, outbox and how offline works |
 | [Push](docs/push.md) | Live events, push delivery, rich notifications, and the Admin device picker |
-| [Web and admin](docs/web.md) | Browser app, Home dashboard, bookmarks, admin access, and location requests |
+| [Web and admin](docs/web.md) | Browser app, Home dashboard, bookmarks, admin access, impersonation, and location requests |
 | [TV](docs/tv.md) | Playback, file downloads, details dialogs, and request and torrent controls |
 | [Android app](docs/android.md) | Building, signing, releases, F-Droid |
 

@@ -136,7 +136,7 @@ pub async fn registered_devices(
     let mut devices: Vec<NotificationDevice> = sqlx::query_as(
         "SELECT notification_device_id AS id, username, device_name AS name, last_seen_at, browser,
                 CASE WHEN device_name = 'Alles Web' THEN 'web' ELSE 'android' END AS device_type
-         FROM sessions ORDER BY last_seen_at DESC, id",
+         FROM sessions WHERE impersonator_session_id IS NULL ORDER BY last_seen_at DESC, id",
     )
     .fetch_all(&state.db)
     .await?;

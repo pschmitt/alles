@@ -93,13 +93,20 @@ async fn item_download(
         {
             return Err(ApiError::NotFound);
         }
-        let session_exists: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM sessions WHERE id = ? AND username = ?)",
+        let session: Option<(Option<i64>,)> = sqlx::query_as(
+            "SELECT impersonator_session_id FROM sessions WHERE id = ? AND username = ?",
         )
         .bind(ticket.session_id)
         .bind(&ticket.username)
-        .fetch_one(&state.db)
+        .fetch_optional(&state.db)
         .await?;
+        let session_exists = match session {
+            None => false,
+            Some((None,)) => true,
+            Some((Some(_),)) => {
+                crate::auth::impersonation_active(&state, ticket.session_id).await?
+            }
+        };
         if !session_exists {
             return Err(ApiError::NotFound);
         }
@@ -391,6 +398,7 @@ async fn play(
         .start(
             &user.username,
             state.jellyfin_user(&user.username),
+            user.impersonating.then_some(user.session_id),
             crate::connectors::media::play::Request {
                 item: req.item_id,
                 audio_index: req.audio_index,
@@ -452,7 +460,14 @@ async fn stream(
     use axum::http::header;
     let mut media = None;
     for candidate in state.medias.values() {
-        if candidate.stream_allows(&token, &path).await {
+        if let Some(impersonation) = candidate.stream_allows(&token, &path).await {
+            if let Some(id) = impersonation
+                && !crate::auth::impersonation_active(&state, id)
+                    .await
+                    .unwrap_or(false)
+            {
+                return Err(StatusCode::NOT_FOUND);
+            }
             media = Some(candidate.clone());
             break;
         }
