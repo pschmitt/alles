@@ -59,6 +59,7 @@ import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.TableChart
@@ -550,6 +551,32 @@ private fun Composer(
         rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
             scope.launch { addFiles(uris) }
         }
+    // The system camera saves into the chat attachment cache (no camera permission needed).
+    var photoUri by rememberSaveable(conversationId) { mutableStateOf<Uri?>(null) }
+    val camera =
+        rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
+            val uri = photoUri
+            photoUri = null
+            if (saved && uri != null) scope.launch { addFiles(listOf(uri)) }
+        }
+    fun takePhoto() {
+        try {
+            val folder = File(context.cacheDir, "chat-attachments").apply { mkdirs() }
+            val stamp =
+                java.time.LocalDateTime.now()
+                    .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))
+            val uri =
+                FileProvider.getUriForFile(
+                    context,
+                    "${context.packageName}.chat-attachments",
+                    File(folder, "photo-$stamp.jpg"),
+                )
+            photoUri = uri
+            camera.launch(uri)
+        } catch (_: android.content.ActivityNotFoundException) {
+            onMessage("No camera app is available.")
+        }
+    }
     LaunchedEffect(conversationId, sharedFiles) {
         if (sharedFiles.isNotEmpty()) {
             addFiles(sharedFiles)
@@ -711,6 +738,14 @@ private fun Composer(
                             onClick = {
                                 attachMenu = false
                                 picker.launch(arrayOf("image/*"))
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Camera") },
+                            leadingIcon = { Icon(Icons.Rounded.PhotoCamera, null) },
+                            onClick = {
+                                attachMenu = false
+                                takePhoto()
                             },
                         )
                         DropdownMenuItem(
