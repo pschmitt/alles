@@ -14,7 +14,9 @@ Settings, **Tabs** hides the tabs you don't use.
 In **Chat** on web or Android, choose **Attach files** next to the message
 field. On a connector with original-file uploads enabled, select up to four
 files totaling 100 MiB per message. You can send files on their own or add a
-message about them. Choose **Remove** next to a file to take it out of the draft.
+message about them. Drafts show image thumbnails and icons for other file
+types. On web, the composer shows upload progress and stays editable. Choose
+**Remove** next to a file to take it out of the draft.
 
 Hermes gets the original files by path. What it can open depends on its
 available tools. The NixOS deployment expires originals after seven days of inactivity.

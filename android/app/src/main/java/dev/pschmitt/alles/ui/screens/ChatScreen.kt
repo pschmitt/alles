@@ -1,6 +1,7 @@
 package dev.pschmitt.alles.ui.screens
 
 import android.content.ContentResolver
+import android.graphics.ImageDecoder
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -34,13 +35,17 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.FolderZip
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -51,6 +56,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -58,7 +64,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -78,6 +88,7 @@ import dev.pschmitt.alles.ui.components.pressable
 import dev.pschmitt.alles.ui.theme.Alles
 import java.io.IOException
 import java.util.UUID
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -372,7 +383,15 @@ private fun Typing() {
 private const val chatUploadLimit = 100L * 1024 * 1024
 private const val chatFileLimit = 4
 
-private data class ChatFile(val uri: Uri, val name: String, val size: Long?)
+private data class ChatFile(
+    val uri: Uri,
+    val name: String,
+    val size: Long?,
+    val mimeType: String?,
+) {
+    val extension: String
+        get() = name.substringAfterLast('.', "").lowercase()
+}
 
 @Composable
 private fun Composer(
@@ -456,14 +475,15 @@ private fun Composer(
                         modifier =
                             Modifier.widthIn(max = 240.dp)
                                 .border(1.dp, Alles.Outline, CircleShape)
-                                .padding(start = 12.dp),
+                                .padding(start = 5.dp),
                     ) {
+                        AttachmentPreview(file, resolver)
                         Text(
                             file.name,
                             color = Alles.Text,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
+                            modifier = Modifier.weight(1f, fill = false).padding(start = 7.dp),
                         )
                         IconButton(
                             onClick = {
@@ -530,6 +550,81 @@ private fun Composer(
     }
 }
 
+private val imageExtensions =
+    setOf("avif", "bmp", "gif", "heic", "heif", "jpeg", "jpg", "png", "webp")
+private val spreadsheetExtensions = setOf("csv", "tsv", "xls", "xlsx", "ods")
+private val archiveExtensions = setOf("zip", "rar", "7z", "tar", "gz")
+
+@Composable
+private fun AttachmentPreview(file: ChatFile, resolver: ContentResolver) {
+    val previewSize = 32.dp
+    val pixels = with(LocalDensity.current) { previewSize.roundToPx().coerceAtLeast(1) }
+    val isImage = file.mimeType?.startsWith("image/") == true || file.extension in imageExtensions
+    val bitmap by
+        produceState<ImageBitmap?>(null, file.uri, pixels) {
+            value = null
+            if (isImage) {
+                value =
+                    withContext(Dispatchers.IO) {
+                        loadAttachmentPreview(resolver, file.uri, pixels)
+                    }
+            }
+        }
+    val pdf = file.mimeType.equals("application/pdf", ignoreCase = true) || file.extension == "pdf"
+    Box(
+        modifier =
+            Modifier.size(previewSize)
+                .clip(RoundedCornerShape(9.dp))
+                .background(if (pdf) Alles.Coral.copy(alpha = 0.12f) else Alles.SurfaceHigh),
+        contentAlignment = Alignment.Center,
+    ) {
+        val thumbnail = bitmap
+        if (thumbnail != null) {
+            Image(
+                bitmap = thumbnail,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Icon(
+                imageVector =
+                    when {
+                        pdf -> Icons.Rounded.PictureAsPdf
+                        file.extension in spreadsheetExtensions -> Icons.Rounded.TableChart
+                        file.extension in archiveExtensions -> Icons.Rounded.FolderZip
+                        else -> Icons.AutoMirrored.Rounded.InsertDriveFile
+                    },
+                contentDescription = null,
+                tint = if (pdf) Alles.Coral else Alles.Muted,
+                modifier = Modifier.size(19.dp),
+            )
+        }
+    }
+}
+
+private fun loadAttachmentPreview(
+    resolver: ContentResolver,
+    uri: Uri,
+    pixels: Int,
+): ImageBitmap? =
+    try {
+        ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
+                val scale = minOf(1.0, pixels * 2.0 / maxOf(info.size.width, info.size.height))
+                decoder.setTargetSize(
+                    (info.size.width * scale).roundToInt().coerceAtLeast(1),
+                    (info.size.height * scale).roundToInt().coerceAtLeast(1),
+                )
+            }
+            .asImageBitmap()
+    } catch (_: IOException) {
+        null
+    } catch (_: SecurityException) {
+        null
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+
 private fun attachmentInfo(resolver: ContentResolver, uri: Uri): ChatFile =
     resolver
         .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
@@ -539,7 +634,7 @@ private fun attachmentInfo(resolver: ContentResolver, uri: Uri): ChatFile =
                 cursor.getString(0)?.trim()?.takeIf(String::isNotEmpty)
                     ?: throw IOException("Could not read the attachment name.")
             val size = if (cursor.isNull(1)) null else cursor.getLong(1).takeIf { it >= 0 }
-            ChatFile(uri, name, size)
+            ChatFile(uri, name, size, resolver.getType(uri))
         } ?: throw IOException("Could not open the attachment.")
 
 private fun ChatFile.toUpload(resolver: ContentResolver): ChatUpload {
