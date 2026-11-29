@@ -6,7 +6,6 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 
 /** The accent color: synced in the profile, or this phone's Material You colors. */
@@ -41,7 +40,8 @@ object Appearance {
 @Composable
 fun ApplyAccent(name: String?) {
     val context = LocalContext.current
-    remember { Appearance.load(context) }
+    // Read this phone's choice once; the accent follows as soon as it is loaded.
+    LaunchedEffect(Unit) { Appearance.load(context) }
     val color =
         if (Alles.deviceColors && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             dynamicDarkColorScheme(context).primary
