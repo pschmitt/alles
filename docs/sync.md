@@ -51,4 +51,4 @@ buttons omit `value`.
 - On start and whenever it comes to the foreground.
 - On every live event while it is open (see [push.md](push.md)).
 - On a background push of type `sync`.
-- Every 30 minutes through WorkManager, for phones without a push distributor.
+- Every 30 minutes through WorkManager, in case a push was missed.

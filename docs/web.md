@@ -191,7 +191,7 @@ so the browser never contacts either. Open the menu behind your avatar and
 choose **Turn on notifications** to subscribe through your browser's Web Push
 service. The server operator must allow that service's endpoint hostname in
 `push.allowed_hosts`. Firefox and Safari can deliver through their own push
-services. Android can use an ntfy UnifiedPush distributor without Google Play.
+services. The Android app receives pushes through Google Play services.
 
 Set `admin = true` in the intended account's table in the server-owned users
 file to grant admin access. Admin access defaults to off and is checked on

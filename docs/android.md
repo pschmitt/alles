@@ -106,9 +106,10 @@ signer, release checksum when available, and version code, then submits the
 update to Android's package installer through Shizuku. A locally signed build
 can update only from a release signed by the same key.
 
-To receive notifications without Google Play, install a UnifiedPush distributor
-such as ntfy and select **UnifiedPush** under Notifications in Settings.
-Android also needs notification permission.
+Notifications arrive through UnifiedPush with the distributor built into the
+app (FCM Web Push via Google Play services): no distributor app, no setting and
+no status notification. Android needs notification permission, which the app
+asks for after sign-in; Settings shows whether it is on.
 
 ## Automatic location sharing
 

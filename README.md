@@ -114,7 +114,8 @@ nix run github:pschmitt/alles -- -c alles.toml        # listens on 127.0.0.1:778
 curl -s localhost:7781/healthz                        # ok
 ```
 
-Then install the app, sign in, and pick a UnifiedPush distributor when asked.
+Then install the app and sign in; notifications arrive through Google Play
+services, with no extra app or background service.
 
 ## Documentation
 

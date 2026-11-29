@@ -1,7 +1,6 @@
 package dev.pschmitt.alles.push
 
 import android.Manifest
-import android.app.Activity
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -10,7 +9,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -29,15 +27,15 @@ import org.unifiedpush.android.connector.data.PushEndpoint
 import org.unifiedpush.android.connector.data.PushMessage
 
 /**
- * Background pushes through UnifiedPush. The server encrypts every message (RFC 8291) to keys the
- * connector generated; the connector decrypts here.
+ * Background pushes through UnifiedPush with the distributor built into the app (FCM Web Push via
+ * Google Play services), so no other app and no foreground service is needed. The server encrypts
+ * every message (RFC 8291) to keys the connector generated; the connector decrypts here.
  */
 class PushService : UnifiedPushService() {
     private val app
         get() = AllesApplication.from(this)
 
     override fun onNewEndpoint(endpoint: PushEndpoint, instance: String) {
-        if (app.repository.session.directNotifications) return
         val keys = endpoint.pubKeySet ?: return
         app.scope.launch {
             runCatching {
@@ -60,8 +58,7 @@ class PushService : UnifiedPushService() {
                 }
                 .getOrNull() ?: return
         SyncWorker.kick(this)
-        if (payload.type == "notification" && !app.repository.session.directNotifications)
-            Notifications.show(this, payload)
+        if (payload.type == "notification") Notifications.show(this, payload)
     }
 
     override fun onRegistrationFailed(reason: FailedReason, instance: String) {
@@ -75,30 +72,14 @@ class PushService : UnifiedPushService() {
 }
 
 object Push {
-    /** Register with the saved distributor (no UI). */
+    /**
+     * Register through the embedded FCM distributor (no UI, no distributor app). Registering again
+     * is harmless; the connector reports the same or a new endpoint.
+     */
     fun ensureRegistered(context: Context) {
-        if (AllesApplication.from(context).repository.session.directNotifications) return
-        if (UnifiedPush.getAckDistributor(context) == null) return
-        register(context)
-    }
-
-    /** After sign-in: pick the current or default distributor, then register. */
-    fun setUp(activity: Activity) {
-        if (AllesApplication.from(activity).repository.session.directNotifications) return
-        if (UnifiedPush.getDistributors(activity).isEmpty()) {
-            Toast.makeText(
-                    activity,
-                    "Install a UnifiedPush distributor such as ntfy.",
-                    Toast.LENGTH_LONG,
-                )
-                .show()
-            return
-        }
-        UnifiedPush.tryUseCurrentOrDefaultDistributor(activity) { ok -> if (ok) register(activity) }
-    }
-
-    private fun register(context: Context) {
         val app = AllesApplication.from(context)
+        if (app.repository.session.token.value == null) return
+        UnifiedPush.saveDistributor(context, context.packageName)
         app.scope.launch {
             val vapid =
                 runCatching { app.repository.api.vapid().publicKey }.getOrNull() ?: return@launch

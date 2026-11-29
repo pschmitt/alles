@@ -858,20 +858,6 @@ fun ManagedSettingsCard(
             color = Alles.Muted,
             style = MaterialTheme.typography.bodyMedium,
         )
-        Heading("Notification delivery")
-        Segmented(
-            options = listOf("direct", "unifiedpush"),
-            selected = settings.notificationMode,
-            label = { if (it == "direct") "Always-on delivery" else "UnifiedPush" },
-            onSelect = { save(settings.copy(notificationMode = it)) },
-        )
-        if (settings.notificationMode == null) {
-            Text(
-                "Not chosen yet: each phone asks after sign-in.",
-                color = Alles.Muted,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
         Heading("Location")
         SwitchRow(
             "Answer location requests",

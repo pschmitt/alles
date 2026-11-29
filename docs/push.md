@@ -17,10 +17,12 @@ server-sent event stream:
 When none of a user's devices holds the event stream, the server sends Web
 Push messages (RFC 8030), encrypted to the device's keys (RFC 8291) and signed
 with the server's VAPID key (RFC 8292, created on first use and kept in the
-database). The app registers through
-[UnifiedPush](https://unifiedpush.org/), so any distributor works: ntfy,
-Sunup, or the FCM distributor. The connector library decrypts the message on
-the phone.
+database). The Android app registers through
+[UnifiedPush](https://unifiedpush.org/) with the
+[embedded FCM distributor](https://codeberg.org/UnifiedPush/android-embedded_fcm_distributor):
+FCM Web Push endpoints from Google Play services, so it needs no distributor
+app and no foreground service. Google relays only the encrypted message; the
+connector library decrypts it on the phone.
 
 Payloads are JSON: `{"type": "sync", "reason": "tasks"}` refreshes silently,
 `{"type": "notification", "title", "body", "tag", "url"}` shows a
@@ -134,13 +136,3 @@ rejects unknown commands and missing arguments, and the apps only run these:
 
 While the app is open, the same buttons appear on the in-app message.
 Automations can send the `update_app` command through the API.
-
-## Direct delivery on Android
-
-In **Settings**, under Notifications, select **Always-on delivery** to connect
-directly to the Alles server. This mode needs only Alles and notification
-permission. Android shows a persistent status notification with a **Turn off**
-action. If Android suspends the connection, Alles retries and fetches missed
-alerts, retained by the server for up to six hours. Opening Alles again starts
-the service if it was stopped by Android. To return to a distributor, select
-**UnifiedPush**.

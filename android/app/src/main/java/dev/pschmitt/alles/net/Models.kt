@@ -110,7 +110,7 @@ fun Snapshot?.readOnly(id: String): Boolean = this?.tabInfo(id)?.access == "read
 /** Settings in the user's server-side profile (the user and admins edit them). */
 @Serializable
 data class ProfileSettings(
-    /** `direct` or `unifiedpush`; null until a device reports one. */
+    /** No longer used (pushes always go through the built-in FCM distributor); round-tripped. */
     val notificationMode: String? = null,
     val locationSharing: Boolean = false,
     val taskSections: List<TaskSectionPreference>? = null,

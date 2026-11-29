@@ -36,7 +36,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AdminPanelSettings
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Notifications
@@ -103,7 +102,7 @@ fun SettingsScreen(
     api: AllesApi,
     onAvatarChanged: () -> Unit,
     onMessage: (String) -> Unit,
-    onNotificationMode: (direct: Boolean) -> Unit,
+    onAllowNotifications: () -> Unit,
     impersonating: Boolean = false,
     onLocationSharingChanged: () -> Unit,
     onTabsChanged: () -> Unit,
@@ -115,11 +114,9 @@ fun SettingsScreen(
     val context = LocalContext.current
     val accentScope = rememberCoroutineScope()
     var crashReporting by remember { mutableStateOf(CrashReporting.enabled(context)) }
-    var direct by remember { mutableStateOf(session.directNotifications) }
     var canNotify by remember { mutableStateOf(canPostNotifications(context)) }
     var showUpdates by remember { mutableStateOf(false) }
     LifecycleResumeEffect(Unit) {
-        direct = session.directNotifications
         canNotify = canPostNotifications(context)
         onPauseOrDispose {}
     }
@@ -234,30 +231,20 @@ fun SettingsScreen(
                             tint = Alles.Coral,
                             title = "Notifications are off",
                             subtitle = "Tap to allow Alles to show notifications.",
-                            onClick = { onNotificationMode(direct) },
+                            onClick = onAllowNotifications,
                         )
-                        Divider()
+                    } else {
+                        // Delivered through Google Play services: nothing of Alles runs or
+                        // shows a status notification in the background.
+                        SettingRow(
+                            icon = Icons.Rounded.Notifications,
+                            tint = Alles.Lime,
+                            title = "Notifications are on",
+                            subtitle =
+                                "Delivered through Google Play services, with nothing running in the background.",
+                            onClick = onAllowNotifications,
+                        )
                     }
-                    Choice(
-                        title = "Always-on delivery",
-                        subtitle =
-                            "Connects directly to Alles. Android shows a small status notification while it runs.",
-                        selected = direct,
-                        onClick = {
-                            onNotificationMode(true)
-                            direct = session.directNotifications
-                        },
-                    )
-                    Divider()
-                    Choice(
-                        title = "UnifiedPush",
-                        subtitle = "Delivers through a distributor app such as ntfy.",
-                        selected = !direct,
-                        onClick = {
-                            onNotificationMode(false)
-                            direct = session.directNotifications
-                        },
-                    )
                 }
             }
 
@@ -697,41 +684,6 @@ private fun SettingRow(
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = Alles.Text)
             Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = Alles.Muted)
-        }
-    }
-}
-
-@Composable
-private fun Choice(title: String, subtitle: String, selected: Boolean, onClick: () -> Unit) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier =
-            Modifier.fillMaxWidth()
-                .pressable(onClick = onClick, label = title)
-                .padding(horizontal = 18.dp, vertical = 14.dp),
-    ) {
-        RowIcon(Icons.Rounded.Notifications, if (selected) Alles.Lime else Alles.Muted)
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = Alles.Text)
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = Alles.Muted)
-        }
-        Spacer(Modifier.width(12.dp))
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier =
-                Modifier.size(26.dp)
-                    .clip(CircleShape)
-                    .background(if (selected) Alles.Lime else Alles.SurfaceHigh),
-        ) {
-            if (selected) {
-                Icon(
-                    Icons.Rounded.Check,
-                    contentDescription = "Selected",
-                    tint = Alles.Ink,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
         }
     }
 }

@@ -5988,26 +5988,6 @@ function phoneSettings({user, stored, self, displayName: name, onSaved}) {
   function draw() {
     body.replaceChildren();
     const settings = current.settings ?? {};
-    body.append(node("h3", "Notification delivery"));
-    const modes = node("div", null, "choices");
-    for (const [mode, label, hint] of [
-      ["direct", "Always-on delivery", "Connects directly to Alles. Android shows a small status notification while it runs."],
-      ["unifiedpush", "UnifiedPush", "Delivers through a distributor app such as ntfy."],
-    ]) {
-      const choice = node("button", null, "choice");
-      choice.type = "button";
-      choice.setAttribute("aria-pressed", String(settings.notificationMode === mode));
-      const text = node("span");
-      text.append(node("strong", label), node("small", hint));
-      const mark = node("span", null, "choice-mark");
-      mark.append(icon("check"));
-      choice.append(text, mark);
-      choice.onclick = () => run(() => save({...settings, notificationMode: mode}), choice);
-      modes.append(choice);
-    }
-    body.append(modes);
-    if (!settings.notificationMode) body.append(node("p", "Not chosen yet: each phone asks after sign-in.", "muted small"));
-
     const sharing = node("label", null, "switch-row");
     const toggle = node("input");
     toggle.type = "checkbox";

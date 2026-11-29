@@ -33,9 +33,6 @@ class AllesApplication : Application() {
 
     private lateinit var live: LiveUpdates
 
-    lateinit var notificationInbox: dev.pschmitt.alles.push.NotificationInbox
-        private set
-
     override fun onCreate() {
         super.onCreate()
         CrashTrace.install(this)
@@ -43,7 +40,6 @@ class AllesApplication : Application() {
         CrashReporting.start(this, session.serverUrl, scope)
         repository = Repository(this, AllesDatabase.open(this), AllesApi(session), session)
         live = LiveUpdates(this, repository, scope)
-        notificationInbox = dev.pschmitt.alles.push.NotificationInbox(this, repository)
         createChannels()
         SyncWorker.schedule(this)
         // Live events only while the app is visible; pushes cover the rest.

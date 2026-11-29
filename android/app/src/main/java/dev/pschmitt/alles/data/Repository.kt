@@ -153,13 +153,6 @@ class Repository(
         runCatching { api.json.decodeFromString<Snapshot>(json) }.getOrNull()
 
     /**
-     * Notification modes the server asked for (an admin, or another of the user's phones); the
-     * activity applies them because switching needs permission and a foreground service.
-     */
-    private val _notificationMode = MutableSharedFlow<Boolean>(extraBufferCapacity = 1)
-    val notificationModeChanges: SharedFlow<Boolean> = _notificationMode.asSharedFlow()
-
-    /**
      * Send a setting changed on this phone to the profile, now or at the next refresh when offline.
      * Only the changed fields are sent, so an admin's change to another setting survives.
      */
@@ -178,10 +171,6 @@ class Repository(
             try {
                 val current = api.profile(user)
                 var settings = current.settings
-                if (NOTIFICATION_MODE in unsent) {
-                    val mode = if (session.directNotifications) "direct" else "unifiedpush"
-                    settings = settings.copy(notificationMode = mode)
-                }
                 if (LOCATION_SHARING in unsent) {
                     settings = settings.copy(locationSharing = session.automaticLocationSharing)
                 }
@@ -214,17 +203,6 @@ class Repository(
             session.automaticLocationSharing = settings.locationSharing
             if (settings.locationSharing) SyncWorker.kick(context)
         }
-        val direct =
-            when (settings.notificationMode) {
-                "direct" -> true
-                "unifiedpush" -> false
-                else -> null
-            }
-        if (
-            NOTIFICATION_MODE !in unsent && direct != null && direct != session.directNotifications
-        ) {
-            _notificationMode.tryEmit(direct)
-        }
     }
 
     /** Replace the user's Home tiles (or, for admins, anyone's via [user]). */
@@ -254,10 +232,6 @@ class Repository(
                         decode(result.json)?.let {
                             ShortcutPublisher.publish(context, it.shortcuts)
                             applySettings(it.settings)
-                            // The server learns this phone's choice once.
-                            if (it.settings.notificationMode == null) {
-                                session.unsentSettings += NOTIFICATION_MODE
-                            }
                         }
                 }
                 SnapshotFetch.NotModified -> db.snapshots().touch(now())
@@ -590,7 +564,6 @@ class Repository(
     private fun now() = System.currentTimeMillis()
 
     companion object {
-        const val NOTIFICATION_MODE = "notificationMode"
         const val LOCATION_SHARING = "locationSharing"
     }
 }

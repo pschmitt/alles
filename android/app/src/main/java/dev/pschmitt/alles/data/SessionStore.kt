@@ -49,7 +49,6 @@ class SessionStore(context: Context, private val temporary: Boolean = false) {
         prefs.edit {
             remove(KEY_TOKEN)
             remove(KEY_PUSH_ENDPOINT)
-            remove(KEY_NOTIFICATION_CURSOR)
             remove(KEY_AUTO_LOCATION)
             remove(KEY_SETTINGS_DIRTY)
             remove(KEY_LAST_RECIPIENT)
@@ -104,14 +103,6 @@ class SessionStore(context: Context, private val temporary: Boolean = false) {
         get() = prefs.getStringSet(KEY_SETTINGS_DIRTY, emptySet()).orEmpty()
         set(value) = prefs.edit { putStringSet(KEY_SETTINGS_DIRTY, value) }
 
-    var directNotifications: Boolean
-        get() = prefs.getBoolean(KEY_DIRECT_NOTIFICATIONS, false)
-        set(value) = prefs.edit { putBoolean(KEY_DIRECT_NOTIFICATIONS, value) }
-
-    var notificationCursor: Long
-        get() = prefs.getLong(KEY_NOTIFICATION_CURSOR, 0)
-        set(value) = prefs.edit { putLong(KEY_NOTIFICATION_CURSOR, value) }
-
     var pushEndpoint: String?
         get() = prefs.getString(KEY_PUSH_ENDPOINT, null)
         set(value) = prefs.edit { putString(KEY_PUSH_ENDPOINT, value) }
@@ -165,8 +156,6 @@ class SessionStore(context: Context, private val temporary: Boolean = false) {
         const val KEY_VERIFIER = "pkce_verifier"
         const val KEY_STATE = "pkce_state"
         const val KEY_AUTO_LOCATION = "automatic_location_sharing"
-        const val KEY_DIRECT_NOTIFICATIONS = "direct_notifications"
-        const val KEY_NOTIFICATION_CURSOR = "notification_cursor"
         const val KEY_PUSH_ENDPOINT = "push_endpoint"
         const val KEY_SETTINGS_DIRTY = "settings_dirty"
         const val KEY_LAST_RECIPIENT = "last_recipient"

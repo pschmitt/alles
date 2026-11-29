@@ -133,6 +133,8 @@ dependencies {
     implementation(libs.okhttp.sse)
     implementation(libs.osmdroid)
     implementation(libs.unifiedpush.connector)
+    // The distributor built into the app: FCM Web Push through Google Play services.
+    implementation(libs.unifiedpush.embedded.fcm)
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
     implementation("org.lsposed.hiddenapibypass:hiddenapibypass:6.2")

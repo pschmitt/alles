@@ -22,6 +22,7 @@ okhttp = "5.5.1"
 osmdroid = "6.1.20"
 sentry = "8.66.0"
 unifiedpush-connector = "3.3.6"
+unifiedpush-embedded-fcm = "3.1.0"
 
 [libraries]
 androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "androidx-activity" }
@@ -54,6 +55,7 @@ okhttp-sse = { group = "com.squareup.okhttp3", name = "okhttp-sse", version.ref 
 osmdroid = { group = "org.osmdroid", name = "osmdroid-android", version.ref = "osmdroid" }
 sentry-android-core = { group = "io.sentry", name = "sentry-android-core", version.ref = "sentry" }
 unifiedpush-connector = { group = "org.unifiedpush.android", name = "connector", version.ref = "unifiedpush-connector" }
+unifiedpush-embedded-fcm = { group = "org.unifiedpush.android", name = "embedded-fcm-distributor", version.ref = "unifiedpush-embedded-fcm" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "android-plugin" }

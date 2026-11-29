@@ -95,7 +95,7 @@ fun AllesRoot(
     signInError: MutableStateFlow<String?>,
     sharedChatDraft: MutableStateFlow<SharedChatDraft?>,
     onSignIn: () -> Unit,
-    onNotificationMode: (direct: Boolean) -> Unit,
+    onAllowNotifications: () -> Unit,
 ) {
     val token by repository.session.token.collectAsStateWithLifecycle()
     val error by signInError.collectAsStateWithLifecycle()
@@ -155,7 +155,7 @@ fun AllesRoot(
             Main(
                 repository,
                 deepLink,
-                onNotificationMode,
+                onAllowNotifications,
                 onEndSession = { scope.launch { repository.signOut() } },
                 sharedChatDraft = sharedChatDraft,
                 onImpersonate = { username ->
@@ -171,7 +171,7 @@ fun AllesRoot(
 private fun Main(
     repository: Repository,
     deepLink: MutableStateFlow<Uri?>,
-    onNotificationMode: (direct: Boolean) -> Unit,
+    onAllowNotifications: () -> Unit,
     onEndSession: () -> Unit,
     onImpersonate: suspend (String) -> Unit,
     sharedChatDraft: MutableStateFlow<SharedChatDraft?>? = null,
@@ -686,7 +686,7 @@ private fun Main(
                             tab = Tab.Admin
                         }
                         .takeIf { isAdmin },
-                onNotificationMode = onNotificationMode,
+                onAllowNotifications = onAllowNotifications,
                 onAccentChanged = { scope.launch { repository.refresh() } },
                 impersonating = repository.impersonating,
                 onLocationSharingChanged = {

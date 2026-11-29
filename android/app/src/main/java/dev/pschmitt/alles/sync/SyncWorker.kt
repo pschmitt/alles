@@ -17,7 +17,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Uploads the outbox, then refreshes the snapshot. Runs on demand (an action was queued, a push
- * said "sync") and every 30 minutes as a fallback when no push distributor is installed.
+ * said "sync") and every 30 minutes in case a push was missed.
  */
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
@@ -25,7 +25,6 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val repository = app.repository
         if (repository.session.token.value == null) return Result.success()
         val shared = LocationSharing.answerPending(applicationContext, repository)
-        app.notificationInbox.drain()
         val flushed = repository.flush()
         val refreshed = repository.refresh()
         return if (shared && flushed && refreshed) Result.success() else Result.retry()

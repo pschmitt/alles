@@ -409,7 +409,9 @@ impl From<Shortcut> for Tile {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Settings {
-    /// How Android receives notifications; unset until a device reports it.
+    /// How Android used to receive notifications. The apps no longer read or
+    /// set it (Android always uses its built-in FCM distributor); kept so
+    /// stored profiles and older apps keep working.
     #[serde(default)]
     pub notification_mode: Option<NotificationMode>,
     /// Answer location requests automatically. Only the user can turn it on.
