@@ -44,17 +44,17 @@ dashboard, tasks and chats are kept on the device, and taps on tiles and tasks
 are queued until the connection returns. Pages that need the server, such as
 Admin and phone settings, say so while offline. A server that is restarting
 or down counts as offline too: you get the saved copy instead of a proxy
-error, the pill says **Reconnecting**, and the app catches up by itself once
+error, the sync indicator says **Reconnecting**, and the app catches up by itself once
 the server answers again. Before anything is cached (a first visit), nginx
 shows a page that reloads by itself. When a new version is out, Alles offers
 to reload into it.
 
 On wide screens the sections sit in a side rail; **Collapse** at its foot (or
 the `[` key) shrinks it to icons, and the browser remembers the choice. On
-phones the sections move to a floating bar at the bottom. The pill next to
-your avatar shows whether the dashboard is live, offline, or still sending
-queued actions. In Chat, Enter sends and Shift+Enter starts a new line on a
-keyboard.
+phones the sections move to a floating bar at the bottom. The sync indicator
+is in the sidebar on wide screens and the top bar on phones. It shows
+**Up to date** with a green dot after a successful sync with no pending changes.
+In Chat, Enter sends and Shift+Enter starts a new line on a keyboard.
 
 Press Ctrl+K (⌘K on a Mac), the search button, or swipe up on the bar at the
 bottom of a phone for the command palette: one search over pages, actions,

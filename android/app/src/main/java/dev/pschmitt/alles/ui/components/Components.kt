@@ -230,7 +230,7 @@ fun Modifier.pressable(
         )
 }
 
-/** "Synced 2 min ago" / "Offline · 1 queued" / "Reconnecting · 2 min ago". */
+/** Shows whether the dashboard is up to date, syncing, or offline. */
 @Composable
 fun SyncPill(
     online: Boolean,
@@ -239,14 +239,20 @@ fun SyncPill(
     modifier: Modifier = Modifier,
     serverDown: Boolean = false,
 ) {
-    val dot = if (online && pending == 0) Alles.Lime else Alles.Coral
+    val dot =
+        when {
+            !online || pending > 0 -> Alles.Coral
+            fetchedAt == null -> Alles.Muted
+            else -> Alles.Lime
+        }
     val label = if (serverDown) "Reconnecting" else "Offline"
     val text =
         when {
             !online && pending > 0 -> "$label · $pending queued"
             !online -> "$label · ${ago(fetchedAt)}"
             pending > 0 -> "Syncing $pending…"
-            else -> "Synced ${ago(fetchedAt)}"
+            fetchedAt == null -> "Connecting…"
+            else -> "Up to date"
         }
     Row(
         verticalAlignment = Alignment.CenterVertically,

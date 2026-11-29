@@ -379,6 +379,7 @@ function forgetAccount() {
   if (impersonation) { restoreAdmin(); return; }
   eventController?.abort();
   liveConnected = false;
+  fetchedAt = 0;
   if (username) {
     for (const name of ["snapshot", "outbox", "conversations", "recipient"]) store.removeItem(key(name));
     for (const name of Object.keys(store)) if (name.startsWith(key("chat."))) store.removeItem(name);
@@ -414,8 +415,8 @@ function updateSync() {
   if (!online() && pending) [state, text] = ["offline", `${label} · ${pending} queued`];
   else if (!online()) [state, text] = ["offline", fetchedAt ? `${label} · ${ago(fetchedAt)}` : label];
   else if (pending) [state, text] = ["pending", `Syncing ${pending}…`];
-  else if (liveConnected) [state, text] = ["live", fetchedAt ? `Synced ${ago(fetchedAt)}` : "Live"];
-  else [state, text] = ["idle", fetchedAt ? `Updated ${ago(fetchedAt)}` : "Connecting…"];
+  else if (fetchedAt) [state, text] = [liveConnected ? "live" : "synced", "Up to date"];
+  else [state, text] = ["idle", "Connecting…"];
   pill.dataset.state = state;
   pill.title = text;
   pill.querySelector(".sync-text").textContent = text;
