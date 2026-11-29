@@ -551,6 +551,7 @@ fun TodayScreen(
                                     title,
                                     Modifier.weight(1f),
                                     style = MaterialTheme.typography.titleLarge,
+                                    color = Alles.Text,
                                 )
                             }
                         }
@@ -620,7 +621,11 @@ fun TodayScreen(
                     item(key = "cards:$key") {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (section == null) {
-                                Text(title, style = MaterialTheme.typography.titleLarge)
+                                Text(
+                                    title,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = Alles.Text,
+                                )
                             }
                             HomeTileGrid(placedCards, group?.size == TileSize.Compact) {
                                 card,

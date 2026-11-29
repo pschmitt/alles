@@ -118,7 +118,12 @@ internal fun Bookmarks(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (showHeading)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                Text(
+                    title,
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = Alles.Text,
+                )
                 if (!readOnly && showAddBookmark) {
                     TextButton(
                         onClick = {

@@ -11,7 +11,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -286,18 +285,19 @@ internal fun HomeTileGrid(
     compact: Boolean,
     card: @Composable (HomeLayoutCard, Boolean) -> Unit,
 ) {
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val gap = if (compact) 8.dp else 10.dp
-        val cell = halfCell(constraints.maxWidth, gap)
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(gap),
-            verticalArrangement = Arrangement.spacedBy(gap),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            for (entry in cards) {
-                key(entry.key) { Box(Modifier.width(cell)) { card(entry, compact) } }
-            }
+    val gap = if (compact) 8.dp else 10.dp
+    // Two to a row, each taking half: no width arithmetic that rounding can break.
+    FlowRow(
+        maxItemsInEachRow = 2,
+        horizontalArrangement = Arrangement.spacedBy(gap),
+        verticalArrangement = Arrangement.spacedBy(gap),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        for (entry in cards) {
+            key(entry.key) { Box(Modifier.weight(1f)) { card(entry, compact) } }
         }
+        // An odd last tile keeps its half instead of stretching over the row.
+        if (cards.size % 2 == 1) Spacer(Modifier.weight(1f))
     }
 }
 
@@ -1325,10 +1325,11 @@ private fun EditSection(
         }
         val showGrid = section.cards.isNotEmpty() || section.kind == HomeSectionKind.Cards
         if (!showGrid) return@Column
-        BoxWithConstraints(dim.fillMaxWidth().padding(horizontal = 6.dp).padding(top = 8.dp)) {
+        Box(dim.fillMaxWidth().padding(horizontal = 6.dp).padding(top = 8.dp)) {
             val gap = 10.dp
-            val cell = halfCell(constraints.maxWidth, gap)
+            val count = section.cards.size + if (section.kind == HomeSectionKind.Cards) 1 else 0
             FlowRow(
+                maxItemsInEachRow = 2,
                 horizontalArrangement = Arrangement.spacedBy(gap),
                 verticalArrangement = Arrangement.spacedBy(gap),
                 modifier = Modifier.fillMaxWidth().reportBounds(onGrid),
@@ -1337,7 +1338,7 @@ private fun EditSection(
                     key(entry.key) {
                         EditCard(
                             entry = entry,
-                            width = cell,
+                            modifier = Modifier.weight(1f),
                             lifted = cardDrag?.card?.key == entry.key,
                             title = title(entry),
                             available = cardAvailable(entry),
@@ -1354,7 +1355,7 @@ private fun EditSection(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                         modifier =
-                            Modifier.width(cell)
+                            Modifier.weight(1f)
                                 .height(tileHeight)
                                 .animatePlacement()
                                 .alpha(if (cardDrag != null) .4f else 1f)
@@ -1394,6 +1395,8 @@ private fun EditSection(
                         }
                     }
                 }
+                // An odd last tile keeps its half instead of stretching over the row.
+                if (count % 2 == 1) Spacer(Modifier.weight(1f))
             }
         }
     }
@@ -1402,7 +1405,7 @@ private fun EditSection(
 @Composable
 private fun EditCard(
     entry: HomeLayoutCard,
-    width: androidx.compose.ui.unit.Dp,
+    modifier: Modifier,
     lifted: Boolean,
     title: String?,
     available: Boolean,
@@ -1415,7 +1418,7 @@ private fun EditCard(
     val shape = RoundedCornerShape(if (compact) 22.dp else 32.dp)
     val name = title ?: "Unavailable tile"
     Box(
-        Modifier.width(width)
+        modifier
             .animatePlacement()
             .onGloballyPositioned { onBounds(it.boundsInRoot()) }
             .semantics(mergeDescendants = true) {
@@ -1604,14 +1607,6 @@ private fun Modifier.reportBounds(report: (Rect?) -> Unit): Modifier = composed 
     DisposableEffect(Unit) { onDispose { latest(null) } }
     onGloballyPositioned { latest(it.boundsInRoot()) }
 }
-
-/**
- * Half a row minus the gap, rounded down to whole pixels. Rounded in Dp, two tiles and the gap can
- * come out a pixel wider than the row, and every tile then wraps onto a row of its own.
- */
-@Composable
-private fun halfCell(rowPx: Int, gap: androidx.compose.ui.unit.Dp): androidx.compose.ui.unit.Dp =
-    with(LocalDensity.current) { ((rowPx - gap.roundToPx()) / 2).toDp() }
 
 /** A dashed rounded outline, like the web editor's. */
 private fun Modifier.dashed(color: Color, radius: androidx.compose.ui.unit.Dp): Modifier =
