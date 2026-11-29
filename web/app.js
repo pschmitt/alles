@@ -1113,7 +1113,7 @@ function renderTasks(content) {
       ({id, name, tasks: groceries.filter(task => task.sectionId === id)}))];
     for (const group of groups) {
       const block = taskSection(`grocery-section-${group.id ?? "none"}`, group.name, group.tasks, "h3", {group, groups});
-      if (!group.id && !sections.length) block.firstElementChild.hidden = true;
+      if (!group.id) block.firstElementChild.hidden = true;
       if (canWrite("tasks")) {
         if (group.id) {
           const add = node("details", null, "grocery-add");

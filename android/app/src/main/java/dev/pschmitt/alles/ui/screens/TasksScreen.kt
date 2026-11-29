@@ -403,7 +403,7 @@ fun TasksScreen(
                 }
                 for ((section, heading) in sectionNames) {
                     item(key = groceryHeaderKey(section)) {
-                        if (section != null || grocerySections.isNotEmpty()) {
+                        if (section != null) {
                             SectionLabel(heading, modifier = Modifier.padding(top = 12.dp))
                         }
                         if (section == null && !readOnly) {
