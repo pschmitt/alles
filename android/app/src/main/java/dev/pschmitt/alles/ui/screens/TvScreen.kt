@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Environment
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,10 +17,12 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -44,6 +45,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -58,11 +60,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.pschmitt.alles.data.AppState
@@ -331,25 +336,60 @@ fun TvScreen(
     }
 
     selectedDetail?.let { path ->
-        TvDetailsScreen(
-            path = path,
-            revision = detailRevision,
-            repository = repository,
-            online = state.online,
-            write = write,
-            onBack = {
-                selectedDetail = parentDetail
-                parentDetail = null
-            },
-            onOpenItem = {
-                parentDetail = selectedDetail
-                selectedDetail = "items/$it"
-            },
-            onToggle = { control(it, if (it.status == "stopped") "start" else "stop") },
-            onRemove = { item, files -> confirming = item to files },
-            onMessage = onMessage,
-        )
-        return
+        fun closeDetails() {
+            selectedDetail = null
+            parentDetail = null
+        }
+
+        Dialog(
+            onDismissRequest = ::closeDetails,
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Surface(
+                modifier =
+                    Modifier.widthIn(max = 600.dp)
+                        .fillMaxWidth(0.92f)
+                        .heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.84f),
+                shape = RoundedCornerShape(24.dp),
+                color = Alles.Surface,
+            ) {
+                Column {
+                    Row(
+                        modifier =
+                            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        parentDetail?.let { parent ->
+                            TextButton(
+                                onClick = {
+                                    selectedDetail = parent
+                                    parentDetail = null
+                                }
+                            ) {
+                                Text("Back to show")
+                            }
+                        }
+                        Spacer(Modifier.weight(1f))
+                        TextButton(onClick = ::closeDetails) { Text("Close") }
+                    }
+                    TvDetailsScreen(
+                        path = path,
+                        revision = detailRevision,
+                        repository = repository,
+                        online = state.online,
+                        write = write,
+                        onClose = ::closeDetails,
+                        onOpenItem = {
+                            parentDetail = selectedDetail
+                            selectedDetail = "items/$it"
+                        },
+                        onToggle = { control(it, if (it.status == "stopped") "start" else "stop") },
+                        onRemove = { item, files -> confirming = item to files },
+                        onMessage = onMessage,
+                    )
+                }
+            }
+        }
     }
 
     val data = tv
@@ -592,7 +632,7 @@ private fun TvDetailsScreen(
     repository: Repository,
     online: Boolean,
     write: Boolean,
-    onBack: () -> Unit,
+    onClose: () -> Unit,
     onOpenItem: (String) -> Unit,
     onToggle: (TvDownload) -> Unit,
     onRemove: (TvDownload, Boolean) -> Unit,
@@ -607,7 +647,6 @@ private fun TvDetailsScreen(
     var cancelRequest by remember(path) { mutableStateOf<TvRequest?>(null) }
     val section = path.substringBefore('/')
     val id = path.substringAfter('/')
-    BackHandler(onBack = onBack)
     LaunchedEffect(path, revision, retry, online) {
         if (!online) {
             error = "Details need a connection."
@@ -682,7 +721,7 @@ private fun TvDetailsScreen(
                                 repository.api.tvCancelRequest(request.id)
                                 repository.refreshTv()
                                 onMessage("Request cancelled")
-                                onBack()
+                                onClose()
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
@@ -703,11 +742,10 @@ private fun TvDetailsScreen(
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().statusBarsPadding(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 110.dp),
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item { TextButton(onClick = onBack) { Text("Back") } }
         error?.let { message ->
             item {
                 Muted(message)

@@ -41,14 +41,19 @@
         <a href="/tv" data-view="tv" data-icon="tv" hidden>TV</a>
         <a href="/admin" data-view="admin" data-icon="shield" hidden>Admin</a>
       </nav>
-      <button class="rail-toggle" id="rail-toggle" type="button" aria-controls="navigation" aria-expanded="true" title="Collapse sidebar ([)">
-        <span class="label">Collapse</span>
-      </button>
+      <div class="rail-footer">
+        <div id="sync-sidebar">
+          <div class="sync" id="sync" role="status" aria-live="polite"><span class="sync-dot"></span><span class="sync-text">Connecting…</span></div>
+        </div>
+        <button class="rail-toggle" id="rail-toggle" type="button" aria-controls="navigation" aria-expanded="true" title="Collapse sidebar ([)">
+          <span class="label">Collapse</span>
+        </button>
+      </div>
     </aside>
 
     <header class="topbar">
       <a class="wordmark topbar-mark" href="/" data-view="today" aria-label="alles. Today">alles<span class="dot">.</span></a>
-      <div class="sync" id="sync" role="status" aria-live="polite"><span class="sync-dot"></span><span class="sync-text">Connecting…</span></div>
+      <div id="sync-topbar"></div>
       <button class="search" id="search" type="button" aria-label="Search everything" aria-keyshortcuts="Control+K" title="Search everything (Ctrl+K)"><span>Search</span><kbd>Ctrl K</kbd></button>
       <button class="avatar" id="account" type="button" popovertarget="account-menu" aria-label="Account"></button>
       <div class="menu" id="account-menu" popover>

@@ -53,7 +53,7 @@ when the network returns.
 - **Editable dashboard**: show, hide and reorder sections on Today.
   Your layout syncs between web and Android.
   [Dashboards](docs/web.md#today-dashboard)
-- **TV**: play and download Jellyfin movies and episodes, open details for
+- **TV**: play and download Jellyfin movies and episodes, open details dialogs for
   media, Transmission downloads, and Seerr requests, and see what Sonarr and
   Radarr expect next. [TV](docs/tv.md)
 - **Tabs and access**: an admin decides per user which tabs they get and
@@ -111,7 +111,7 @@ Then install the app, sign in, and pick a UnifiedPush distributor when asked.
 | [Sync](docs/sync.md) | Snapshot, outbox and how offline works |
 | [Push](docs/push.md) | Live events, push delivery, rich notifications, and device targeting |
 | [Web and admin](docs/web.md) | Browser app, Today dashboard, bookmarks, admin access, and location requests |
-| [TV](docs/tv.md) | Playback, file downloads, media details, and request and torrent controls |
+| [TV](docs/tv.md) | Playback, file downloads, details dialogs, and request and torrent controls |
 | [Android app](docs/android.md) | Building, signing, releases, F-Droid |
 
 ## License

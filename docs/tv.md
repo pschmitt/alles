@@ -22,7 +22,8 @@ keeps the last answer for offline use.
 
 ## Details and downloads
 
-Select a movie or show title for its synopsis and metadata. A show lists its
+Select a movie or show title to open its synopsis and metadata in a dialog.
+A show lists its
 episodes with individual play buttons and links to episode details. The
 poster on the TV tab starts playback.
 

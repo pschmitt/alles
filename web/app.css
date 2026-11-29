@@ -97,8 +97,9 @@ a.button { text-decoration: none; }
 .rail-mark .rest { display: inline-block; max-width: 2.2em; overflow: hidden; vertical-align: top; transition: max-width .45s var(--ease-out), opacity .3s; }
 .nav a { white-space: nowrap; overflow: hidden; }
 .nav a .label, .rail-toggle .label { transition: opacity .25s; }
+.rail-footer { display: grid; gap: .5rem; margin-top: auto; }
 .rail-toggle {
-  display: flex; align-items: center; gap: .85rem; margin-top: auto; min-height: 3rem; padding: 0 .9rem;
+  display: flex; align-items: center; gap: .85rem; min-height: 3rem; padding: 0 .9rem;
   border: 0; border-radius: 999px; background: transparent; color: var(--muted); font-weight: 600; white-space: nowrap; overflow: hidden;
   transition: color .2s, background .2s;
 }
@@ -136,7 +137,12 @@ a.button { text-decoration: none; }
 
 /* Sync status and account */
 .sync { display: inline-flex; align-items: center; gap: .55rem; min-height: 2.25rem; padding: 0 .9rem 0 .75rem; border-radius: 999px; background: var(--surface); color: var(--soft); font-size: .875rem; }
-.sync-dot { width: .5rem; height: .5rem; border-radius: 50%; background: var(--muted); transition: background .3s; }
+#sync-topbar:empty { display: none; }
+#sync-sidebar .sync { max-width: 100%; }
+#sync-sidebar .sync-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rail-collapsed #sync-sidebar .sync { width: 100%; justify-content: center; padding: 0; }
+.rail-collapsed #sync-sidebar .sync-text { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+.sync-dot { flex: none; width: .5rem; height: .5rem; border-radius: 50%; background: var(--muted); transition: background .3s; }
 .sync[data-state="live"] .sync-dot { background: var(--lime); box-shadow: 0 0 0 0 rgb(200 240 49 / .6); animation: beacon 2.6s ease-out infinite; }
 .sync[data-state="pending"] .sync-dot, .sync[data-state="offline"] .sync-dot { background: var(--coral); }
 .sync[data-state="pending"] .sync-dot { animation: blink 1s ease-in-out infinite; }
@@ -687,7 +693,11 @@ button.task-body:hover .task-content { color: var(--lime); }
 .card-text { display: grid; min-width: 0; }
 .card-text, .tv-list .row-text a, .tv-detail-list a { color: inherit; text-decoration: none; }
 .card-text:hover strong, .tv-list .row-text a:hover, .tv-detail-list a:hover { text-decoration: underline; }
-.tv-details { display: grid; gap: 1.25rem; margin-top: 1rem; max-width: 58rem; }
+.tv-dialog { width: min(100% - 1.5rem, 43rem); }
+.tv-dialog-frame { padding: clamp(1rem, 3vw, 1.5rem); }
+.tv-dialog-header { position: sticky; z-index: 1; top: 0; display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; margin-bottom: 1rem; padding-bottom: .5rem; background: var(--surface); }
+.tv-dialog-header > :last-child { margin-left: auto; }
+.tv-details { display: grid; gap: 1.25rem; }
 .tv-detail-heading { display: flex; align-items: end; gap: 1.2rem; }
 .tv-detail-heading .poster { flex: 0 0 clamp(4.5rem, 16vw, 8.5rem); aspect-ratio: 2 / 3; }
 .tv-detail-heading h1 { overflow-wrap: anywhere; margin: 0; }
@@ -815,7 +825,7 @@ video::cue { font: 500 clamp(1rem, 2.6vw, 1.6rem)/1.35 var(--body); color: #fff;
   .app, .app.rail-collapsed { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "main"; }
   .app.rail-collapsed .nav a[aria-current="page"] .label { opacity: 1; }
   .rail { position: fixed; z-index: 30; inset: auto .75rem calc(.75rem + env(safe-area-inset-bottom)) .75rem; height: var(--nav-height); padding: .4rem; border: 1px solid var(--outline); border-radius: 999px; background: color-mix(in srgb, var(--surface-high) 88%, transparent); backdrop-filter: blur(18px) saturate(150%); box-shadow: 0 18px 50px rgb(0 0 0 / .55); }
-  .rail-mark, .rail-toggle { display: none; }
+  .rail-mark, .rail-footer { display: none; }
   .nav { flex-direction: row; justify-content: space-around; gap: 0; height: 100%; }
   .nav a { flex: 1; justify-content: center; gap: .45rem; min-height: 0; height: 100%; padding: 0 .6rem; font-size: .9rem; }
   .nav a:not([aria-current="page"]) .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

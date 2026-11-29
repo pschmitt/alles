@@ -355,12 +355,21 @@ function forgetAccount() {
   recipientsLoaded = false;
   sentRequests = [];
   disposeLocationMaps($("#view"));
+  tvDetailsDialog?.close();
   $("#view").replaceChildren();
   $("#account-menu").hidePopover?.();
   showAccount(false);
 }
 
 /* ---------- Sync status ---------- */
+const mobileSync = matchMedia("(max-width: 860px)");
+function placeSync() {
+  const status = $("#sync");
+  const slot = $(mobileSync.matches ? "#sync-topbar" : "#sync-sidebar");
+  if (status && slot && status.parentElement !== slot) slot.append(status);
+}
+mobileSync.addEventListener("change", placeSync);
+placeSync();
 function updateSync() {
   const pill = $("#sync");
   if (!pill) return;
@@ -368,11 +377,12 @@ function updateSync() {
   let state, text;
   const label = navigator.onLine ? "Reconnecting" : "Offline";
   if (!online() && pending) [state, text] = ["offline", `${label} · ${pending} queued`];
-  else if (!online()) [state, text] = ["offline", `${label} · ${ago(fetchedAt)}`];
+  else if (!online()) [state, text] = ["offline", fetchedAt ? `${label} · ${ago(fetchedAt)}` : label];
   else if (pending) [state, text] = ["pending", `Syncing ${pending}…`];
   else if (liveConnected) [state, text] = ["live", fetchedAt ? `Synced ${ago(fetchedAt)}` : "Live"];
   else [state, text] = ["idle", fetchedAt ? `Updated ${ago(fetchedAt)}` : "Connecting…"];
   pill.dataset.state = state;
+  pill.title = text;
   pill.querySelector(".sync-text").textContent = text;
 }
 setInterval(updateSync, 30000);
@@ -517,6 +527,7 @@ function render() {
 function renderView(content) {
   markNav();
   renderedView = view;
+  if (view !== "tv" || (snapshot && !tabInfo("tv"))) tvDetailsDialog?.close();
   if (snapshot && tabIds.includes(view) && !tabInfo(view)) {
     disposeLocationMaps(content);
     content.replaceChildren(node("h1", tabLabels[view], "page-title"),
@@ -1519,6 +1530,7 @@ function chatMessage(content, role, fresh = false) {
 
 /* ---------- TV: Jellyfin, Seerr requests, Transmission, Sonarr/Radarr ---------- */
 let tvTimer;
+let tvDetailsDialog;
 let tvSearch = {query: "", results: null};
 const tvServices = {jellyfin: "Jellyfin", seerr: "Seerr", transmission: "Transmission", upcoming: "Sonarr/Radarr"};
 const availabilityLabels = {available: "Available", partial: "Partly available", processing: "Downloading", pending: "Requested", unknown: "Requested"};
@@ -1576,7 +1588,9 @@ async function loadTv() {
 function renderTv(content) {
   clearTimeout(tvTimer);
   const detail = location.pathname.match(tvDetailPath);
-  if (detail) { renderTvDetails(content, detail[1], detail[2]); return; }
+  if (tvDetailsDialog?.dataset.route && tvDetailsDialog.dataset.route !== location.pathname) {
+    tvDetailsDialog.close();
+  }
   const cached = read(key("tv"), null);
   const head = node("div", null, "page-head");
   head.append(node("h1", "TV", "page-title"));
@@ -1604,8 +1618,7 @@ function renderTv(content) {
     if (online() && document.visibilityState === "visible") {
       try {
         const fresh = await loadTv();
-        if (JSON.stringify({...fresh, fetchedAt: 0}) !== JSON.stringify({...read(key("tv"), {}), fetchedAt: 0}) || !body.childElementCount || body.querySelector(".skeleton")) draw(fresh);
-        else draw(fresh);
+        if (!tvDetailsDialog?.open || body.querySelector(".skeleton")) draw(fresh);
       } catch (error) {
         if (!cached && body.querySelector(".skeleton")) body.replaceChildren(online() ? empty("alert", "Couldn't load TV.", error.message) : offlineNotice());
       }
@@ -1615,6 +1628,7 @@ function renderTv(content) {
     // Downloads move; keep them fresh while the tab is open.
     tvTimer = setTimeout(poll, 15000);
   };
+  if (detail && !tvDetailsDialog?.open) openTvDetails(detail[1], detail[2], {route: location.pathname});
   void poll();
 }
 
@@ -1788,14 +1802,13 @@ function drawTv(body, data) {
   }
 }
 
-function tvDetailLink(section, id, label, className) {
+function tvDetailLink(section, id, label, className, parent) {
   const link = node("a", label, className);
-  link.href = section ? `/tv/${section}/${encodeURIComponent(id)}` : "/tv";
+  link.href = `/tv/${section}/${encodeURIComponent(id)}`;
   link.onclick = event => {
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button) return;
     event.preventDefault();
-    setRoute(link.getAttribute("href"));
-    void run(renderRoute);
+    openTvDetails(section, id, {parent});
   };
   return link;
 }
@@ -1833,7 +1846,7 @@ function mediaCard(item, shape) {
   attachMenu(card, () => [
     ...(playable(item) ? [{label: item.progress ? "Resume" : "Play", icon: "play", run: () => run(() => playItem(item))}] : []),
     ...(playable(item) && item.progress ? [{label: "Play from the start", icon: "rewind", run: () => run(() => playItem(item, {fromStart: true}))}] : []),
-    {label: "Details", icon: "tv", run: () => { setRoute(text.getAttribute("href")); void run(renderRoute); }},
+    {label: "Details", icon: "tv", run: () => openTvDetails("items", item.seriesId ?? item.id)},
     {label: "Open in Jellyfin", icon: "external", run: () => openExternal(item.url)},
   ], item.title);
   return card;
@@ -1858,15 +1871,52 @@ async function downloadOriginal(item) {
   link.remove();
 }
 
-function renderTvDetails(content, section, id) {
+function openTvDetails(section, id, {parent, route} = {}) {
+  const previous = tvDetailsDialog;
+  const dialog = node("dialog", null, "sheet tv-dialog");
+  tvDetailsDialog = dialog;
+  const deepLink = route ?? (previous?.dataset.route === location.pathname ? location.pathname : undefined);
+  if (deepLink) dialog.dataset.route = deepLink;
+  previous?.close();
+
+  dialog.setAttribute("aria-label", "TV details");
+  const frame = node("div", null, "tv-dialog-frame");
+  const header = node("div", null, "tv-dialog-header");
+  if (parent) header.append(tvAction("Back to show", "back", () => openTvDetails("items", parent)));
+  header.append(button("Close", () => dialog.close(), "button"));
   const body = node("section", null, "tv-details");
-  content.append(tvDetailLink("", "", "Back to TV", "button"), body);
+  frame.append(header, body);
+  dialog.append(frame);
+  dialog.addEventListener("click", event => { if (event.target === dialog) dialog.close(); });
+  let refreshTimer;
+  let lastDetails;
+  let request;
+  dialog.addEventListener("close", () => {
+    clearTimeout(refreshTimer);
+    request?.abort();
+    dialog.remove();
+    if (tvDetailsDialog !== dialog) return;
+    tvDetailsDialog = undefined;
+    if (deepLink && location.pathname === deepLink) setRoute("/tv", true);
+  }, {once: true});
+  document.body.append(dialog);
+  dialog.showModal();
   body.append(loading());
   async function load() {
-    if (!body.isConnected) return;
+    if (!dialog.open) return;
+    clearTimeout(refreshTimer);
+    request?.abort();
+    const controller = new AbortController();
+    request = controller;
     try {
-      const data = await json(`/tv/${section}/${encodeURIComponent(id)}`);
-      if (!body.isConnected) return;
+      const data = await json(`/tv/${section}/${encodeURIComponent(id)}`, {signal: controller.signal});
+      if (!dialog.open || controller.signal.aborted) return;
+      if (section === "downloads") {
+        refreshTimer = setTimeout(load, 15000);
+        const details = JSON.stringify(data);
+        if (lastDetails === details) return;
+        lastDetails = details;
+      }
       body.replaceChildren();
       const actions = node("div", null, "tv-detail-actions");
       const facts = node("dl", null, "tv-detail-facts");
@@ -1893,7 +1943,7 @@ function renderTvDetails(content, section, id) {
           const list = node("ul", null, "tv-detail-list");
           for (const episode of episodes) {
             const row = node("li");
-            row.append(tvDetailLink("items", episode.id, episode.subtitle ?? episode.title),
+            row.append(tvDetailLink("items", episode.id, episode.subtitle ?? episode.title, null, item.id),
               tvAction(episode.progress ? "Resume" : "Play", "play", () => run(() => playItem(episode))));
             list.append(row);
           }
@@ -1931,7 +1981,8 @@ function renderTvDetails(content, section, id) {
           if (!await confirmDialog("Cancel this request?", item.title, "Cancel request")) return;
           await api(`/tv/requests/${item.id}`, {method: "DELETE"});
           await loadTv().catch(() => {});
-          setRoute("/tv", true);
+          if (dialog.dataset.route === location.pathname) setRoute("/tv", true);
+          dialog.close();
           render();
           toast("Request cancelled");
         })));
@@ -1944,18 +1995,21 @@ function renderTvDetails(content, section, id) {
         body.append(actions, facts);
         if (overview) body.append(node("p", overview, "tv-overview"));
       }
-      if (section === "downloads") tvTimer = setTimeout(load, 15000);
     } catch (error) {
-      if (body.isConnected) body.replaceChildren(empty("alert", "Couldn't load details.", error.message), tvAction("Retry", "repeat", load));
+      if (controller.signal.aborted) return;
+      clearTimeout(refreshTimer);
+      lastDetails = undefined;
+      if (dialog.open) body.replaceChildren(empty("alert", "Couldn't load details.", error.message), tvAction("Retry", "repeat", load));
     }
   }
+  dialog.addEventListener("refresh", load);
   void load();
 }
 
 function tvDetailHeading(title, poster) {
   const head = node("div", null, "tv-detail-heading");
   if (poster) head.append(artwork(poster, "poster", ""));
-  head.append(node("h1", title, "page-title"));
+  head.append(node("h2", title, "page-title"));
   return head;
 }
 
@@ -1999,6 +2053,7 @@ function downloadControls(item) {
 }
 
 async function controlDownload(item, command) {
+  const detail = tvDetailsDialog;
   const id = encodeURIComponent(item.id);
   if (command === "remove" || command === "delete") {
     await api(`/tv/downloads/${id}?deleteData=${command === "delete"}`, {method: "DELETE"});
@@ -2008,7 +2063,17 @@ async function controlDownload(item, command) {
   toast({start: "Resumed", stop: "Paused", remove: "Removed", delete: "Deleted"}[command]);
   await loadTv().catch(() => {});
   if (view === "tv") {
-    if (["remove", "delete"].includes(command) && location.pathname.match(tvDetailPath)) setRoute("/tv", true);
+    if (detail?.open && tvDetailsDialog === detail) {
+      if (["remove", "delete"].includes(command)) {
+        if (detail.dataset.route === location.pathname) setRoute("/tv", true);
+        detail.close();
+      } else {
+        detail.dispatchEvent(new Event("refresh"));
+        return;
+      }
+    } else if (tvDetailsDialog?.open) {
+      return;
+    }
     render();
   }
 }
