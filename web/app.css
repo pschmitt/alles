@@ -406,6 +406,8 @@ a.tile:active { transform: scale(.98); }
 .chat-composer .composer > .icon-button { flex-shrink: 0; }
 .chat-attachments:not([hidden]) { display: flex; flex-wrap: wrap; gap: .35rem; margin: .5rem .75rem 0; }
 .chat-attachment { display: inline-flex; align-items: center; min-width: 0; max-width: min(100%, 20rem); gap: .45rem; padding-inline-start: .3rem; border: 1px solid var(--outline); border-radius: 1.5rem; }
+.draft-attachment-open { display: inline-flex; align-items: center; gap: .45rem; min-width: 0; min-height: 2.5rem; padding: 0 .3rem 0 0; border: 0; border-radius: 1rem; background: transparent; color: inherit; text-align: start; cursor: pointer; }
+.draft-attachment-open:hover { background: var(--surface-high); }
 .chat-attachment-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-attachment-preview { flex: 0 0 2rem; width: 2rem; height: 2rem; display: grid; place-items: center; overflow: hidden; border-radius: .55rem; background: var(--surface-high); color: var(--muted); }
 .chat-attachment-preview > .icon { width: 1.25rem; height: 1.25rem; }
@@ -429,8 +431,21 @@ a.tile:active { transform: scale(.98); }
 .message[data-role="assistant"] table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
 .message[data-role="assistant"] :is(th, td) { border: 1px solid var(--outline); padding: .25rem .5rem; }
 .chat-attachment > .icon-button { flex-shrink: 0; }
-.chat-upload:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .7rem; margin: .45rem .9rem 0; color: var(--muted); font-size: .8rem; }
-.chat-upload > progress { max-width: 100%; height: .45rem; accent-color: var(--lime); }
+.chat-send-status { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .65rem; margin-top: .45rem; color: color-mix(in srgb, var(--ink) 80%, transparent); font-size: .8rem; }
+.chat-send-status > progress { max-width: 100%; height: .45rem; accent-color: var(--ink); }
+.chat-send-status > button { color: var(--ink); min-height: 1.8rem; padding: .15rem .4rem; }
+.attachment-dialog { width: min(48rem, calc(100% - 1.5rem)); max-height: calc(100dvh - 1.5rem); padding: 0; background: var(--surface); color: var(--text); border: 1px solid var(--outline); border-radius: var(--radius-l); }
+.attachment-dialog [hidden] { display: none; }
+.attachment-dialog[open] { display: flex; flex-direction: column; }
+.attachment-dialog > header, .attachment-dialog > footer { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .75rem 1rem; }
+.attachment-dialog > header > h2 { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
+.attachment-dialog > footer { justify-content: flex-end; }
+.attachment-dialog-body { min-height: 5rem; overflow: auto; display: grid; place-items: center; gap: .5rem; padding: .75rem; background: var(--ink); color: var(--muted); }
+.attachment-dialog-body > img, .attachment-dialog-body > video { display: block; max-width: 100%; max-height: 66dvh; object-fit: contain; }
+.attachment-dialog-body > iframe { width: 100%; height: min(62dvh, 42rem); border: 0; background: white; }
+.attachment-dialog-body > pre { width: 100%; margin: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
+.attachment-dialog-body > audio { max-width: 100%; }
+
 
 .send { width: 2.75rem; height: 2.75rem; border: 0; border-radius: 50%; background: var(--lime); color: var(--ink); display: grid; place-items: center; transition: transform .2s var(--ease-spring), opacity .2s; }
 .send:disabled { opacity: .35; cursor: default; transform: scale(.9); }

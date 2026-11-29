@@ -14,10 +14,10 @@ Settings, **Tabs** hides the tabs you don't use.
 In **Chat** on web or Android, choose **Attach files** next to the message
 field. On a connector with original-file uploads enabled, select up to four
 files totaling 100 MiB per message. You can send files on their own or add a
-message about them. Drafts show image thumbnails and icons for other file
-types. On web, the composer shows upload progress and stays editable. Choose
-**Remove** next to a file to take it out of the draft. Sent messages show
-the same previews. Select an attachment to open the original. Hermes replies
+message about them. Drafts and sent messages show a thumbnail or file icon.
+Select an attachment to open its preview and download the original. Choose
+**Remove** to take a file out of a draft. A message appears in the thread as
+soon as you send it, with its upload progress in the bubble. Hermes replies
 render Markdown, including code blocks.
 
 Hermes gets the original files by path. What it can open depends on its

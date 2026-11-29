@@ -2881,32 +2881,71 @@ function attachmentCaption(content, files) {
   return content.endsWith(`\n\n${label}`) ? content.slice(0, -label.length - 2) : content;
 }
 
-async function openChatAttachment(path, file) {
-  const inline = file.preview || /\.pdf$/i.test(file.name);
-  const tab = inline ? window.open("about:blank", "_blank") : null;
-  if (tab) {
-    tab.opener = null;
-    tab.document.title = file.name;
-    tab.document.body.textContent = "Opening attachment…";
-  }
+function inlineChatAttachment(type) {
+  return /^image\/(png|jpeg|gif|webp|avif|bmp)$/.test(type) || type === "application/pdf";
+}
+
+async function showChatAttachment(file, load = async () => file) {
+  const dialog = node("dialog", null, "attachment-dialog");
+  dialog.setAttribute("aria-label", file.name);
+  const header = node("header");
+  const close = iconButton("close", "Close preview", () => dialog.close());
+  const download = node("a", "Download", "button");
+  download.download = file.name;
+  download.hidden = true;
+  header.append(node("h2", file.name), close);
+  const preview = node("div", "Opening attachment…", "attachment-dialog-body");
+  preview.setAttribute("aria-live", "polite");
+  const footer = node("footer");
+  footer.append(download);
+  dialog.append(header, preview, footer);
+  document.body.append(dialog);
+  const request = new AbortController();
+  let url;
+  dialog.addEventListener("close", () => {
+    request.abort();
+    if (url) URL.revokeObjectURL(url);
+    dialog.remove();
+  }, {once: true});
+  dialog.showModal();
+
   try {
-    const response = await api(path);
-    const blob = await response.blob();
-    const url = URL.createObjectURL(blob);
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    if (tab && (blob.type.startsWith("image/") || blob.type === "application/pdf")) {
-      tab.location.replace(url);
+    const original = await load(request.signal);
+    if (request.signal.aborted) return;
+    const isText = /\.(txt|md|csv|tsv|log|json)$/i.test(file.name);
+    const blob = isText && original.type === "application/octet-stream"
+      ? original.slice(0, original.size, "text/plain") : original;
+    url = URL.createObjectURL(blob);
+    download.href = url;
+    download.hidden = false;
+    preview.replaceChildren();
+    let view;
+    if (inlineChatAttachment(blob.type) && blob.type !== "application/pdf") {
+      view = node("img");
+      view.alt = file.name;
+      view.onerror = () => {
+        preview.replaceChildren(chatAttachmentPreview(file, true), node("p", "Preview unavailable."));
+      };
+    } else if (blob.type === "application/pdf" && await blob.slice(0, 5).text() === "%PDF-") {
+      view = node("iframe");
+      view.title = file.name;
+    } else if (/^(audio|video)\/(mpeg|mp4|ogg|wav|webm|x-wav)$/.test(blob.type)) {
+      view = node(blob.type.startsWith("audio/") ? "audio" : "video");
+      view.controls = true;
+    } else if (blob.type.startsWith("text/plain")) {
+      const excerpt = await blob.slice(0, 64 * 1024).text();
+      view = node("pre", blob.size > 64 * 1024 ? `${excerpt}\n…` : excerpt);
+    }
+    if (request.signal.aborted) return;
+    if (view) {
+      if (view.tagName !== "PRE") view.src = url;
+      preview.append(view);
     } else {
-      tab?.close();
-      const download = node("a");
-      download.href = url;
-      download.download = file.name;
-      download.click();
+      preview.append(chatAttachmentPreview(file, true), node("p", "Preview unavailable."));
     }
   } catch (error) {
-    tab?.close();
-    if (error.status === 404) throw new Error("This attachment is no longer available.");
-    throw error;
+    if (!request.signal.aborted) preview.textContent = error.status === 404
+      ? "This attachment is no longer available." : "Could not open the attachment.";
   }
 }
 
@@ -2917,7 +2956,11 @@ function sentChatAttachments(message, pendingFiles) {
     const chip = node("button", null, "chat-attachment sent-chat-attachment");
     chip.type = "button";
     chip.setAttribute("aria-label", `Open ${file.name}`);
-    chip.onclick = () => void run(() => openChatAttachment(path, file), chip);
+    chip.onclick = () => {
+      const local = pendingFiles?.[index];
+      if (local) void showChatAttachment(local);
+      else void showChatAttachment({...file, type: ""}, async signal => (await api(path, {signal})).blob());
+    };
     const preview = chatAttachmentPreview(pendingFiles?.[index] ?? {name: file.name, type: ""}, !pendingFiles);
     if (!pendingFiles && file.preview) {
       observeChatThumbnail(preview, async () => {
@@ -2996,26 +3039,12 @@ function chatComposer(messages, active) {
   const form = node("form", null, "chat-composer");
   const controls = node("div", null, "composer");
   const selected = node("div", null, "chat-attachments");
-  const upload = node("div", null, "chat-upload");
-  const uploadText = node("span");
-  uploadText.setAttribute("role", "status");
-  const progress = node("progress");
-  progress.max = 1;
-  progress.setAttribute("aria-label", "File upload progress");
-  upload.append(uploadText, progress);
-  draft.refreshUpload = () => {
-    const value = draft.uploadProgress;
-    upload.hidden = value === undefined;
-    const text = value === 1 ? "Waiting for Hermes…" : value === undefined ? "" : "Uploading files…";
-    if (uploadText.textContent !== text) uploadText.textContent = text;
-    progress.hidden = value === 1;
-    if (value === null) progress.removeAttribute("value");
-    else progress.value = value ?? 0;
-  };
-  const setUploadProgress = value => {
-    draft.uploadProgress = value;
-    draft.refreshUpload();
-  };
+  draft.outgoing ??= new Map();
+  for (const pending of draft.outgoing.values()) {
+    if (messages.querySelector(`[data-message-id="${CSS.escape(pending.message.id)}"]`)) continue;
+    messages.querySelector(".thread-empty")?.remove();
+    messages.append(pending.bubble);
+  }
   const picker = node("input");
   picker.type = "file";
   picker.multiple = true;
@@ -3029,7 +3058,6 @@ function chatComposer(messages, active) {
       return;
     }
     draft.files = files;
-    delete draft.messageId;
     showFiles();
     resize();
   };
@@ -3038,15 +3066,19 @@ function chatComposer(messages, active) {
     selected.replaceChildren(...draft.files.map((file, index) => {
       const remove = iconButton("close", `Remove ${file.name}`, () => {
         draft.files.splice(index, 1);
-        delete draft.messageId;
-        showFiles();
+            showFiles();
         resize();
       });
       remove.disabled = chatActive;
       const chip = node("span", null, "chat-attachment");
       const name = node("span", file.name, "chat-attachment-name");
       name.title = file.name;
-      chip.append(chatAttachmentPreview(file), name, remove);
+      const open = node("button", null, "draft-attachment-open");
+      open.type = "button";
+      open.setAttribute("aria-label", `Open ${file.name}`);
+      open.onclick = () => void showChatAttachment(file);
+      open.append(chatAttachmentPreview(file), name);
+      chip.append(open, remove);
       return chip;
     }));
   };
@@ -3069,7 +3101,7 @@ function chatComposer(messages, active) {
     input.style.height = `${Math.min(input.scrollHeight, 192)}px`;
   };
   input.value = draft.text;
-  input.addEventListener("input", () => { draft.text = input.value; delete draft.messageId; resize(); });
+  input.addEventListener("input", () => { draft.text = input.value; resize(); });
   input.addEventListener("keydown", event => {
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing && matchMedia("(pointer: fine)").matches) {
       event.preventDefault();
@@ -3077,8 +3109,7 @@ function chatComposer(messages, active) {
     }
   });
   controls.append(picker, attach, input, send);
-  form.append(selected, upload, controls);
-  draft.refreshUpload();
+  form.append(selected, controls);
   showFiles();
   resize();
   if (pendingChatMessage) {
@@ -3086,94 +3117,119 @@ function chatComposer(messages, active) {
     pendingChatMessage = undefined;
     setTimeout(() => { resize(); input.focus(); input.setSelectionRange(input.value.length, input.value.length); }, 0);
   }
-  form.onsubmit = event => {
-    event.preventDefault();
-    const submittedText = input.value;
-    const content = submittedText.trim();
-    if (!content && !draft.files.length) return;
-    void run(async () => {
-      if (chatActive) throw new Error("Wait for the current reply.");
-      chatActive = true;
-      const current = active ?? (draft.conversationId ??= crypto.randomUUID());
-      const messageId = draft.messageId ??= crypto.randomUUID();
-      const files = [...draft.files];
-      let reply;
-      let replyFrame;
-      let replyText = "";
-      if (files.length) setUploadProgress(null);
+  const submit = async pending => {
+    if (chatActive) throw new Error("Wait for the current reply.");
+    chatActive = true;
+    const {message, files, bubble, status} = pending;
+    const current = message.conversationId;
+    const progress = node("progress");
+    progress.max = 1;
+    progress.setAttribute("aria-label", "File upload progress");
+    const sendLabel = node("span", files.length ? "Uploading files…" : "Sending…");
+    status.replaceChildren(sendLabel);
+    if (files.length) status.append(progress);
+    const setProgress = value => {
+      if (value === 1) {
+        sendLabel.textContent = "Waiting for Hermes…";
+        progress.remove();
+      } else if (value !== null) progress.value = value;
+    };
+    let reply;
+    let replyFrame;
+    let replyText = "";
+    let accepted = false;
+    setProgress(null);
+    showFiles();
+    resize();
+    try {
+      let body = message;
+      if (files.length) {
+        body = new FormData();
+        body.append("message", JSON.stringify(message));
+        for (const file of files) body.append("attachments", file);
+      }
+      const response = await api("/chat/messages", {method: "POST", body, onUpload: files.length ? setProgress : undefined});
+      accepted = true;
+      status.remove();
+      draft.outgoing.delete(message.id);
+      if (view === "chat" && conversation === active && bubble.isConnected) {
+        setRoute(`/chat/${current}`);
+        draft.active = current;
+      }
+      const thread = bubble.parentElement ?? messages;
+      reply = chatMessage("", "assistant", true);
+      reply.classList.add("streaming");
+      thread.append(reply);
+      thread.scrollTop = thread.scrollHeight;
+      let completed = false;
+      await readSse(response, null, event => {
+        const nearBottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 120;
+        if (event.type === "delta") {
+          replyText += event.text;
+          replyFrame ??= requestAnimationFrame(() => {
+            replyFrame = undefined;
+            renderChatReply(reply, replyText);
+            if (nearBottom) thread.scrollTop = thread.scrollHeight;
+          });
+        }
+        if (event.type === "done") {
+          if (replyFrame !== undefined) cancelAnimationFrame(replyFrame);
+          replyFrame = undefined;
+          replyText = event.message.content;
+          renderChatReply(reply, replyText);
+          completed = true;
+        }
+        if (event.type === "error") throw new Error(event.error);
+        if (event.type === "done" && nearBottom) thread.scrollTop = thread.scrollHeight;
+      });
+      if (!completed) throw new Error("The reply ended early. Reopen this conversation to reload it.");
+      reply.classList.remove("streaming");
+    } catch (error) {
+      if (replyFrame !== undefined) cancelAnimationFrame(replyFrame);
+      reply?.classList.remove("streaming");
+      if (reply && replyText) renderChatReply(reply, replyText);
+      else reply?.remove();
+      if (!accepted) {
+        const retry = button("Retry", () => submit(pending), "button ghost");
+        const discard = button("Discard", () => {
+          draft.outgoing.delete(message.id);
+          bubble.remove();
+        }, "button ghost");
+        status.replaceChildren(node("span", "Not sent"), retry, discard);
+      }
+      throw error;
+    } finally {
+      chatActive = false;
       showFiles();
       resize();
-      try {
-        const message = {id: messageId, conversationId: current, content};
-        let body = message;
-        if (files.length) {
-          body = new FormData();
-          body.append("message", JSON.stringify(message));
-          for (const file of files) body.append("attachments", file);
-        }
-        const response = await api("/chat/messages", {method: "POST", body, onUpload: files.length ? setUploadProgress : undefined});
-        draft.files = [];
-        if (draft.text === submittedText) draft.text = input.value = "";
-        delete draft.messageId;
-        if (view === "chat" && conversation === active && form.isConnected) {
-          setRoute(`/chat/${current}`);
-          draft.active = current;
-        }
-        setUploadProgress(undefined);
-        showFiles();
-        resize();
-        messages.querySelector(".thread-empty")?.remove();
-        const names = files.map(file => file.name.trim()).join(", ");
-        const display = names ? [content, `Attachments: ${names}`].filter(Boolean).join("\n\n") : content;
-        const sent = {conversationId: current, id: messageId, attachments: files.map(file => ({
-          name: file.name.trim(),
-          preview: file.type.startsWith("image/"),
-        }))};
-        messages.append(chatMessage(display, "user", true, sent, files));
-        reply = chatMessage("", "assistant", true);
-        reply.classList.add("streaming");
-        messages.append(reply);
-        messages.scrollTop = messages.scrollHeight;
-        let completed = false;
-        await readSse(response, null, event => {
-          const nearBottom = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 120;
-          if (event.type === "delta") {
-            replyText += event.text;
-            replyFrame ??= requestAnimationFrame(() => {
-              replyFrame = undefined;
-              renderChatReply(reply, replyText);
-              if (nearBottom) messages.scrollTop = messages.scrollHeight;
-            });
-          }
-          if (event.type === "done") {
-            if (replyFrame !== undefined) cancelAnimationFrame(replyFrame);
-            replyFrame = undefined;
-            replyText = event.message.content;
-            renderChatReply(reply, replyText);
-            completed = true;
-          }
-          if (event.type === "error") throw new Error(event.error);
-          if (event.type === "done" && nearBottom) messages.scrollTop = messages.scrollHeight;
-        });
-        if (!completed) throw new Error("The reply ended early. Reopen this conversation to reload it.");
-        reply.classList.remove("streaming");
-      } catch (error) {
-        if (replyFrame !== undefined) cancelAnimationFrame(replyFrame);
-        reply?.classList.remove("streaming");
-        if (reply && replyText) renderChatReply(reply, replyText);
-        else reply?.remove();
-        if (error.status >= 400 && error.status < 500 && error.status !== 429) delete draft.messageId;
-        throw error;
-      } finally {
-        chatActive = false;
-        setUploadProgress(undefined);
-        showFiles();
-        resize();
-        if (view === "chat" && (!form.isConnected || reply && conversation === current)) {
-          await renderChat();
-        }
+      if (view === "chat" && (!form.isConnected || reply && conversation === current)) {
+        await renderChat();
       }
-    });
+    }
+  };
+  form.onsubmit = event => {
+    event.preventDefault();
+    const content = input.value.trim();
+    if (chatActive || (!content && !draft.files.length)) return;
+    const id = crypto.randomUUID();
+    const conversationId = draft.active ?? (draft.conversationId ??= crypto.randomUUID());
+    const message = {id, conversationId, content};
+    const files = draft.files;
+    const item = {...message, attachments: files.map(file => ({
+      name: file.name.trim(),
+      preview: file.type.startsWith("image/"),
+    }))};
+    const bubble = chatMessage(content, "user", true, item, files);
+    const status = node("div", null, "chat-send-status");
+    status.setAttribute("role", "status");
+    bubble.append(status);
+    draft.outgoing.set(id, {message, files, bubble, status});
+    draft.files = [];
+    draft.text = input.value = "";
+    messages.querySelector(".thread-empty")?.remove();
+    messages.append(bubble);
+    messages.scrollTop = messages.scrollHeight;
+    void run(() => submit(draft.outgoing.get(id)));
   };
   return form;
 }
@@ -3184,6 +3240,7 @@ function renderChatReply(message, content) {
 function chatMessage(content, role, fresh = false, item, pendingFiles) {
   const message = node("div", null, `message${fresh ? " new" : ""}`);
   message.dataset.role = role;
+  if (item?.id) message.dataset.messageId = item.id;
   if (role === "assistant") {
     renderChatReply(message, content);
   } else if (item?.attachments?.length) {

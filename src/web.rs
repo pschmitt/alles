@@ -18,6 +18,7 @@ fn policy(config: &crate::config::Config) -> String {
     let mut images = vec![
         "'self'".to_owned(),
         "data:".to_owned(),
+        "blob:".to_owned(),
         "https://tile.openstreetmap.org".to_owned(),
     ];
     if !config.media.is_empty() {
@@ -46,7 +47,7 @@ fn policy(config: &crate::config::Config) -> String {
         })
         .unwrap_or_default();
     format!(
-        "default-src 'self'; img-src {}; media-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'{sentry}",
+        "default-src 'self'; img-src {}; media-src 'self' blob:; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'{sentry}",
         images.join(" ")
     )
 }
@@ -260,7 +261,7 @@ mod tests {
             toml::from_str(include_str!("../examples/config.toml")).unwrap();
         let csp = policy(&config);
         assert!(csp.contains(
-            "img-src 'self' data: https://tile.openstreetmap.org https://image.tmdb.org"
+            "img-src 'self' data: blob: https://tile.openstreetmap.org https://image.tmdb.org"
         ));
         assert!(csp.contains("https://tv.example.org"));
         config.media.clear();
