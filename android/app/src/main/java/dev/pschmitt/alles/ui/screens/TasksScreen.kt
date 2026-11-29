@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -55,9 +56,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.pschmitt.alles.data.AppState
@@ -72,7 +79,7 @@ import dev.pschmitt.alles.ui.components.SectionLabel
 import dev.pschmitt.alles.ui.components.pressable
 import dev.pschmitt.alles.ui.theme.Alles
 import java.time.LocalDate
-import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
@@ -125,6 +132,8 @@ fun TasksScreen(
     val listState = rememberLazyListState()
     var draggingId by remember { mutableStateOf<String?>(null) }
     var dragY by remember { mutableStateOf(0f) }
+    var previewOffset by remember { mutableStateOf(IntOffset.Zero) }
+    var rowMenu by remember { mutableStateOf<String?>(null) }
     val density = androidx.compose.ui.platform.LocalDensity.current
     val edge = with(density) { 64.dp.toPx() }
     fun nextTask(id: String, section: String?): String? =
@@ -301,46 +310,60 @@ fun TasksScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier =
                 Modifier.fillMaxSize().statusBarsPadding().pointerInput(Unit) {
-                    val trailingMargin = 36.dp.toPx()
-                    val handleWidth = 48.dp.toPx()
+                    val contentMargin = 20.dp.toPx()
+                    val checkEnd = 68.dp.toPx()
                     awaitEachGesture {
                         val initial =
                             awaitFirstDown(
                                 requireUnconsumed = false,
                                 pass = PointerEventPass.Initial,
                             )
-                        val trailing = size.width - initial.position.x
-                        if (trailing < trailingMargin || trailing > trailingMargin + handleWidth) {
+                        val x = initial.position.x
+                        val start =
+                            if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Ltr) x
+                            else size.width - x
+                        if (start < checkEnd || start > size.width - contentMargin)
                             return@awaitEachGesture
-                        }
                         val item =
                             listState.layoutInfo.visibleItemsInfo.firstOrNull {
                                 initial.position.y >= it.offset &&
                                     initial.position.y < it.offset + it.size
-                            }
-                        val id = item?.key as? String ?: return@awaitEachGesture
+                            } ?: return@awaitEachGesture
+                        val id = item.key as? String ?: return@awaitEachGesture
                         if (id !in draggableIds) return@awaitEachGesture
+                        val hold = if (initial.type == PointerType.Touch) 350L else 0L
+                        val originalTop = item.offset
                         try {
                             while (true) {
                                 val event = awaitPointerEvent(PointerEventPass.Initial)
                                 val change =
                                     event.changes.firstOrNull { it.id == initial.id } ?: break
+                                val armed = change.uptimeMillis - initial.uptimeMillis >= hold
                                 if (!change.pressed) {
                                     if (draggingId == id) {
                                         change.consume()
                                         finishPlacement(id)
+                                    } else if (hold > 0 && armed && !change.isConsumed) {
+                                        change.consume()
+                                        rowMenu = id
                                     }
                                     break
                                 }
                                 if (change.isConsumed) break
+                                val delta = change.position - initial.position
                                 if (
                                     draggingId == id ||
-                                        abs(change.position.y - initial.position.y) >
-                                            viewConfiguration.touchSlop
+                                        delta.getDistance() > viewConfiguration.touchSlop
                                 ) {
+                                    if (!armed) break
                                     change.consume()
                                     draggingId = id
                                     dragY = change.position.y
+                                    previewOffset =
+                                        IntOffset(
+                                            delta.x.roundToInt(),
+                                            (originalTop + delta.y).roundToInt(),
+                                        )
                                 }
                             }
                         } finally {
@@ -425,7 +448,12 @@ fun TasksScreen(
                             onOpenTask,
                             menuFor(task, grocery = true),
                             dragging = draggingId == task.id,
-                            showDragHandle = canMove,
+                            onMenu =
+                                if (canMove) {
+                                    { rowMenu = task.id }
+                                } else null,
+                            menuOpen = rowMenu == task.id,
+                            onMenuDismiss = { rowMenu = null },
                         )
                     }
                     item(key = groceryAddKey(section)) {
@@ -504,6 +532,25 @@ fun TasksScreen(
             }
         }
 
+        val preview = groceryItems.firstOrNull { it.id == draggingId }
+        if (preview != null) {
+            TaskRow(
+                preview,
+                false,
+                false,
+                {},
+                {},
+                emptyList(),
+                modifier =
+                    Modifier.statusBarsPadding()
+                        .padding(horizontal = 20.dp)
+                        .offset { previewOffset }
+                        .shadow(12.dp, RoundedCornerShape(22.dp))
+                        .clearAndSetSemantics {},
+                preview = true,
+            )
+        }
+
         if (!readOnly && !groceriesOnly && adding) {
             QuickAdd(
                 onSubmit = {
@@ -577,17 +624,33 @@ private fun TaskRow(
     onOpen: (String) -> Unit,
     menu: List<MenuEntry>,
     dragging: Boolean = false,
-    showDragHandle: Boolean = false,
+    modifier: Modifier = Modifier,
+    preview: Boolean = false,
+    onMenu: (() -> Unit)? = null,
+    menuOpen: Boolean = false,
+    onMenuDismiss: () -> Unit = {},
 ) {
     var showMenu by remember { mutableStateOf(false) }
-    ItemMenu(showMenu, { showMenu = false }, task.content, menu)
+    if (!preview)
+        ItemMenu(
+            showMenu || menuOpen,
+            {
+                showMenu = false
+                onMenuDismiss()
+            },
+            task.content,
+            menu,
+        )
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier =
-            Modifier.fillMaxWidth()
+            modifier
+                .fillMaxWidth()
                 .alpha(if (dragging) 0.45f else 1f)
                 .clip(RoundedCornerShape(22.dp))
-                .background(if (done) Alles.Ink else Alles.Surface)
+                .background(
+                    if (preview) Alles.SurfaceHigh else if (done) Alles.Ink else Alles.Surface
+                )
                 .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
         Box(
@@ -606,6 +669,7 @@ private fun TaskRow(
                     .pressable(
                         onClick = { if (!done) onComplete(task.id) },
                         label = "Complete ${task.content}",
+                        enabled = !preview,
                     ),
         ) {
             if (done)
@@ -620,10 +684,24 @@ private fun TaskRow(
             Modifier.padding(start = 14.dp)
                 .weight(1f)
                 .clip(RoundedCornerShape(10.dp))
+                .then(
+                    if (onMenu != null)
+                        Modifier.semantics {
+                            onLongClick(label = "Open task menu") {
+                                onMenu()
+                                true
+                            }
+                        }
+                    else Modifier
+                )
                 .pressable(
                     onClick = { onOpen(task.id) },
                     label = "Open ${task.content}",
-                    onLongClick = { showMenu = true },
+                    onLongClick =
+                        if (onMenu == null) {
+                            { showMenu = true }
+                        } else null,
+                    enabled = !preview,
                 )
         ) {
             Text(
@@ -648,11 +726,6 @@ private fun TaskRow(
         }
         if (task.priority >= 4 && !done) {
             Box(Modifier.size(10.dp).clip(RoundedCornerShape(5.dp)).background(Alles.Coral))
-        }
-        if (showDragHandle) {
-            androidx.compose.material3.IconButton(onClick = { showMenu = true }) {
-                Icon(Icons.Rounded.DragHandle, contentDescription = "Move ${task.content}")
-            }
         }
     }
 }

@@ -55,6 +55,15 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/diagnostics", get(crate::diagnostics::clients))
         .route(
+            "/hermes.png",
+            get(|| async {
+                asset(
+                    "image/png",
+                    include_bytes!("../android/app/src/main/res/drawable-nodpi/hermes.png"),
+                )
+            }),
+        )
+        .route(
             "/icon.svg",
             get(|| async { asset("image/svg+xml", include_bytes!("../assets/icon.svg")) }),
         )

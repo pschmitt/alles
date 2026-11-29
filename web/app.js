@@ -1181,15 +1181,24 @@ function groceryPlace(taskId, sectionId, beforeTaskId = null) {
   render();
 }
 
-function groceryDrag(handle, row, taskId) {
-  handle.onpointerdown = event => {
-    if (!event.isPrimary || event.button !== 0) return;
-    event.stopPropagation();
-    handle.setPointerCapture(event.pointerId);
+function groceryDrag(row, taskId, openMenu) {
+  row.addEventListener("pointerdown", event => {
+    if (!event.isPrimary || event.button !== 0 || event.target.closest(".task-check")) return;
+    const listeners = new AbortController();
+    const options = {signal: listeners.signal};
+    const touch = event.pointerType === "touch";
+    let armed = !touch;
+    const timer = touch && setTimeout(() => { armed = true; navigator.vibrate?.(12); }, 400);
+    let preview, offsetX, offsetY;
+    const pointer = event.pointerId;
+    if (touch) document.addEventListener("touchmove", move => {
+      if (armed) move.preventDefault();
+    }, {...options, passive: false});
     let {clientX: x, clientY: y} = event;
     const startX = x, startY = y;
     let active = false, frame, target, before, marker;
     function update() {
+      preview.style.transform = `translate3d(${x - offsetX}px, ${y - offsetY}px, 0)`;
       marker?.classList.remove("grocery-drop-before", "grocery-drop-end");
       const hit = document.elementFromPoint(x, y);
       target = hit?.closest(".grocery-group");
@@ -1207,6 +1216,7 @@ function groceryDrag(handle, row, taskId) {
       marker?.classList.add(before ? "grocery-drop-before" : "grocery-drop-end");
     }
     function scroll() {
+      if (!row.isConnected) { finish({pointerId: pointer}); return; }
       const edge = 65;
       const delta = y < edge ? -Math.min(14, (edge - y) / 3)
         : y > innerHeight - edge ? Math.min(14, (y - innerHeight + edge) / 3) : 0;
@@ -1216,19 +1226,34 @@ function groceryDrag(handle, row, taskId) {
       }
       frame = requestAnimationFrame(scroll);
     }
-    handle.onpointermove = move => {
+    window.addEventListener("pointermove", move => {
+      if (move.pointerId !== pointer) return;
       x = move.clientX;
       y = move.clientY;
       if (!active) {
         if (Math.hypot(x - startX, y - startY) < 5) return;
+        if (!armed || !row.isConnected) { finish(move); return; }
         active = true;
+        const card = row.querySelector(".task-row");
+        const rect = card.getBoundingClientRect();
+        offsetX = startX - rect.left;
+        offsetY = startY - rect.top;
+        preview = card.cloneNode(true);
+        preview.classList.add("grocery-drag-preview");
+        preview.style.width = `${rect.width}px`;
+        preview.inert = true;
+        preview.setAttribute("aria-hidden", "true");
+        document.body.append(preview);
         row.classList.add("grocery-dragging");
         frame = requestAnimationFrame(scroll);
       }
       update();
-    };
+    }, options);
     function finish(end) {
-      if (end.type === "pointerup" && active && target) {
+      if (end.pointerId !== pointer) return;
+      listeners.abort();
+      clearTimeout(timer);
+      if (end.type === "pointerup" && active && target?.isConnected) {
         const sameGroup = target === row.closest(".grocery-group");
         const next = [...target.querySelectorAll("[data-grocery-task]")].find(el =>
           el !== row && (row.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING));
@@ -1236,25 +1261,34 @@ function groceryDrag(handle, row, taskId) {
           groceryPlace(taskId, target.dataset.sectionId || null, before?.dataset.groceryTask ?? null);
         }
       }
-      if (active) {
+      if (end.type === "pointerup" && touch && armed && !active && row.isConnected) {
+        openMenu(x, y);
+      }
+      if (active || (touch && armed && end.type === "pointerup")) {
         const suppress = event => { event.preventDefault(); event.stopImmediatePropagation(); };
-        handle.addEventListener("click", suppress, {capture: true, once: true});
-        setTimeout(() => handle.removeEventListener("click", suppress, true), 0);
+        row.addEventListener("click", suppress, {capture: true, once: true});
+        setTimeout(() => row.removeEventListener("click", suppress, true), 0);
       }
       cancelAnimationFrame(frame);
       marker?.classList.remove("grocery-drop-before", "grocery-drop-end");
       row.classList.remove("grocery-dragging");
-      handle.onpointermove = handle.onpointerup = handle.onpointercancel = handle.onlostpointercapture = null;
+      preview?.remove();
     }
-    handle.onpointerup = handle.onpointercancel = handle.onlostpointercapture = finish;
-  };
+    window.addEventListener("pointerup", finish, options);
+    window.addEventListener("pointercancel", finish, options);
+    window.addEventListener("blur", () => finish({pointerId: pointer}), options);
+    if (touch) row.addEventListener("contextmenu", menu => {
+      menu.preventDefault();
+      menu.stopImmediatePropagation();
+    }, {...options, capture: true});
+  });
 }
 
 function taskRow(task, grocery) {
   const item = node("li", null, "task");
   item.dataset.priority = task.priority;
   const movable = grocery && !task.parentId && canWrite("tasks");
-  attachMenu(item, () => taskMenu(task, movable ? grocery : null), task.content);
+  attachMenu(item, () => taskMenu(task, movable ? grocery : null), task.content, !movable);
   if (movable) item.dataset.groceryTask = task.id;
   const row = node("div", null, "task-row");
   const wrapper = node("div");
@@ -1302,16 +1336,7 @@ function taskRow(task, grocery) {
   for (const label of task.labels ?? []) meta.append(node("span", label, "label"));
   if (meta.children.length) body.append(meta);
   row.append(check, body);
-  if (movable) {
-    const handle = iconButton("grip", `Move ${task.content}`, () => {});
-    handle.classList.add("grocery-drag-handle");
-    handle.onclick = () => {
-      const bounds = handle.getBoundingClientRect();
-      contextMenu(bounds.left, bounds.bottom, taskMenu(task, grocery), task.content);
-    };
-    groceryDrag(handle, item, task.id);
-    row.append(handle);
-  }
+  if (movable) groceryDrag(item, task.id, (x, y) => contextMenu(x, y, taskMenu(task, grocery), task.content));
   wrapper.append(row);
   item.append(wrapper);
   return item;
@@ -1650,7 +1675,11 @@ function drawChat({active, conversations, items}) {
   for (const item of items) messages.append(chatMessage(item.content, item.role));
   if (!items.length) {
     const hello = node("div", null, "thread-empty");
-    hello.append(node("strong", "Ask Hermes."), node("span", "Plans, questions, the house: start with anything."));
+    const logo = node("img", null, "hermes-logo");
+    logo.src = "/hermes.png";
+    logo.alt = "";
+    logo.width = logo.height = 96;
+    hello.append(logo, node("strong", "Ask Hermes."), node("span", "Plans, questions, the house: start with anything."));
     messages.append(hello);
   }
   thread.append(head, messages, canWrite("chat") ? chatComposer(messages, head) : node("p", readOnlyText("chat"), "muted chat-readonly"));
@@ -4371,12 +4400,13 @@ function closeContextMenu() {
   menu.remove();
 }
 /** Right-click and long-press on `element` open the menu `items()` builds. */
-function attachMenu(element, items, title) {
+function attachMenu(element, items, title, touchHold = true) {
   element.classList.add("has-menu");
   element.addEventListener("contextmenu", event => {
     event.preventDefault();
     contextMenu(event.clientX, event.clientY, items(), typeof title === "function" ? title() : title);
   });
+  if (!touchHold) return;
   let timer = null;
   let origin = null;
   let fired = false;

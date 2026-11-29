@@ -1,6 +1,7 @@
 package dev.pschmitt.alles.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -49,10 +50,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mikepenz.markdown.m3.Markdown
+import dev.pschmitt.alles.R
 import dev.pschmitt.alles.data.Repository
 import dev.pschmitt.alles.data.db.ConversationEntity
 import dev.pschmitt.alles.data.db.MessageEntity
@@ -233,12 +236,18 @@ fun ChatScreen(
         ) {
             if (messages.isEmpty() && draft == null) {
                 item {
-                    Text(
-                        "Ask about the house,\nyour day, anything.",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = Alles.Faint,
-                        modifier = Modifier.padding(top = 32.dp),
-                    )
+                    Column(
+                        modifier = Modifier.fillParentMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Image(painterResource(R.drawable.hermes), null, Modifier.size(96.dp))
+                        Text(
+                            "Ask Hermes.",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = Alles.Text,
+                        )
+                    }
                 }
             }
             items(messages, key = { it.id }) { message ->

@@ -299,7 +299,12 @@ a.tile:active { transform: scale(.98); }
 .grocery-add { margin-top: .45rem; }
 .grocery-add summary { width: fit-content; color: var(--muted); cursor: pointer; }
 .grocery-add[open] summary { margin-bottom: .4rem; }
-.grocery-drag-handle { flex: none; touch-action: none; cursor: grab; }
+[data-grocery-task], [data-grocery-task] .task-body { cursor: grab; user-select: none; }
+.grocery-drag-preview {
+  position: fixed; inset: 0 auto auto 0; z-index: 1000; pointer-events: none;
+  border: 1px solid var(--outline); border-radius: var(--radius-m); background: var(--surface-high);
+  box-shadow: 0 14px 38px #0009;
+}
 .grocery-dragging { opacity: .45; }
 [data-grocery-task] { position: relative; }
 .grocery-drop-before::before, .grocery-drop-end::after {
@@ -379,6 +384,7 @@ a.tile:active { transform: scale(.98); }
 .message.streaming:empty::before { content: ""; display: inline-block; width: .45rem; height: .45rem; margin: 0 1.3rem 0 0; vertical-align: middle; border-radius: 50%; background: var(--muted); box-shadow: .65rem 0 var(--muted), 1.3rem 0 var(--muted); animation: typing 1.2s ease-in-out infinite; }
 .message.streaming:not(:empty)::after { content: ""; display: inline-block; width: .5rem; height: 1em; margin-left: .15rem; vertical-align: -.15em; border-radius: 2px; background: var(--lime); animation: blink .9s step-end infinite; }
 .thread-empty { margin: auto; text-align: center; color: var(--muted); padding: 2rem; }
+.thread-empty .hermes-logo { display: block; margin: 0 auto 1rem; object-fit: contain; }
 .thread-empty strong { display: block; margin-bottom: .35rem; font: 800 2.25rem/1 var(--display); letter-spacing: -.04em; color: var(--text); }
 .composer { display: flex; align-items: flex-end; gap: .5rem; margin: .75rem; padding: .4rem .4rem .4rem 1.1rem; border: 1px solid var(--outline); border-radius: 1.5rem; background: var(--ink); transition: border-color .2s, box-shadow .2s; }
 .composer:focus-within { border-color: var(--lime); box-shadow: 0 0 0 4px rgb(200 240 49 / .12); }

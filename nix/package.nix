@@ -17,6 +17,7 @@ let
       ../examples
       ../web
       ../assets/icon.svg
+      ../android/app/src/main/res/drawable-nodpi/hermes.png
       ../android/app/src/main/res/font/bricolage_grotesque.ttf
       ../android/app/src/main/res/font/inter.ttf
     ];
