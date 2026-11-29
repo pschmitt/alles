@@ -2942,11 +2942,13 @@ function drawChat({active, conversations, items}) {
   panel.dataset.pane = active || composingChat ? "thread" : "list";
 
   const sidebar = node("div", null, "chat-list");
-  sidebar.append(button("New chat", () => {
+  const listHead = node("div", null, "chat-list-head");
+  listHead.append(node("h1", "Chats", "page-title"), iconButton("edit", "New chat", () => {
     composingChat = true;
     setRoute("/chat");
     return renderChat();
-  }, "button primary", "plus"));
+  }, "icon-button new-chat"));
+  sidebar.append(listHead);
   const list = node("ul", null, "conversations");
   for (const item of conversations) {
     const entry = node("li");
@@ -2991,17 +2993,18 @@ function drawChat({active, conversations, items}) {
     composingChat = false;
     setRoute("/chat");
     return renderChat();
-  }, "icon-button back"), node("h2", current?.title || (active ? "Conversation" : "New chat")));
-  if (active) {
-    head.append(iconButton("trash", "Delete conversation", async () => {
-      if (!await confirmDialog("Delete this conversation?", "Hermes forgets it on every device. This cannot be undone.", "Delete")) return;
-      await api(`/chat/conversations/${encodeURIComponent(active)}`, {method: "DELETE"});
-      removeCached(`chat.${active}`);
-      composingChat = false;
-      setRoute("/chat", true);
-      toast("Conversation deleted");
-      await renderChat();
-    }));
+  }, "icon-button back"));
+  const heading = node("div", null, "thread-title");
+  heading.append(node("h2", current?.title || (active ? "Conversation" : "New chat")), node("small", "Hermes"));
+  head.append(heading);
+  if (current) {
+    // Archive and Delete live behind one button instead of a bare trash can.
+    const more = iconButton("more", "Conversation actions", () => {
+      const box = more.getBoundingClientRect();
+      contextMenu(box.right, box.bottom, chatMenu(current).filter(entry => entry === "-" || entry.label !== "Open"), current.title || "Conversation");
+    }, "icon-button");
+    more.setAttribute("aria-haspopup", "menu");
+    head.append(more);
   }
   const messages = node("div", null, "messages");
   messages.setAttribute("aria-live", "polite");
@@ -3253,7 +3256,22 @@ function chatComposer(messages, active) {
   picker.type = "file";
   picker.multiple = true;
   picker.hidden = true;
-  const attach = iconButton("clip", "Attach files", () => picker.click());
+  // + inside the field: Photo, Camera or File through one hidden picker.
+  const pick = (accept, capture) => {
+    picker.accept = accept;
+    if (capture) picker.setAttribute("capture", capture);
+    else picker.removeAttribute("capture");
+    picker.click();
+  };
+  const attach = iconButton("plus", "Attach", () => {
+    const box = attach.getBoundingClientRect();
+    contextMenu(box.right, box.top, [
+      {label: "Photo", icon: "camera", run: () => pick("image/*")},
+      ...(matchMedia("(pointer: coarse)").matches ? [{label: "Camera", icon: "camera", run: () => pick("image/*", "environment")}] : []),
+      {label: "File", icon: "file", run: () => pick("")},
+    ], "Attach", {above: true});
+  }, "icon-button attach");
+  attach.setAttribute("aria-haspopup", "menu");
   picker.onchange = () => {
     const files = [...draft.files, ...picker.files];
     picker.value = "";
@@ -3291,14 +3309,18 @@ function chatComposer(messages, active) {
   input.placeholder = "Message Hermes";
   input.setAttribute("aria-label", "Message Hermes");
   input.maxLength = 2000;
-  input.enterKeyHint = "send";
+  // A phone's Enter makes a line break: the Send button sends.
+  input.enterKeyHint = matchMedia("(pointer: fine)").matches ? "send" : "enter";
   const send = node("button", null, "send");
   send.type = "submit";
   send.setAttribute("aria-label", "Send");
   send.append(icon("send"));
   send.disabled = true;
+  const bar = node("div", null, "send-bar");
   const resize = () => {
-    send.disabled = (!input.value.trim() && !draft.files.length) || chatActive;
+    const ready = !!input.value.trim() || draft.files.length > 0;
+    bar.classList.toggle("ready", ready);
+    send.disabled = !ready || chatActive;
     attach.disabled = chatActive;
     if (CSS.supports("field-sizing", "content")) return;
     input.style.height = "auto";
@@ -3312,8 +3334,9 @@ function chatComposer(messages, active) {
       if (!send.disabled) form.requestSubmit();
     }
   });
-  controls.append(picker, attach, input, send);
-  form.append(selected, controls);
+  controls.append(picker, input, attach);
+  bar.append(controls, send);
+  form.append(selected, bar);
   showFiles();
   resize();
   if (pendingChatMessage) {

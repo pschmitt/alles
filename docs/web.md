@@ -9,10 +9,23 @@ stored session. Home, Tasks, Chat, TV, individual conversations, and Admin
 have bookmarkable URLs. The TV tab is described in [tv.md](tv.md); in
 Settings, **Tabs** hides the tabs you don't use.
 
+## Chat
+
+A conversation has one slim header: the title, and a menu with **Archive**
+and **Delete**. On a phone the app's own bar and tab pill step aside while a
+conversation is open on the web; **Back** returns to the list. Hermes replies
+as plain text across the width, your messages sit in a bubble on the right.
+The pencil next to **Chats** starts a new conversation.
+
+The message field is one line tall and grows as you type. **+** inside it
+attaches a photo or file (and takes a photo on a phone). The round **Send**
+button appears beside the field once there is text or an attachment. On a
+computer, Enter sends and Shift+Enter starts a new line; on a phone, Enter
+starts a new line.
+
 ## Chat uploads
 
-In **Chat** on web or Android, choose **Attach files** next to the message
-field. On a connector with original-file uploads enabled, select up to four
+In **Chat** on web or Android, choose **+** inside the message field. On a connector with original-file uploads enabled, select up to four
 files totaling 100 MiB per message. You can send files on their own or add a
 message about them. Drafts and sent messages show a thumbnail or file icon.
 Select an attachment to open its preview and download the original. Choose

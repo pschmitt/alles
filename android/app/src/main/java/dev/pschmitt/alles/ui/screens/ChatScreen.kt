@@ -12,7 +12,11 @@ import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -31,6 +35,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -38,28 +43,34 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FolderZip
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -75,13 +86,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -153,46 +168,8 @@ fun ChatScreen(
     }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier =
-                Modifier.fillMaxWidth()
-                    .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 12.dp),
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier =
-                    Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(Alles.Sky),
-            ) {
-                Text("H", style = MaterialTheme.typography.headlineSmall, color = Alles.Ink)
-            }
-            Column(Modifier.padding(start = 12.dp).weight(1f)) {
-                Text("Hermes", style = MaterialTheme.typography.headlineSmall, color = Alles.Text)
-                Text(
-                    "Knows your home and your tasks",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Alles.Muted,
-                )
-            }
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier =
-                    Modifier.size(44.dp)
-                        .clip(CircleShape)
-                        .border(BorderStroke(1.5.dp, Alles.Outline), CircleShape)
-                        .pressable(
-                            onClick = {
-                                val fresh = UUID.randomUUID().toString()
-                                current = fresh
-                                onConversation(fresh)
-                            },
-                            label = "New chat",
-                        ),
-            ) {
-                Icon(Icons.Rounded.Add, contentDescription = "New chat", tint = Alles.Text)
-            }
-        }
         var showArchived by remember { mutableStateOf(false) }
+        var choosing by remember { mutableStateOf(false) }
         if (showArchived) {
             ArchivedSheet(
                 repository = repository,
@@ -234,50 +211,73 @@ fun ChatScreen(
                     }
                 },
             )
-        if (conversations.isNotEmpty()) {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(bottom = 8.dp),
+        val open = conversations.find { it.id == id }
+        if (choosing) {
+            ConversationsSheet(
+                conversations = conversations,
+                current = id,
+                menuFor = ::menuFor,
+                onOpen = {
+                    choosing = false
+                    current = it
+                    onConversation(it)
+                },
+                onArchived = {
+                    choosing = false
+                    showArchived = true
+                },
+                onDismiss = { choosing = false },
+            )
+        }
+        // One slim header: the conversation (tap to switch), a new chat, and its actions.
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, top = 6.dp),
+        ) {
+            Column(
+                Modifier.weight(1f)
+                    .clip(RoundedCornerShape(14.dp))
+                    .pressable(onClick = { choosing = true }, label = "Conversations")
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
             ) {
-                items(conversations.take(12), key = { it.id }) { conversation ->
-                    val selected = conversation.id == id
-                    var menu by remember { mutableStateOf(false) }
-                    ItemMenu(menu, { menu = false }, conversation.title, menuFor(conversation))
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        conversation.title,
+                        open?.title ?: "New chat",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Alles.Text,
                         maxLines = 1,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (selected) Alles.Ink else Alles.TextSoft,
-                        modifier =
-                            Modifier.widthIn(max = 180.dp)
-                                .clip(CircleShape)
-                                .background(if (selected) Alles.Text else Alles.Surface)
-                                .pressable(
-                                    onClick = {
-                                        current = conversation.id
-                                        onConversation(conversation.id)
-                                    },
-                                    onLongClick = { menu = true },
-                                )
-                                .padding(horizontal = 14.dp, vertical = 9.dp),
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Icon(
+                        Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = Alles.Muted,
+                        modifier = Modifier.size(20.dp),
                     )
                 }
-                item(key = "archived") {
-                    Text(
-                        "Archived",
-                        maxLines = 1,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Alles.Muted,
-                        modifier =
-                            Modifier.clip(CircleShape)
-                                .border(BorderStroke(1.dp, Alles.Outline), CircleShape)
-                                .pressable(
-                                    onClick = { showArchived = true },
-                                    label = "Archived chats",
-                                )
-                                .padding(horizontal = 14.dp, vertical = 9.dp),
-                    )
+                Text("Hermes", style = MaterialTheme.typography.bodySmall, color = Alles.Muted)
+            }
+            IconButton(
+                onClick = {
+                    val fresh = UUID.randomUUID().toString()
+                    current = fresh
+                    onConversation(fresh)
+                }
+            ) {
+                Icon(Icons.Rounded.Edit, contentDescription = "New chat", tint = Alles.Lime)
+            }
+            if (open != null) {
+                Box {
+                    var menu by remember { mutableStateOf(false) }
+                    IconButton(onClick = { menu = true }) {
+                        Icon(
+                            Icons.Rounded.MoreVert,
+                            contentDescription = "Conversation actions",
+                            tint = Alles.TextSoft,
+                        )
+                    }
+                    ItemMenu(menu, { menu = false }, open.title, menuFor(open).drop(1))
                 }
             }
         }
@@ -387,15 +387,15 @@ private fun Bubble(
         Modifier.fillMaxWidth(),
         horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
     ) {
+        // Hermes answers as plain text across the width; your messages sit in a quiet bubble.
         Box(
             modifier =
-                Modifier.widthIn(max = 300.dp)
-                    .clip(
-                        if (mine) RoundedCornerShape(24.dp, 24.dp, 6.dp, 24.dp)
-                        else RoundedCornerShape(24.dp, 24.dp, 24.dp, 6.dp)
-                    )
-                    .background(if (mine) Alles.Lime else Alles.Surface)
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                if (mine)
+                    Modifier.widthIn(max = 300.dp)
+                        .clip(RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp))
+                        .background(MineBubble)
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                else Modifier.fillMaxWidth().padding(horizontal = 2.dp)
         ) {
             if (mine) {
                 val attachments =
@@ -411,7 +411,7 @@ private fun Bubble(
                     Text(
                         message.content,
                         style = MaterialTheme.typography.bodyLarge,
-                        color = Alles.Ink,
+                        color = Alles.Text,
                     )
                 } else {
                     val label = "Attachments: " + attachments.joinToString(", ") { it.name }
@@ -423,7 +423,7 @@ private fun Bubble(
                             Text(
                                 caption,
                                 style = MaterialTheme.typography.bodyLarge,
-                                color = Alles.Ink,
+                                color = Alles.Text,
                             )
                         }
                         attachments.forEachIndexed { index, file ->
@@ -655,52 +655,187 @@ private fun Composer(
                 }
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            IconButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = ready) {
-                Icon(
-                    Icons.Rounded.AttachFile,
-                    contentDescription = "Attach files",
-                    tint = Alles.Text,
-                )
-            }
-            OutlinedTextField(
-                value = text,
-                onValueChange = {
-                    text = it
-                    messageId = UUID.randomUUID().toString()
-                },
-                placeholder = { Text("Ask Hermes anything") },
-                shape = RoundedCornerShape(28.dp),
-                maxLines = 5,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = { send() }),
-                colors =
-                    OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = Alles.Surface,
-                        unfocusedContainerColor = Alles.Surface,
-                        focusedBorderColor = Alles.Lime,
-                        unfocusedBorderColor = Alles.Outline,
-                    ),
-                modifier = Modifier.weight(1f),
-            )
-            Box(
-                contentAlignment = Alignment.Center,
+        // Signal-style send bar: a slim field with + inside, Send beside it only when there is
+        // something to send. Enter makes a line break.
+        Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.fillMaxWidth()) {
+            Row(
+                verticalAlignment = Alignment.Bottom,
                 modifier =
-                    Modifier.padding(start = 8.dp)
-                        .size(56.dp)
-                        .clip(CircleShape)
-                        .background(if (canSend) Alles.Lime else Alles.Faint)
-                        .pressable(onClick = send, label = "Send", enabled = canSend),
+                    Modifier.weight(1f)
+                        .heightIn(min = 44.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(Alles.SurfaceHigh)
+                        .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
             ) {
-                Icon(
-                    Icons.AutoMirrored.Rounded.ArrowForward,
-                    contentDescription = "Send",
-                    tint = Alles.Ink,
+                BasicTextField(
+                    value = text,
+                    onValueChange = {
+                        text = it
+                        messageId = UUID.randomUUID().toString()
+                    },
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = Alles.Text),
+                    cursorBrush = SolidColor(Alles.Lime),
+                    maxLines = 6,
+                    keyboardOptions =
+                        KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    modifier =
+                        Modifier.weight(1f).padding(vertical = 6.dp).semantics {
+                            contentDescription = "Message Hermes"
+                        },
+                    decorationBox = { field ->
+                        Box {
+                            if (text.isEmpty()) {
+                                Text(
+                                    "Message Hermes",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = Alles.Muted,
+                                )
+                            }
+                            field()
+                        }
+                    },
                 )
+                Box {
+                    var attachMenu by remember { mutableStateOf(false) }
+                    IconButton(
+                        onClick = { attachMenu = true },
+                        enabled = ready,
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = "Attach", tint = Alles.Lime)
+                    }
+                    DropdownMenu(attachMenu, { attachMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Photo") },
+                            leadingIcon = { Icon(Icons.Rounded.Image, null) },
+                            onClick = {
+                                attachMenu = false
+                                picker.launch(arrayOf("image/*"))
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("File") },
+                            leadingIcon = { Icon(Icons.Rounded.AttachFile, null) },
+                            onClick = {
+                                attachMenu = false
+                                picker.launch(arrayOf("*/*"))
+                            },
+                        )
+                    }
+                }
+            }
+            AnimatedVisibility(
+                visible = text.isNotBlank() || files.isNotEmpty(),
+                enter = scaleIn() + fadeIn(),
+                exit = scaleOut() + fadeOut(),
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier =
+                        Modifier.padding(start = 8.dp)
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(if (canSend) Alles.Lime else Alles.Faint)
+                            .pressable(onClick = send, label = "Send", enabled = canSend),
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Rounded.Send,
+                        contentDescription = "Send",
+                        tint = Alles.Ink,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
         }
     }
 }
+
+/** Your conversations: tap one to open it, hold it for its menu; Archived at the bottom. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ConversationsSheet(
+    conversations: List<ConversationEntity>,
+    current: String,
+    menuFor: (ConversationEntity) -> List<MenuEntry>,
+    onOpen: (String) -> Unit,
+    onArchived: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Alles.Surface) {
+        Column(
+            Modifier.padding(horizontal = 12.dp).padding(bottom = 16.dp).navigationBarsPadding()
+        ) {
+            Text(
+                "Chats",
+                style = MaterialTheme.typography.headlineSmall,
+                color = Alles.Text,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+            LazyColumn(Modifier.heightIn(max = 460.dp)) {
+                items(conversations, key = { it.id }) { conversation ->
+                    var menu by remember { mutableStateOf(false) }
+                    ItemMenu(menu, { menu = false }, conversation.title, menuFor(conversation))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    if (conversation.id == current) Alles.SurfaceHigh
+                                    else Color.Transparent
+                                )
+                                .pressable(
+                                    onClick = { onOpen(conversation.id) },
+                                    label = conversation.title,
+                                    onLongClick = { menu = true },
+                                )
+                                .padding(horizontal = 10.dp, vertical = 11.dp),
+                    ) {
+                        Text(
+                            conversation.title,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = Alles.Text,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            shortDate(conversation.updatedAt),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Alles.Muted,
+                        )
+                    }
+                }
+                if (conversations.isEmpty()) {
+                    item {
+                        Text(
+                            "No conversations yet.",
+                            color = Alles.Muted,
+                            modifier = Modifier.padding(10.dp),
+                        )
+                    }
+                }
+            }
+            TextButton(onClick = onArchived) { Text("Archived", color = Alles.TextSoft) }
+        }
+    }
+}
+
+private fun shortDate(millis: Long): String {
+    val zone = java.time.ZoneId.systemDefault()
+    val then = java.time.Instant.ofEpochMilli(millis).atZone(zone)
+    val today = java.time.LocalDate.now(zone)
+    return when {
+        then.toLocalDate() == today ->
+            then.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+        then.year == today.year ->
+            then.format(java.time.format.DateTimeFormatter.ofPattern("d MMM"))
+        else -> then.format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy"))
+    }
+}
+
+private val MineBubble = Color(0xFF25252D)
 
 private val imageExtensions =
     setOf("avif", "bmp", "gif", "heic", "heif", "jpeg", "jpg", "png", "webp")
@@ -787,7 +922,7 @@ private fun SentAttachment(
     Row(
         modifier =
             Modifier.clip(RoundedCornerShape(14.dp))
-                .background(Alles.Ink.copy(alpha = 0.09f))
+                .background(Alles.Text.copy(alpha = 0.08f))
                 .pressable(
                     label = "Open ${file.name}",
                     onClick = {
@@ -805,7 +940,7 @@ private fun SentAttachment(
         AttachmentArtwork(file.name, null, thumbnail)
         Text(
             file.name,
-            color = Alles.Ink,
+            color = Alles.Text,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false).padding(end = 5.dp),
@@ -896,17 +1031,17 @@ private fun PendingAttachmentBubble(
         Column(
             modifier =
                 Modifier.widthIn(max = 300.dp)
-                    .clip(RoundedCornerShape(24.dp, 24.dp, 6.dp, 24.dp))
-                    .background(Alles.Lime)
+                    .clip(RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp))
+                    .background(MineBubble)
                     .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            if (pending.text.isNotBlank()) Text(pending.text, color = Alles.Ink)
+            if (pending.text.isNotBlank()) Text(pending.text, color = Alles.Text)
             pending.files.forEach { file ->
                 Row(
                     modifier =
                         Modifier.clip(RoundedCornerShape(12.dp))
-                            .background(Alles.Ink.copy(alpha = 0.09f))
+                            .background(Alles.Text.copy(alpha = 0.08f))
                             .pressable(
                                 label = "Open ${file.name}",
                                 onClick = { onOpenAttachment(file.previewRequest()) },
@@ -918,7 +1053,7 @@ private fun PendingAttachmentBubble(
                     AttachmentPreview(file, resolver)
                     Text(
                         file.name,
-                        color = Alles.Ink,
+                        color = Alles.Text,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -931,14 +1066,14 @@ private fun PendingAttachmentBubble(
                         pending.uploading -> "Uploading files…"
                         else -> "Waiting for Hermes…"
                     },
-                    color = Alles.Ink,
+                    color = Alles.Text,
                     style = MaterialTheme.typography.labelSmall,
                 )
                 if (pending.uploading)
                     LinearProgressIndicator(
                         modifier = Modifier.widthIn(max = 125.dp),
-                        color = Alles.Ink,
-                        trackColor = Alles.Ink.copy(alpha = 0.18f),
+                        color = Alles.Text,
+                        trackColor = Alles.Text.copy(alpha = 0.18f),
                     )
             }
         }

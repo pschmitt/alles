@@ -68,7 +68,10 @@ when you leave the app, and Up next at the end of an episode. See
 
 Flick up on the tab bar, or tap the search button on Home, for the same
 command palette as the web app. Long-press a Home tile, a task, a chat or a
-person for their menu; the chat row ends with **Archived**.
+person for their menu. In Chat, tap the conversation's title to switch
+conversations (with **Archived** at the bottom of that list); the pencil starts
+a new one and **⋯** archives or deletes the open one. The message field and
+**Send** button work as on the web ([Chat](web.md#chat)).
 
 ## Home and Admin
 
