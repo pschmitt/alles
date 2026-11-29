@@ -29,25 +29,30 @@ Deleting the conversation removes its originals. History shows filenames.
 Home brings together your briefing, tasks overview, Quick actions, Around
 the house, bookmarks, and Home Assistant tiles. Existing `/home` links open the same dashboard.
 
-Choose **Edit**, then **Edit dashboard** to edit the layout on Home.
-Add a section and give it a title, or rename or hide an existing one. Drag
-the handles to rearrange sections or move cards inside or between sections.
-The arrows and **Move to section** controls provide the same options with
-a keyboard or touch.
+Choose **Edit** to arrange Home where it is. Each change saves on its own;
+choose **Done** when you are finished.
 
-Any section can contain bookmarks, Home Assistant tiles, and the Weather,
-Tasks, or People at home cards. Use **Add card** to place an available card,
-**Unplace** to take it off the dashboard, or the checkbox to hide it and
-keep its place. You can keep People at home while hiding Around the house.
-Removing a custom section makes its cards available for other sections.
+- **Move**: drag a tile, inside its section or into another one. With a mouse,
+  just drag it; on a touch screen, hold it for a moment until it lifts. Drag a
+  section by the handle next to its name.
+- **Rename**: tap a section's name and type. An empty name keeps the default.
+- **Hide**: the eye button hides a section and keeps its place. Hidden
+  sections and tiles stay visible, dimmed, while editing.
+- **Remove**: the minus badge takes a tile off Home; it stays available under
+  **Add tile**. The trash button removes a section you added.
+- **Change**: tap a bookmark or Home Assistant tile to edit or delete it.
+- **Add**: **Add tile** at the end of a section places an available card
+  (bookmarks, Home Assistant tiles, and the Weather, Tasks, or People at home
+  cards) or creates a new bookmark or Home Assistant tile there. **Add
+  section** adds a section at the end.
 
-**Save layout** syncs the layout between web and Android. New bookmarks and
-Home Assistant tiles start in their original sections. If you hide a section,
-its cards stay there until you move them or show the section again.
+With a keyboard, focus a tile and use the arrow keys: left and right move it
+inside its section, up and down move it to the previous or next section.
+Focus a section's handle and use up and down to move the section.
 
-In edit mode, choose **Edit tiles** to add, change, reorder, or remove Home
-Assistant tiles. A tile can toggle an entity, run a script, or activate a
-scene. Admins can also add tiles that call any service.
+The layout syncs between web and Android. A Home Assistant tile can toggle an
+entity, run a script, or activate a scene. Admins can also add tiles that call
+any service.
 
 ### Home Assistant tile controls
 
@@ -55,19 +60,23 @@ Press and hold a light or cover tile to open its controls. On the web, you can
 also right-click the tile or focus it and press Shift+F10. A short press runs
 the tile's configured action.
 
-The dialog shows the controls the entity supports. Lights can offer brightness,
-color, or color temperature. Covers can offer Open, Stop, Close, or a position
-slider. These controls require write access to Home.
+The sheet shows the tile's state and the controls the entity supports. A toggle
+tile has an on/off switch in its header. Lights can offer a brightness slider,
+color presets (and any other color), or a color temperature slider. Covers can
+offer Open, Stop, and Close buttons and a position slider. Drag anywhere on a
+slider; the value is sent when you let go. **Edit tile** opens the tile's
+settings. These controls require write access to Home.
 
 ## Bookmarks
 
-On **Home**, choose **Edit**, then **Add bookmark** to save a named website
+On **Home**, choose **Edit**, then **Add tile** in a section and **New
+bookmark** to save a named website
 shortcut. A website link can also open its associated app when the device supports it. On Android,
 **Choose app** adds a shortcut to an installed app by name. App-only shortcuts
 appear on Android, and tapping one requires that app to be installed.
 
-Open a bookmark’s menu to edit it, move it earlier or later, or remove it.
-Bookmarks and their order sync through your Alles profile. You can open saved
+While editing Home, tap a bookmark to change or delete it and drag it to move
+it. Bookmarks and their places sync through your Alles profile. You can open saved
 shortcuts while offline and make changes when connected.
 
 ## Browser app

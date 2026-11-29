@@ -51,9 +51,9 @@ when the network returns.
   for actions on them. [Web and admin](docs/web.md)
 - **Task details**: open a Todoist task to edit it, tick off subtasks and
   read or add comments, in both apps. [API](docs/api.md)
-- **Editable dashboard**. Add, rename, hide, and reorder sections on Home.
-  Move overview cards, bookmarks, and Home Assistant tiles between them.
-  Your layout syncs between web and Android.
+- **Editable dashboard**. Edit Home in place: drag tiles and sections, rename
+  sections inline, and add, change, hide or remove tiles. Your layout syncs
+  between web and Android.
   [Dashboards](docs/web.md#home-dashboard)
 - **TV**: play and download Jellyfin movies and episodes, open details dialogs for
   media, Transmission downloads, and Seerr requests, and see what Sonarr and
