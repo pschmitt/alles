@@ -4497,7 +4497,9 @@ window.addEventListener("popstate", () => {
   composingChat = false;
   void run(renderRoute);
 });
+let outageNoticeShown = false;
 function reconnected() {
+  if (online()) outageNoticeShown = false;
   updateSync();
   void flush();
   void run(refreshRequests);
@@ -4506,7 +4508,10 @@ function reconnected() {
 }
 function disconnected(message) {
   updateSync();
-  toast(message, "info");
+  if (!outageNoticeShown) {
+    outageNoticeShown = true;
+    toast(message, "info");
+  }
   if (["admin", "manage", "today"].includes(view) && !editingHome) void run(renderRoute);
 }
 // While the server is unreachable, probe it with a growing pause (2 s to 30 s);
@@ -4528,7 +4533,7 @@ function setServerDown(down) {
       if (serverDown) probeTimer = setTimeout(probe, pause = Math.min(pause * 2, 30000));
     };
     probeTimer = setTimeout(probe, pause);
-  } else {
+  } else if (navigator.onLine) {
     toast("Reconnected.", "info");
     reconnected();
   }
@@ -4557,7 +4562,8 @@ void run(async () => {
   try { await refresh(false); }
   catch (error) {
     if (error.status === 401) { forgetAccount(); return; }
-    toast("Offline. Showing the last saved dashboard.", "info");
+    if (!navigator.onLine) disconnected("You're offline. Actions sync when you reconnect.");
+    else if (!serverDown) toast(error.message, "error");
   }
   if (view === "admin" || view === "chat") void run(renderRoute);
   else if (JSON.stringify(snapshot ?? null) !== cached) render();
