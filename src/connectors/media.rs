@@ -8,7 +8,7 @@
 //! imported from Jellyfin on their first request.
 
 use std::collections::HashMap;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, anyhow, bail};
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
@@ -21,6 +21,7 @@ use crate::config::{MediaConfig, MediaService, read_secret};
 pub mod play;
 
 const TMDB_IMAGES: &str = "https://image.tmdb.org/t/p";
+const DOWNLOAD_TICKET_AGE: Duration = Duration::from_secs(2 * 60 * 60);
 
 /// Seerr declined (already requested, over quota, ...): the user's to read.
 #[derive(Debug, thiserror::Error)]
@@ -43,8 +44,17 @@ pub struct Media {
     titles: RwLock<HashMap<(String, i64), Title>>,
     /// Playback sessions by stream token (see `play.rs`).
     streams: RwLock<HashMap<String, play::Stream>>,
+    download_tickets: RwLock<HashMap<String, DownloadTicket>>,
     /// For video: no overall timeout, a stream can run for hours.
     stream_http: reqwest::Client,
+}
+
+#[derive(Clone)]
+pub struct DownloadTicket {
+    pub username: String,
+    pub session_id: i64,
+    pub item: String,
+    issued: Instant,
 }
 
 struct Service {
@@ -61,6 +71,7 @@ struct Transmission {
 
 #[derive(Clone)]
 struct Title {
+    overview: Option<String>,
     title: String,
     year: Option<String>,
     poster: Option<String>,
@@ -105,6 +116,19 @@ pub struct Item {
     /// Landscape artwork (episode still, backdrop).
     pub thumb: Option<String>,
     pub url: String,
+    pub series_id: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemDetails {
+    pub item: Item,
+    pub overview: Option<String>,
+    pub genres: Vec<String>,
+    pub rating: Option<String>,
+    pub runtime_minutes: Option<i64>,
+    pub download_name: Option<String>,
+    pub episodes: Vec<Item>,
 }
 
 #[derive(Serialize)]
@@ -122,6 +146,14 @@ pub struct RequestView {
     pub availability: &'static str,
     pub requested_at: Option<i64>,
     pub url: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RequestDetails {
+    pub request: RequestView,
+    pub overview: Option<String>,
+    pub seasons: Vec<i64>,
 }
 
 #[derive(Serialize, Debug)]
@@ -152,6 +184,21 @@ pub struct Download {
     pub size: i64,
     pub error: Option<String>,
     pub added_at: Option<i64>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadDetails {
+    pub download: Download,
+    pub files: Vec<DownloadFile>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadFile {
+    pub name: String,
+    pub size: i64,
+    pub completed: i64,
 }
 
 #[derive(Serialize, Debug)]
@@ -229,6 +276,7 @@ impl Media {
             seerr_users: RwLock::default(),
             titles: RwLock::default(),
             streams: RwLock::default(),
+            download_tickets: RwLock::default(),
             stream_http: crate::util::http_client(|| {
                 reqwest::Client::builder()
                     .connect_timeout(Duration::from_secs(5))
@@ -330,6 +378,104 @@ impl Media {
         map.get(&key)
             .cloned()
             .ok_or_else(|| anyhow!("no Jellyfin user named {user}"))
+    }
+
+    async fn jellyfin_item(&self, user_id: &str, id: &str) -> anyhow::Result<Value> {
+        self.jellyfin_get(&format!("Items/{id}"), &[("userId", user_id)])
+            .await
+    }
+
+    async fn can_download(&self, user_id: &str) -> anyhow::Result<bool> {
+        let user = self.jellyfin_get(&format!("Users/{user_id}"), &[]).await?;
+        Ok(user["Policy"]["EnableContentDownloading"].as_bool() == Some(true))
+    }
+
+    pub async fn item_details(&self, user: &str, id: &str) -> anyhow::Result<ItemDetails> {
+        let uid = self.jellyfin_user_id(user).await?;
+        let raw = self.jellyfin_item(&uid, id).await?;
+        let item = self.item(&raw).context("Jellyfin returned no item")?;
+        let mut download_name = original_filename(&raw);
+        if download_name.is_some() && !self.can_download(&uid).await? {
+            download_name = None;
+        }
+        let episodes = if item.kind == "series" {
+            self.jellyfin_get(&format!("Shows/{id}/Episodes"), &[("userId", &uid)])
+                .await?["Items"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|episode| self.item(episode))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        Ok(ItemDetails {
+            item,
+            overview: raw["Overview"].as_str().map(str::to_owned),
+            genres: raw["Genres"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|genre| genre.as_str().map(str::to_owned))
+                .collect(),
+            rating: raw["OfficialRating"].as_str().map(str::to_owned),
+            runtime_minutes: raw["RunTimeTicks"]
+                .as_i64()
+                .map(|ticks| ticks / 600_000_000),
+            download_name,
+            episodes,
+        })
+    }
+
+    pub async fn download_name(&self, user: &str, id: &str) -> anyhow::Result<Option<String>> {
+        let uid = self.jellyfin_user_id(user).await?;
+        let raw = self.jellyfin_item(&uid, id).await?;
+        let name = original_filename(&raw);
+        if name.is_some() && !self.can_download(&uid).await? {
+            return Ok(None);
+        }
+        Ok(name)
+    }
+
+    pub async fn issue_download(&self, username: String, session_id: i64, item: String) -> String {
+        let token = crate::util::random_token();
+        let mut tickets = self.download_tickets.write().await;
+        tickets.retain(|_, ticket| ticket.issued.elapsed() < DOWNLOAD_TICKET_AGE);
+        tickets.insert(
+            token.clone(),
+            DownloadTicket {
+                username,
+                session_id,
+                item,
+                issued: Instant::now(),
+            },
+        );
+        token
+    }
+
+    pub async fn download_ticket(&self, token: &str) -> Option<DownloadTicket> {
+        self.download_tickets
+            .read()
+            .await
+            .get(token)
+            .filter(|ticket| ticket.issued.elapsed() < DOWNLOAD_TICKET_AGE)
+            .cloned()
+    }
+
+    pub async fn original_file(
+        &self,
+        user: &str,
+        id: &str,
+        range: Option<&str>,
+    ) -> anyhow::Result<Option<(reqwest::Response, String)>> {
+        let Some(name) = self.download_name(user, id).await? else {
+            return Ok(None);
+        };
+        Ok(Some((
+            self.forward(&format!("Items/{id}/Download"), None, range)
+                .await?,
+            name,
+        )))
     }
 
     /// Movies, shows and episodes in the user's Jellyfin library matching
@@ -530,6 +676,10 @@ impl Media {
             poster,
             thumb,
             url: url.to_string(),
+            series_id: raw["SeriesId"]
+                .as_str()
+                .filter(|id| play::valid_item(id))
+                .map(str::to_owned),
         })
     }
 
@@ -613,7 +763,6 @@ impl Media {
     }
 
     async fn requests(&self, user: &str) -> anyhow::Result<Vec<RequestView>> {
-        let seerr = self.seerr.as_ref().context("Seerr is not set up")?;
         let id = self.seerr_user(user).await?;
         let list = self
             .seerr_call(
@@ -636,32 +785,93 @@ impl Media {
             if availability(media["status"].as_i64()) == Some("available") {
                 continue;
             }
-            let title = self.title(media_type, tmdb_id).await.unwrap_or(Title {
-                title: format!("TMDB {tmdb_id}"),
-                year: None,
-                poster: None,
-            });
-            views.push(RequestView {
-                id: raw["id"].as_i64().unwrap_or_default(),
-                media_type: media_type.to_owned(),
-                tmdb_id,
-                title: title.title,
-                year: title.year,
-                poster: title.poster,
-                status: request_status(raw["status"].as_i64()),
-                availability: availability(media["status"].as_i64()).unwrap_or("unknown"),
-                requested_at: raw["createdAt"]
-                    .as_str()
-                    .and_then(|t| t.parse::<jiff::Timestamp>().ok())
-                    .map(|t| t.as_millisecond()),
-                url: seerr
-                    .public
-                    .join(&format!("{media_type}/{tmdb_id}"))
-                    .map(|u| u.to_string())
-                    .unwrap_or_default(),
-            });
+            if let Some((request, _)) = self.request_view(raw, media_type, tmdb_id).await {
+                views.push(request);
+            }
         }
         Ok(views)
+    }
+
+    pub async fn request_details(
+        &self,
+        user: &str,
+        id: i64,
+    ) -> anyhow::Result<Option<RequestDetails>> {
+        let owner = self.seerr_user(user).await?;
+        let raw = self
+            .seerr_call(reqwest::Method::GET, &format!("request/{id}"), None, None)
+            .await?;
+        if raw["requestedBy"]["id"].as_i64() != Some(owner) {
+            return Ok(None);
+        }
+        let media = &raw["media"];
+        let (Some(kind), Some(tmdb_id)) = (media["mediaType"].as_str(), media["tmdbId"].as_i64())
+        else {
+            return Ok(None);
+        };
+        Ok(self
+            .request_view(&raw, kind, tmdb_id)
+            .await
+            .map(|(request, overview)| RequestDetails {
+                request,
+                overview,
+                seasons: raw["seasons"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|season| season["seasonNumber"].as_i64())
+                    .collect(),
+            }))
+    }
+
+    pub async fn cancel_request(&self, user: &str, id: i64) -> anyhow::Result<bool> {
+        let owner = self.seerr_user(user).await?;
+        let path = format!("request/{id}");
+        let raw = self
+            .seerr_call(reqwest::Method::GET, &path, Some(owner), None)
+            .await?;
+        if raw["requestedBy"]["id"].as_i64() != Some(owner) || raw["status"].as_i64() != Some(1) {
+            return Ok(false);
+        }
+        self.seerr_call(reqwest::Method::DELETE, &path, Some(owner), None)
+            .await?;
+        Ok(true)
+    }
+
+    async fn request_view(
+        &self,
+        raw: &Value,
+        media_type: &str,
+        tmdb_id: i64,
+    ) -> Option<(RequestView, Option<String>)> {
+        let seerr = self.seerr.as_ref()?;
+        let media = &raw["media"];
+        let title = self.title(media_type, tmdb_id).await.unwrap_or(Title {
+            title: format!("TMDB {tmdb_id}"),
+            year: None,
+            poster: None,
+            overview: None,
+        });
+        let request = RequestView {
+            id: raw["id"].as_i64().unwrap_or_default(),
+            media_type: media_type.to_owned(),
+            tmdb_id,
+            title: title.title,
+            year: title.year,
+            poster: title.poster,
+            status: request_status(raw["status"].as_i64()),
+            availability: availability(media["status"].as_i64()).unwrap_or("unknown"),
+            requested_at: raw["createdAt"]
+                .as_str()
+                .and_then(|t| t.parse::<jiff::Timestamp>().ok())
+                .map(|t| t.as_millisecond()),
+            url: seerr
+                .public
+                .join(&format!("{media_type}/{tmdb_id}"))
+                .map(|u| u.to_string())
+                .unwrap_or_default(),
+        };
+        Some((request, title.overview))
     }
 
     async fn title(&self, media_type: &str, tmdb_id: i64) -> Option<Title> {
@@ -679,6 +889,7 @@ impl Media {
             .await
             .ok()?;
         let title = Title {
+            overview: raw["overview"].as_str().map(str::to_owned),
             title: raw["title"].as_str().or(raw["name"].as_str())?.to_owned(),
             year: year_of(&raw),
             poster: poster(&raw["posterPath"], "w342"),
@@ -800,6 +1011,36 @@ impl Media {
         });
         list.truncate(50);
         Ok(list)
+    }
+
+    pub async fn download_details(&self, id: i64) -> anyhow::Result<Option<DownloadDetails>> {
+        let reply = self
+            .rpc(
+                "torrent-get",
+                json!({
+                    "ids": [id],
+                    "fields": ["id", "name", "percentDone", "status", "rateDownload", "rateUpload",
+                        "eta", "totalSize", "error", "errorString", "addedDate", "files"],
+                }),
+            )
+            .await?;
+        let raw = &reply["torrents"][0];
+        let Some(download) = download(raw) else {
+            return Ok(None);
+        };
+        let files = raw["files"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|file| {
+                Some(DownloadFile {
+                    name: file["name"].as_str()?.to_owned(),
+                    size: file["length"].as_i64().unwrap_or_default(),
+                    completed: file["bytesCompleted"].as_i64().unwrap_or_default(),
+                })
+            })
+            .collect();
+        Ok(Some(DownloadDetails { download, files }))
     }
 
     /// `start`, `stop` or `remove` one torrent.
@@ -954,6 +1195,17 @@ pub enum Control {
     Remove { delete_data: bool },
 }
 
+fn original_filename(raw: &Value) -> Option<String> {
+    if !matches!(raw["Type"].as_str(), Some("Movie" | "Episode")) {
+        return None;
+    }
+    let name = raw["Path"].as_str()?.rsplit(['/', '\\']).next()?;
+    if name.is_empty() || matches!(name, "." | "..") || name.chars().any(char::is_control) {
+        return None;
+    }
+    Some(name.to_owned())
+}
+
 fn download(raw: &Value) -> Option<Download> {
     let status = match raw["status"].as_i64()? {
         0 => "stopped",
@@ -1076,6 +1328,7 @@ mod tests {
             seerr_users: RwLock::default(),
             titles: RwLock::default(),
             streams: RwLock::default(),
+            download_tickets: RwLock::default(),
             stream_http: reqwest::Client::new(),
         }
     }
@@ -1119,6 +1372,42 @@ mod tests {
         assert_eq!(item.subtitle.as_deref(), Some("2024"));
         assert!(item.thumb.unwrap().contains("/Images/Backdrop/0?"));
         assert_eq!(item.progress, None);
+    }
+
+    #[test]
+    fn download_names_expose_only_the_original_basename() {
+        let movie = json!({ "Type": "Movie", "Path": "/media/Café.mkv" });
+        let episode = json!({ "Type": "Episode", "Path": "D:\\shows\\Pilot.mp4" });
+        let series = json!({ "Type": "Series", "Path": "/media/show" });
+        assert_eq!(original_filename(&movie).as_deref(), Some("Café.mkv"));
+        assert_eq!(original_filename(&episode).as_deref(), Some("Pilot.mp4"));
+        assert_eq!(original_filename(&series), None);
+    }
+
+    #[tokio::test]
+    async fn download_tickets_bind_the_item_and_session_and_expire() {
+        let media = media();
+        let token = media
+            .issue_download("viewer".into(), 12, "movie".into())
+            .await;
+        let ticket = media.download_ticket(&token).await.unwrap();
+        assert_eq!(
+            (
+                ticket.username.as_str(),
+                ticket.session_id,
+                ticket.item.as_str()
+            ),
+            ("viewer", 12, "movie")
+        );
+        assert!(media.download_ticket("other-token").await.is_none());
+        media
+            .download_tickets
+            .write()
+            .await
+            .get_mut(&token)
+            .unwrap()
+            .issued -= DOWNLOAD_TICKET_AGE;
+        assert!(media.download_ticket(&token).await.is_none());
     }
 
     #[test]

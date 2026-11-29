@@ -194,6 +194,19 @@ class AllesApi(private val session: SessionStore) {
 
     suspend fun tv(): TvOverview = get("/api/v1/tv")
 
+    suspend fun tvItemDetails(id: String): TvItemDetails = get("/api/v1/tv/items/$id")
+
+    suspend fun tvDownloadDetails(id: Long): TvDownloadDetails = get("/api/v1/tv/downloads/$id")
+
+    suspend fun tvRequestDetails(id: Long): TvRequestDetails = get("/api/v1/tv/requests/$id")
+
+    suspend fun tvCancelRequest(id: Long) {
+        body(Request.Builder().url(url("/api/v1/tv/requests/$id")).delete().build())
+    }
+
+    suspend fun tvOriginalDownload(id: String): TvDownloadLink =
+        post("/api/v1/tv/items/$id/download", JsonObject(emptyMap()))
+
     suspend fun tvSearch(query: String): List<TvSearchResult> =
         get("/api/v1/tv/search?q=${java.net.URLEncoder.encode(query, "UTF-8")}")
 

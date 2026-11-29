@@ -456,7 +456,21 @@ data class TvItem(
     val poster: String? = null,
     val thumb: String? = null,
     val url: String = "",
+    val seriesId: String? = null,
 )
+
+@Serializable
+data class TvItemDetails(
+    val item: TvItem,
+    val overview: String? = null,
+    val genres: List<String> = emptyList(),
+    val rating: String? = null,
+    val runtimeMinutes: Long? = null,
+    val downloadName: String? = null,
+    val episodes: List<TvItem> = emptyList(),
+)
+
+@Serializable data class TvDownloadLink(val url: String, val filename: String)
 
 /** Movies and episodes play; so does a show (its next-up episode, or its first). */
 val TvItem.playable: Boolean
@@ -488,6 +502,18 @@ data class TvDownload(
     val size: Long = 0,
     val error: String? = null,
     val addedAt: Long? = null,
+)
+
+@Serializable
+data class TvDownloadDetails(val download: TvDownload, val files: List<TvDownloadFile>)
+
+@Serializable data class TvDownloadFile(val name: String, val size: Long, val completed: Long)
+
+@Serializable
+data class TvRequestDetails(
+    val request: TvRequest,
+    val overview: String? = null,
+    val seasons: List<Int> = emptyList(),
 )
 
 @Serializable

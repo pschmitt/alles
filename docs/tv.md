@@ -9,7 +9,7 @@ server, which holds the API keys; the apps only talk to Alles.
 
 | Section | Source | |
 | --- | --- | --- |
-| Continue watching, Next up, Recently added | Jellyfin | Per user: Alles acts for the user's Jellyfin account. Tapping opens the item in Jellyfin. |
+| Continue watching, Next up, Recently added | Jellyfin | Play from the poster or open details from the title. |
 | Search | Jellyfin, Seerr | What your library has (play it) comes first; below, Seerr results to request. The command palette finds library titles too. |
 | Your requests | Seerr | The user's last requests that are not available yet. |
 | Downloads | Transmission | Progress, speed and time left; pause, resume, remove (optionally with the files). |
@@ -19,6 +19,23 @@ Every service is optional. A section whose service is not set up is left
 out; one that fails is skipped, and the app names it ("Couldn't reach
 Seerr"). The web app refreshes the tab every 15 seconds while it is open and
 keeps the last answer for offline use.
+
+## Details and downloads
+
+Select a movie or show title for its synopsis and metadata. A show lists its
+episodes with individual play buttons and links to episode details. The
+poster on the TV tab starts playback.
+
+**Download** on a movie or episode saves the original Jellyfin file when the
+user's Jellyfin policy permits it. The browser handles the file on web, and
+Android saves it to the system Downloads folder. Alles issues an expiring
+link for that file and checks that the issuing session is still valid.
+
+Select a Transmission download for transfer rates, progress, errors, and
+its file list. TV write access enables Pause or Resume and removal, with
+a separate confirmation for deleting the files. Select a Seerr request for
+its status, availability, requested seasons, and synopsis. The requester can
+cancel their own pending request with TV write access.
 
 ## Playing
 

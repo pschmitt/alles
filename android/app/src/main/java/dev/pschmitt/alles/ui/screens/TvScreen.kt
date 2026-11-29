@@ -1,12 +1,16 @@
 package dev.pschmitt.alles.ui.screens
 
+import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Environment
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -34,8 +38,10 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -63,8 +69,11 @@ import dev.pschmitt.alles.data.AppState
 import dev.pschmitt.alles.data.Repository
 import dev.pschmitt.alles.net.ApiException
 import dev.pschmitt.alles.net.TvDownload
+import dev.pschmitt.alles.net.TvDownloadDetails
 import dev.pschmitt.alles.net.TvItem
+import dev.pschmitt.alles.net.TvItemDetails
 import dev.pschmitt.alles.net.TvRequest
+import dev.pschmitt.alles.net.TvRequestDetails
 import dev.pschmitt.alles.net.TvSearchResult
 import dev.pschmitt.alles.net.TvUpcoming
 import dev.pschmitt.alles.net.playable
@@ -262,6 +271,10 @@ fun TvScreen(
         }
     }
 
+    var selectedDetail by rememberSaveable { mutableStateOf<String?>(null) }
+    var parentDetail by rememberSaveable { mutableStateOf<String?>(null) }
+    var detailRevision by remember { mutableStateOf(0) }
+
     fun control(item: TvDownload, command: String) {
         scope.launch {
             try {
@@ -279,6 +292,8 @@ fun TvScreen(
                         )
                         .getValue(command)
                 )
+                if (command == "remove" || command == "delete") selectedDetail = null
+                else detailRevision++
                 repository.refreshTv()
             } catch (e: CancellationException) {
                 throw e
@@ -313,6 +328,28 @@ fun TvScreen(
             dismissButton = { TextButton(onClick = { confirming = null }) { Text("Cancel") } },
             containerColor = Alles.SurfaceHigh,
         )
+    }
+
+    selectedDetail?.let { path ->
+        TvDetailsScreen(
+            path = path,
+            revision = detailRevision,
+            repository = repository,
+            online = state.online,
+            write = write,
+            onBack = {
+                selectedDetail = parentDetail
+                parentDetail = null
+            },
+            onOpenItem = {
+                parentDetail = selectedDetail
+                selectedDetail = "items/$it"
+            },
+            onToggle = { control(it, if (it.status == "stopped") "start" else "stop") },
+            onRemove = { item, files -> confirming = item to files },
+            onMessage = onMessage,
+        )
+        return
     }
 
     val data = tv
@@ -420,7 +457,11 @@ fun TvScreen(
                     item { Heading("In your library", library.size) }
                     item {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(library) { MediaCard(it, false, state.online, onMessage) }
+                            items(library) {
+                                MediaCard(it, false, state.online, onMessage) { id ->
+                                    selectedDetail = "items/$id"
+                                }
+                            }
                         }
                     }
                 }
@@ -459,7 +500,11 @@ fun TvScreen(
             item { Heading(title, list.size) }
             item {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(list) { MediaCard(it, wide, state.online, onMessage) }
+                    items(list) {
+                        MediaCard(it, wide, state.online, onMessage) { id ->
+                            selectedDetail = "items/$id"
+                        }
+                    }
                 }
             }
         }
@@ -474,6 +519,7 @@ fun TvScreen(
                 DownloadRow(
                     item,
                     write,
+                    onDetails = { selectedDetail = "downloads/${item.id}" },
                     onToggle = { control(item, if (item.status == "stopped") "start" else "stop") },
                     onRemove = { confirming = item to false },
                     onDelete = { confirming = item to true },
@@ -484,7 +530,9 @@ fun TvScreen(
         val requests = data.requests.orEmpty()
         if (requests.isNotEmpty()) {
             item { Heading("Your requests", requests.size) }
-            items(requests, key = { "request-${it.id}" }) { RequestRow(it) }
+            items(requests, key = { "request-${it.id}" }) { item ->
+                RequestRow(item) { selectedDetail = "requests/${item.id}" }
+            }
         }
 
         val upcoming = data.upcoming.orEmpty()
@@ -527,6 +575,332 @@ fun TvScreen(
             }
         }
     }
+}
+
+private sealed interface TvDetailsContent {
+    data class Jellyfin(val value: TvItemDetails) : TvDetailsContent
+
+    data class Transmission(val value: TvDownloadDetails) : TvDetailsContent
+
+    data class Seerr(val value: TvRequestDetails) : TvDetailsContent
+}
+
+@Composable
+private fun TvDetailsScreen(
+    path: String,
+    revision: Int,
+    repository: Repository,
+    online: Boolean,
+    write: Boolean,
+    onBack: () -> Unit,
+    onOpenItem: (String) -> Unit,
+    onToggle: (TvDownload) -> Unit,
+    onRemove: (TvDownload, Boolean) -> Unit,
+    onMessage: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var details by remember(path) { mutableStateOf<TvDetailsContent?>(null) }
+    var error by remember(path) { mutableStateOf<String?>(null) }
+    var retry by remember(path) { mutableStateOf(0) }
+    var startingDownload by remember(path) { mutableStateOf(false) }
+    var cancelRequest by remember(path) { mutableStateOf<TvRequest?>(null) }
+    val section = path.substringBefore('/')
+    val id = path.substringAfter('/')
+    BackHandler(onBack = onBack)
+    LaunchedEffect(path, revision, retry, online) {
+        if (!online) {
+            error = "Details need a connection."
+            return@LaunchedEffect
+        }
+        error = null
+        do {
+            try {
+                details =
+                    when (section) {
+                        "items" -> TvDetailsContent.Jellyfin(repository.api.tvItemDetails(id))
+                        "downloads" ->
+                            TvDetailsContent.Transmission(
+                                repository.api.tvDownloadDetails(id.toLong())
+                            )
+                        else -> TvDetailsContent.Seerr(repository.api.tvRequestDetails(id.toLong()))
+                    }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = (e as? ApiException)?.readable ?: e.message ?: "Couldn't load details."
+                return@LaunchedEffect
+            }
+            if (section == "downloads") delay(15_000)
+        } while (section == "downloads")
+    }
+
+    fun download(item: TvItem) {
+        if (startingDownload) return
+        startingDownload = true
+        scope.launch {
+            try {
+                val link = repository.api.tvOriginalDownload(item.id)
+                val name =
+                    link.filename.map { c -> if (c in "/\\:*?\"<>|") '_' else c }.joinToString("")
+                val manager = checkNotNull(context.getSystemService(DownloadManager::class.java))
+                manager.enqueue(
+                    DownloadManager.Request(Uri.parse(repository.api.absoluteUrl(link.url)))
+                        .setTitle(name)
+                        .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
+                        .setNotificationVisibility(
+                            DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
+                        )
+                )
+                onMessage("Download started")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onMessage(
+                    (e as? ApiException)?.readable ?: e.message ?: "Couldn't start the download."
+                )
+            } finally {
+                startingDownload = false
+            }
+        }
+    }
+
+    cancelRequest?.let { request ->
+        AlertDialog(
+            onDismissRequest = { cancelRequest = null },
+            title = { Text("Cancel this request?") },
+            text = { Text(request.title) },
+            dismissButton = {
+                TextButton(onClick = { cancelRequest = null }) { Text("Keep request") }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        cancelRequest = null
+                        scope.launch {
+                            try {
+                                repository.api.tvCancelRequest(request.id)
+                                repository.refreshTv()
+                                onMessage("Request cancelled")
+                                onBack()
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                onMessage(
+                                    (e as? ApiException)?.readable
+                                        ?: e.message
+                                        ?: "Couldn't cancel the request."
+                                )
+                            }
+                        }
+                    }
+                ) {
+                    Text("Cancel request", color = Alles.Coral)
+                }
+            },
+            containerColor = Alles.SurfaceHigh,
+        )
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().statusBarsPadding(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 110.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item { TextButton(onClick = onBack) { Text("Back") } }
+        error?.let { message ->
+            item {
+                Muted(message)
+                if (online) TextButton(onClick = { retry++ }) { Text("Retry") }
+            }
+        }
+        when (val detail = details) {
+            null -> if (error == null) item { Muted("Loading details…") }
+            is TvDetailsContent.Jellyfin -> {
+                val data = detail.value
+                val item = data.item
+                item { TvDetailsHeading(item.title, item.poster ?: item.thumb) }
+                item {
+                    TvDetailActions {
+                        if (item.playable) {
+                            Button(
+                                onClick = { playTvItem(context, item, online, onMessage) },
+                                enabled = online,
+                            ) {
+                                Text(if ((item.progress ?: 0.0) > 0) "Resume" else "Play")
+                            }
+                            if ((item.progress ?: 0.0) > 0) {
+                                OutlinedButton(
+                                    onClick = {
+                                        playTvItem(
+                                            context,
+                                            item,
+                                            online,
+                                            onMessage,
+                                            fromStart = true,
+                                        )
+                                    },
+                                    enabled = online,
+                                ) {
+                                    Text("Play from the start")
+                                }
+                            }
+                        }
+                        if (data.downloadName != null) {
+                            OutlinedButton(
+                                onClick = { download(item) },
+                                enabled = online && !startingDownload,
+                            ) {
+                                Text("Download")
+                            }
+                        }
+                        OutlinedButton(onClick = { openUrl(context, item.url) }) {
+                            Text("Open in Jellyfin")
+                        }
+                    }
+                }
+                item {
+                    TvFacts(
+                        (if (item.kind == "episode") "Episode" else "Year") to item.subtitle,
+                        "Runtime" to data.runtimeMinutes?.takeIf { it > 0 }?.let { "$it min" },
+                        "Rating" to data.rating,
+                        "Genres" to data.genres.joinToString(", "),
+                    )
+                    data.overview?.let { DetailsOverview(it) }
+                }
+                if (data.episodes.isNotEmpty()) {
+                    item { Heading("Episodes", data.episodes.size) }
+                    items(data.episodes, key = { it.id }) { episode ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(
+                                onClick = { onOpenItem(episode.id) },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(episode.subtitle ?: episode.title)
+                            }
+                            OutlinedButton(
+                                onClick = { playTvItem(context, episode, online, onMessage) },
+                                enabled = online,
+                            ) {
+                                Text(if ((episode.progress ?: 0.0) > 0) "Resume" else "Play")
+                            }
+                        }
+                    }
+                }
+            }
+            is TvDetailsContent.Transmission -> {
+                val data = detail.value
+                val item = data.download
+                item { TvDetailsHeading(item.name) }
+                if (write) {
+                    item {
+                        TvDetailActions {
+                            Button(onClick = { onToggle(item) }, enabled = online) {
+                                Text(if (item.status == "stopped") "Resume" else "Pause")
+                            }
+                            OutlinedButton(onClick = { onRemove(item, false) }, enabled = online) {
+                                Text("Remove")
+                            }
+                            OutlinedButton(onClick = { onRemove(item, true) }, enabled = online) {
+                                Text("Remove and delete files", color = Alles.Coral)
+                            }
+                        }
+                    }
+                }
+                item {
+                    ProgressBar(item.progress.toFloat())
+                    TvFacts(
+                        "Status" to (downloadLabels[item.status] ?: item.status),
+                        "Progress" to "${(item.progress * 100).toInt()}% of ${bytes(item.size)}",
+                        "Download speed" to "${bytes(item.rateDown)}/s",
+                        "Upload speed" to "${bytes(item.rateUp)}/s",
+                        "Time left" to item.eta?.let(::duration),
+                        "Added" to item.addedAt?.let(::shortDate),
+                        "Error" to item.error,
+                    )
+                }
+                if (data.files.isNotEmpty()) {
+                    item { Heading("Files", data.files.size) }
+                    items(data.files) { file ->
+                        Column {
+                            Text(file.name, color = Alles.Text)
+                            Muted("${bytes(file.completed)} / ${bytes(file.size)}")
+                        }
+                    }
+                }
+            }
+            is TvDetailsContent.Seerr -> {
+                val data = detail.value
+                val item = data.request
+                item { TvDetailsHeading(item.title, item.poster) }
+                item {
+                    TvDetailActions {
+                        OutlinedButton(onClick = { openUrl(context, item.url) }) {
+                            Text("Open in Seerr")
+                        }
+                        if (write && item.status == "pending") {
+                            OutlinedButton(onClick = { cancelRequest = item }, enabled = online) {
+                                Text("Cancel request", color = Alles.Coral)
+                            }
+                        }
+                    }
+                    TvFacts(
+                        "Kind" to kindLabel(item.mediaType),
+                        "Year" to item.year,
+                        "Request status" to (requestLabels[item.status] ?: item.status),
+                        "Availability" to
+                            (availabilityLabels[item.availability] ?: item.availability),
+                        "Requested" to item.requestedAt?.let(::shortDate),
+                        "Seasons" to data.seasons.joinToString(", "),
+                    )
+                    data.overview?.let { DetailsOverview(it) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvDetailsHeading(title: String, poster: String? = null) {
+    Row(
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        if (poster != null) {
+            Artwork(
+                poster,
+                Modifier.width(92.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(14.dp)),
+                "",
+            )
+        }
+        Text(title, style = MaterialTheme.typography.headlineLarge, color = Alles.Text)
+    }
+}
+
+@Composable
+private fun TvDetailActions(content: @Composable () -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { content() }
+}
+
+@Composable
+private fun TvFacts(vararg facts: Pair<String, String?>) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.padding(vertical = 6.dp),
+    ) {
+        for ((label, value) in facts) {
+            if (value.isNullOrBlank()) continue
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(label, color = Alles.Muted, modifier = Modifier.weight(0.4f))
+                Text(value, color = Alles.Text, modifier = Modifier.weight(0.6f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailsOverview(text: String) {
+    Text(text, color = Alles.Text, modifier = Modifier.padding(top = 8.dp))
 }
 
 @Composable
@@ -638,30 +1012,43 @@ private fun SearchCard(
     }
 }
 
+private fun playTvItem(
+    context: Context,
+    item: TvItem,
+    online: Boolean,
+    onMessage: (String) -> Unit,
+    fromStart: Boolean = false,
+) {
+    if (!online) {
+        onMessage("Playing needs a connection.")
+        return
+    }
+    context.startActivity(
+        PlayerActivity.intent(
+            context,
+            item.id,
+            item.title,
+            item.subtitle,
+            item.url,
+            fromStart = fromStart,
+        )
+    )
+}
+
 @Composable
-private fun MediaCard(item: TvItem, wide: Boolean, online: Boolean, onMessage: (String) -> Unit) {
+private fun MediaCard(
+    item: TvItem,
+    wide: Boolean,
+    online: Boolean,
+    onMessage: (String) -> Unit,
+    onDetails: (String) -> Unit,
+) {
     val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
     val playable = item.playable
     val resumable = item.progress?.let { it > 0 } == true
-
-    // Movies, episodes and shows play in the app; everything else opens in Jellyfin.
-    fun play(fromStart: Boolean = false) {
-        if (!online) {
-            onMessage("Playing needs a connection.")
-            return
-        }
-        context.startActivity(
-            PlayerActivity.intent(
-                context,
-                item.id,
-                item.title,
-                item.subtitle,
-                item.url,
-                fromStart = fromStart,
-            )
-        )
-    }
+    val openDetails = { onDetails(item.seriesId ?: item.id) }
+    fun play(fromStart: Boolean = false) = playTvItem(context, item, online, onMessage, fromStart)
     ItemMenu(
         menu,
         { menu = false },
@@ -675,6 +1062,7 @@ private fun MediaCard(item: TvItem, wide: Boolean, online: Boolean, onMessage: (
             if (playable && resumable)
                 MenuEntry("Play from the start", Icons.Rounded.Replay) { play(fromStart = true) }
             else null,
+            MenuEntry("Details", Icons.Rounded.Search, onClick = openDetails),
             MenuEntry("Open in Jellyfin", Icons.AutoMirrored.Rounded.OpenInNew) {
                 openUrl(context, item.url)
             },
@@ -683,16 +1071,17 @@ private fun MediaCard(item: TvItem, wide: Boolean, online: Boolean, onMessage: (
     val art = if (wide) item.thumb ?: item.poster else item.poster ?: item.thumb
     Column(
         verticalArrangement = Arrangement.spacedBy(4.dp),
-        modifier =
-            Modifier.width(if (wide) 220.dp else 120.dp)
-                .clip(RoundedCornerShape(14.dp))
+        modifier = Modifier.width(if (wide) 220.dp else 120.dp),
+    ) {
+        Box(
+            Modifier.clip(RoundedCornerShape(14.dp))
                 .pressable(
                     onClick = { if (playable) play() else openUrl(context, item.url) },
-                    label = item.title,
+                    label =
+                        if (playable) "Play ${item.title}" else "Open ${item.title} in Jellyfin",
                     onLongClick = { menu = true },
-                ),
-    ) {
-        Box {
+                )
+        ) {
             Artwork(
                 art,
                 Modifier.fillMaxWidth()
@@ -727,21 +1116,30 @@ private fun MediaCard(item: TvItem, wide: Boolean, online: Boolean, onMessage: (
                     )
                 }
         }
-        Text(
-            item.title,
-            style = MaterialTheme.typography.titleMedium,
-            color = Alles.Text,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        item.subtitle?.let {
+        Column(
+            Modifier.fillMaxWidth()
+                .pressable(
+                    onClick = openDetails,
+                    label = "Details for ${item.title}",
+                    onLongClick = { menu = true },
+                )
+        ) {
             Text(
-                it,
-                style = MaterialTheme.typography.bodyMedium,
-                color = Alles.Muted,
+                item.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = Alles.Text,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            item.subtitle?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Alles.Muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
@@ -750,6 +1148,7 @@ private fun MediaCard(item: TvItem, wide: Boolean, online: Boolean, onMessage: (
 private fun DownloadRow(
     item: TvDownload,
     write: Boolean,
+    onDetails: () -> Unit,
     onToggle: () -> Unit,
     onRemove: () -> Unit,
     onDelete: () -> Unit,
@@ -788,14 +1187,10 @@ private fun DownloadRow(
             Modifier.fillMaxWidth()
                 .clip(RoundedCornerShape(22.dp))
                 .background(Alles.Surface)
-                .then(
-                    if (write)
-                        Modifier.pressable(
-                            onClick = { menu = true },
-                            label = item.name,
-                            onLongClick = { menu = true },
-                        )
-                    else Modifier
+                .pressable(
+                    onClick = onDetails,
+                    label = item.name,
+                    onLongClick = if (write) ({ menu = true }) else null,
                 )
                 .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
@@ -877,7 +1272,7 @@ private fun MediaRow(
 }
 
 @Composable
-private fun RequestRow(item: TvRequest) {
+private fun RequestRow(item: TvRequest, onDetails: () -> Unit) {
     val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
     ItemMenu(
@@ -911,7 +1306,7 @@ private fun RequestRow(item: TvRequest) {
             .joinToString(" · "),
         { StatusBadge(label, tone) },
         Modifier.pressable(
-            onClick = { openUrl(context, item.url) },
+            onClick = onDetails,
             label = item.title,
             onLongClick = { menu = true },
         ),

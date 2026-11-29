@@ -32,7 +32,13 @@ All `/api/v1` routes except `/auth/token` need `Authorization: Bearer
 | `GET` | `/api/v1/tv` | TV read access: `{watching, requests, downloads, upcoming, unavailable, canRequest, jellyfinUrl, access}`, see [tv.md](tv.md) |
 | `GET` | `/api/v1/tv/search?q=` | TV read access: Seerr search, `[{mediaType, tmdbId, title, year, overview, poster, availability}]` |
 | `GET` | `/api/v1/tv/library?q=` | TV read access: movies, shows and episodes in the user's Jellyfin matching `q`, as TV items |
+| `GET` | `/api/v1/tv/items/{id}` | TV read access: Jellyfin metadata, episodes and download availability |
+| `POST` | `/api/v1/tv/items/{id}/download` | TV read access and Jellyfin download permission: `{url, filename}` for the original file |
+| `GET` | `/tv/file/{token}` | Original file with range support. The link expires after two hours and requires a valid issuing session |
 | `POST` | `/api/v1/tv/requests` | TV write access: `{mediaType, tmdbId}` requests it as the user; Seerr's refusals answer 409 with its message |
+| `GET` | `/api/v1/tv/requests/{id}` | TV read access: the caller's Seerr request with seasons and synopsis |
+| `DELETE` | `/api/v1/tv/requests/{id}` | TV write access: cancel the caller's pending Seerr request |
+| `GET` | `/api/v1/tv/downloads/{id}` | TV read access: Transmission transfer details and file progress |
 | `POST` | `/api/v1/tv/downloads/{id}/start` | TV write access: resume a torrent (`/stop` pauses it) |
 | `POST` | `/api/v1/tv/play` | TV read access: `{itemId, audioIndex?, subtitleIndex?, burn?, startMs?}` → `{token, url, kind, startMs, durationMs, title, subtitle, audio, subtitles, audioIndex, subtitleIndex, next, jellyfinUrl}`, see [tv.md](tv.md#playing) |
 | `POST` | `/api/v1/tv/play/{token}/progress` | `{positionMs, stopped}`: save the position in Jellyfin; `stopped` ends the stream |

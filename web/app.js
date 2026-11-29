@@ -236,12 +236,15 @@ const conversationPath = /^\/chat\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})
 const managePath = /^\/manage\/([^/]+)$/;
 const taskPath = /^\/tasks\/([A-Za-z0-9]{1,64})$/;
 
+const tvDetailPath = /^\/tv\/(items|downloads|requests)\/([0-9a-f]+)$/i;
+
 function readRoute(path) {
   if (path === "/home") return {path: "/", view: "today"};
   const chat = typeof path === "string" && path.match(conversationPath);
   if (chat) return {path, view: "chat", conversation: chat[1]};
   const task = typeof path === "string" && path.match(taskPath);
   if (task) return {path, view: "tasks", task: task[1]};
+  if (typeof path === "string" && tvDetailPath.test(path)) return {path, view: "tv"};
   const manage = typeof path === "string" && path.match(managePath);
   if (manage) return {path, view: "manage", managed: decodeURIComponent(manage[1])};
   return Object.hasOwn(views, path) ? {path, view: views[path]} : {path: "/", view: "today"};
@@ -1565,6 +1568,8 @@ async function loadTv() {
 
 function renderTv(content) {
   clearTimeout(tvTimer);
+  const detail = location.pathname.match(tvDetailPath);
+  if (detail) { renderTvDetails(content, detail[1], detail[2]); return; }
   const cached = read(key("tv"), null);
   const head = node("div", null, "page-head");
   head.append(node("h1", "TV", "page-title"));
@@ -1729,8 +1734,7 @@ function drawTv(body, data) {
       const badge = node("span", item.status === "approved" || item.status === "completed" ? availabilityLabels[item.availability] : requestLabels[item.status], "badge");
       badge.dataset.status = item.availability === "available" ? "shared" : ["declined", "failed"].includes(item.status) ? item.status : "pending";
       row.append(text, badge);
-      row.tabIndex = 0;
-      row.onclick = () => openExternal(item.url);
+      text.replaceChild(tvDetailLink("requests", item.id, item.title), text.firstChild);
       attachMenu(row, () => [{label: "Open in Seerr", icon: "external", run: () => openExternal(item.url)}], item.title);
       list.append(row);
     }
@@ -1777,29 +1781,44 @@ function drawTv(body, data) {
   }
 }
 
+function tvDetailLink(section, id, label, className) {
+  const link = node("a", label, className);
+  link.href = section ? `/tv/${section}/${encodeURIComponent(id)}` : "/tv";
+  link.onclick = event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button) return;
+    event.preventDefault();
+    setRoute(link.getAttribute("href"));
+    void run(renderRoute);
+  };
+  return link;
+}
+
 function mediaCard(item, shape) {
-  const card = node("a", null, `media-card ${shape}`);
-  card.href = item.url;
-  card.target = "_blank";
-  card.rel = "noreferrer";
-  card.append(artwork(shape === "wide" ? item.thumb ?? item.poster : item.poster ?? item.thumb, "art", item.title));
+  const card = node("div", null, `media-card ${shape}`);
+  const poster = node("a", null, "media-poster");
+  poster.href = item.url;
+  poster.target = "_blank";
+  poster.rel = "noreferrer";
+  poster.setAttribute("aria-label", playable(item) ? `Play ${item.title}` : `Open ${item.title} in Jellyfin`);
+  const art = artwork(shape === "wide" ? item.thumb ?? item.poster : item.poster ?? item.thumb, "art", "");
+  poster.append(art);
+  card.append(poster);
   if (item.progress) {
     const bar = node("span", null, "progress");
     bar.style.setProperty("--value", String(item.progress));
     card.append(bar);
   }
-  const text = node("span", null, "card-text");
+  const text = tvDetailLink("items", item.seriesId ?? item.id, null, "card-text");
   text.append(node("strong", item.title));
   if (item.subtitle) text.append(node("small", item.subtitle));
   card.append(text);
-  card.setAttribute("aria-label", [item.title, item.subtitle, item.progress ? `${Math.round(item.progress * 100)}% watched` : ""].filter(Boolean).join(", "));
   if (playable(item)) {
     card.classList.add("playable");
     const badge = node("span", null, "play-badge");
     badge.append(icon("play"));
-    card.querySelector(".art").append(badge);
-    card.onclick = event => {
-      if (event.ctrlKey || event.metaKey || event.shiftKey || event.button) return;
+    art.append(badge);
+    poster.onclick = event => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button) return;
       event.preventDefault();
       void run(() => playItem(item));
     };
@@ -1807,16 +1826,137 @@ function mediaCard(item, shape) {
   attachMenu(card, () => [
     ...(playable(item) ? [{label: item.progress ? "Resume" : "Play", icon: "play", run: () => run(() => playItem(item))}] : []),
     ...(playable(item) && item.progress ? [{label: "Play from the start", icon: "rewind", run: () => run(() => playItem(item, {fromStart: true}))}] : []),
+    {label: "Details", icon: "tv", run: () => { setRoute(text.getAttribute("href")); void run(renderRoute); }},
     {label: "Open in Jellyfin", icon: "external", run: () => openExternal(item.url)},
   ], item.title);
   return card;
+}
+
+function tvAction(label, image, action, primary = false) {
+  const button = node("button", null, primary ? "button primary" : "button");
+  button.type = "button";
+  button.append(icon(image), document.createTextNode(label));
+  button.onclick = action;
+  return button;
+}
+
+async function downloadOriginal(item) {
+  const {url, filename} = await json(`/tv/items/${item.id}/download`, {method: "POST"});
+  const link = node("a");
+  link.href = url;
+  link.download = filename;
+  link.referrerPolicy = "no-referrer";
+  document.body.append(link);
+  link.click();
+  link.remove();
+}
+
+function renderTvDetails(content, section, id) {
+  const body = node("section", null, "tv-details");
+  content.append(tvDetailLink("", "", "Back to TV", "button"), body);
+  body.append(loading());
+  async function load() {
+    if (!body.isConnected) return;
+    try {
+      const data = await json(`/tv/${section}/${encodeURIComponent(id)}`);
+      if (!body.isConnected) return;
+      body.replaceChildren();
+      const actions = node("div", null, "tv-detail-actions");
+      const facts = node("dl", null, "tv-detail-facts");
+      const fact = (label, value) => {
+        if (value == null || value === "") return;
+        facts.append(node("dt", label), node("dd", value));
+      };
+      if (section === "items") {
+        const {item, overview, genres, rating, runtimeMinutes, downloadName, episodes} = data;
+        const head = tvDetailHeading(item.title, item.poster ?? item.thumb);
+        body.append(head);
+        if (playable(item)) actions.append(tvAction(item.progress ? "Resume" : "Play", "play", () => run(() => playItem(item)), true));
+        if (item.progress && playable(item)) actions.append(tvAction("Play from the start", "rewind", () => run(() => playItem(item, {fromStart: true}))));
+        if (downloadName) actions.append(tvAction("Download", "download", () => run(() => downloadOriginal(item))));
+        actions.append(tvAction("Open in Jellyfin", "external", () => openExternal(item.url)));
+        fact(item.kind === "episode" ? "Episode" : "Year", item.subtitle);
+        fact("Runtime", runtimeMinutes > 0 ? `${runtimeMinutes} min` : null);
+        fact("Rating", rating);
+        fact("Genres", genres.join(", "));
+        body.append(actions, facts);
+        if (overview) body.append(node("p", overview, "tv-overview"));
+        if (episodes.length) {
+          body.append(sectionTitle("Episodes", episodes.length));
+          const list = node("ul", null, "tv-detail-list");
+          for (const episode of episodes) {
+            const row = node("li");
+            row.append(tvDetailLink("items", episode.id, episode.subtitle ?? episode.title),
+              tvAction(episode.progress ? "Resume" : "Play", "play", () => run(() => playItem(episode))));
+            list.append(row);
+          }
+          body.append(list);
+        }
+      } else if (section === "downloads") {
+        const {download: item, files} = data;
+        body.append(tvDetailHeading(item.name));
+        for (const action of downloadControls(item)) actions.append(tvAction(action.label, action.icon, action.run));
+        const bar = node("span", null, "progress");
+        bar.style.setProperty("--value", String(item.progress));
+        fact("Status", downloadLabels[item.status] ?? item.status);
+        fact("Progress", `${Math.floor(item.progress * 100)}% of ${bytes(item.size)}`);
+        fact("Download speed", `${bytes(item.rateDown)}/s`);
+        fact("Upload speed", `${bytes(item.rateUp)}/s`);
+        fact("Time left", item.eta == null ? null : duration(item.eta));
+        fact("Added", item.addedAt ? shortDate(item.addedAt) : null);
+        fact("Error", item.error);
+        body.append(actions, bar, facts);
+        if (files.length) {
+          body.append(sectionTitle("Files", files.length));
+          const list = node("ul", null, "tv-detail-list");
+          for (const file of files) {
+            const row = node("li");
+            row.append(node("span", file.name), node("small", `${bytes(file.completed)} / ${bytes(file.size)}`));
+            list.append(row);
+          }
+          body.append(list);
+        }
+      } else {
+        const {request: item, overview, seasons} = data;
+        body.append(tvDetailHeading(item.title, item.poster));
+        actions.append(tvAction("Open in Seerr", "external", () => openExternal(item.url)));
+        if (item.status === "pending" && canWrite("tv")) actions.append(tvAction("Cancel request", "trash", () => run(async () => {
+          if (!await confirmDialog("Cancel this request?", item.title, "Cancel request")) return;
+          await api(`/tv/requests/${item.id}`, {method: "DELETE"});
+          await loadTv().catch(() => {});
+          setRoute("/tv", true);
+          render();
+          toast("Request cancelled");
+        })));
+        fact("Kind", item.mediaType === "tv" ? "Show" : "Movie");
+        fact("Year", item.year);
+        fact("Request status", requestLabels[item.status] ?? item.status);
+        fact("Availability", availabilityLabels[item.availability] ?? item.availability);
+        fact("Requested", item.requestedAt ? shortDate(item.requestedAt) : null);
+        fact("Seasons", seasons.length ? seasons.join(", ") : null);
+        body.append(actions, facts);
+        if (overview) body.append(node("p", overview, "tv-overview"));
+      }
+      if (section === "downloads") tvTimer = setTimeout(load, 15000);
+    } catch (error) {
+      if (body.isConnected) body.replaceChildren(empty("alert", "Couldn't load details.", error.message), tvAction("Retry", "repeat", load));
+    }
+  }
+  void load();
+}
+
+function tvDetailHeading(title, poster) {
+  const head = node("div", null, "tv-detail-heading");
+  if (poster) head.append(artwork(poster, "poster", ""));
+  head.append(node("h1", title, "page-title"));
+  return head;
 }
 
 function downloadRow(item) {
   const row = node("li", null, "download-row");
   row.dataset.status = item.status;
   const text = node("div", null, "row-text");
-  text.append(node("strong", item.name));
+  text.append(tvDetailLink("downloads", item.id, item.name));
   const facts = [];
   if (item.status === "downloading") {
     facts.push(`${bytes(item.rateDown)}/s`);
@@ -1860,7 +2000,10 @@ async function controlDownload(item, command) {
   }
   toast({start: "Resumed", stop: "Paused", remove: "Removed", delete: "Deleted"}[command]);
   await loadTv().catch(() => {});
-  if (view === "tv") render();
+  if (view === "tv") {
+    if (["remove", "delete"].includes(command) && location.pathname.match(tvDetailPath)) setRoute("/tv", true);
+    render();
+  }
 }
 
 /* ---------- Player: Jellyfin through Alles, with subtitles ---------- */

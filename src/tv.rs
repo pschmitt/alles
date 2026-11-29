@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use axum::routing::{delete, get, post};
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 
@@ -21,18 +21,175 @@ pub fn routes() -> Router<AppState> {
         .route("/tv", get(overview))
         .route("/tv/search", get(search))
         .route("/tv/library", get(library))
+        .route("/tv/items/{id}", get(item_details))
+        .route("/tv/items/{id}/download", post(start_item_download))
         .route("/tv/requests", post(request))
+        .route(
+            "/tv/requests/{id}",
+            get(request_details).delete(cancel_request),
+        )
         .route("/tv/downloads/{id}/start", post(start))
         .route("/tv/downloads/{id}/stop", post(stop))
-        .route("/tv/downloads/{id}", delete(remove))
+        .route("/tv/downloads/{id}", get(download_details).delete(remove))
         .route("/tv/play", post(play))
         .route("/tv/play/{token}/progress", post(progress))
+}
+
+async fn item_details(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Path(id): Path<String>,
+) -> ApiResult<Json<crate::connectors::media::ItemDetails>> {
+    validate_item_id(&id)?;
+    let media = media(&state, &user, Access::Read).await?;
+    Ok(Json(
+        media
+            .item_details(state.jellyfin_user(&user.username), &id)
+            .await
+            .map_err(|e| ApiError::Upstream("jellyfin", e))?,
+    ))
+}
+
+#[derive(Serialize)]
+struct DownloadLink {
+    url: String,
+    filename: String,
+}
+
+async fn start_item_download(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Path(id): Path<String>,
+) -> ApiResult<Json<DownloadLink>> {
+    validate_item_id(&id)?;
+    let media = media(&state, &user, Access::Read).await?;
+    let filename = media
+        .download_name(state.jellyfin_user(&user.username), &id)
+        .await
+        .map_err(|e| ApiError::Upstream("jellyfin", e))?
+        .ok_or_else(|| ApiError::Denied("Download isn't available for this item.".into()))?;
+    let token = media
+        .issue_download(user.username, user.session_id, id)
+        .await;
+    Ok(Json(DownloadLink {
+        url: format!("/tv/file/{token}"),
+        filename,
+    }))
+}
+
+async fn item_download(
+    State(state): State<AppState>,
+    Path(token): Path<String>,
+    headers: axum::http::HeaderMap,
+) -> ApiResult<axum::response::Response> {
+    use axum::http::header;
+    for connection in state.medias.values() {
+        let Some(ticket) = connection.download_ticket(&token).await else {
+            continue;
+        };
+        if !state
+            .media_for(&ticket.username)
+            .is_some_and(|media| Arc::ptr_eq(media, connection))
+        {
+            return Err(ApiError::NotFound);
+        }
+        let session_exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM sessions WHERE id = ? AND username = ?)",
+        )
+        .bind(ticket.session_id)
+        .bind(&ticket.username)
+        .fetch_one(&state.db)
+        .await?;
+        if !session_exists {
+            return Err(ApiError::NotFound);
+        }
+        crate::access::require(&state, &ticket.username, Tab::Tv, Access::Read).await?;
+        let range = headers
+            .get(header::RANGE)
+            .and_then(|value| value.to_str().ok());
+        let (upstream, filename) = connection
+            .original_file(state.jellyfin_user(&ticket.username), &ticket.item, range)
+            .await
+            .map_err(|e| ApiError::Upstream("jellyfin", e))?
+            .ok_or(ApiError::NotFound)?;
+        let status = upstream.status();
+        if !(status.is_success() || status == StatusCode::RANGE_NOT_SATISFIABLE) {
+            return Err(ApiError::Upstream(
+                "jellyfin",
+                anyhow::anyhow!("Jellyfin answered {status}"),
+            ));
+        }
+        return file_response(upstream, Some(&filename))
+            .map_err(|e| ApiError::Upstream("jellyfin", e.into()));
+    }
+    Err(ApiError::NotFound)
+}
+
+async fn download_details(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Path(id): Path<i64>,
+) -> ApiResult<Json<crate::connectors::media::DownloadDetails>> {
+    let media = media(&state, &user, Access::Read).await?;
+    Ok(Json(
+        media
+            .download_details(id)
+            .await
+            .map_err(|e| ApiError::Upstream("transmission", e))?
+            .ok_or(ApiError::NotFound)?,
+    ))
+}
+
+async fn request_details(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Path(id): Path<i64>,
+) -> ApiResult<Json<crate::connectors::media::RequestDetails>> {
+    let media = media(&state, &user, Access::Read).await?;
+    Ok(Json(
+        media
+            .request_details(state.jellyfin_user(&user.username), id)
+            .await
+            .map_err(|e| ApiError::Upstream("seerr", e))?
+            .ok_or(ApiError::NotFound)?,
+    ))
+}
+
+async fn cancel_request(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Path(id): Path<i64>,
+) -> ApiResult<StatusCode> {
+    let media = media(&state, &user, Access::Write).await?;
+    let cancelled = media
+        .cancel_request(state.jellyfin_user(&user.username), id)
+        .await
+        .map_err(|e| match e.downcast::<Refused>() {
+            Ok(refused) => ApiError::Denied(refused.0),
+            Err(error) => ApiError::Upstream("seerr", error),
+        })?;
+    if !cancelled {
+        return Err(ApiError::Denied(
+            "Only your own pending requests can be cancelled.".into(),
+        ));
+    }
+    state.snapshot_changed(&user.username, "tv").await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+fn validate_item_id(id: &str) -> ApiResult<()> {
+    if !crate::connectors::media::play::valid_item(id) {
+        return Err(ApiError::BadRequest("Invalid item id.".into()));
+    }
+    Ok(())
 }
 
 /// Outside `/api/v1`: players can't send a bearer token, the stream token
 /// in the path is the permission.
 pub fn stream_routes() -> Router<AppState> {
-    Router::new().route("/tv/stream/{token}/{*path}", get(stream))
+    Router::new()
+        .route("/tv/stream/{token}/{*path}", get(stream))
+        .route("/tv/file/{token}", get(item_download))
 }
 
 async fn media(state: &AppState, user: &CurrentUser, need: Access) -> ApiResult<Arc<Media>> {
@@ -228,9 +385,7 @@ async fn play(
     user: CurrentUser,
     Json(req): Json<PlayRequest>,
 ) -> ApiResult<Json<crate::connectors::media::play::Playback>> {
-    if !crate::connectors::media::play::valid_item(&req.item_id) {
-        return Err(ApiError::BadRequest("Invalid item id.".into()));
-    }
+    validate_item_id(&req.item_id)?;
     let media = media(&state, &user, Access::Read).await?;
     let playback = media
         .start(
@@ -314,9 +469,15 @@ async fn stream(
             tracing::warn!(error = %format!("{e:#}"), "stream failed");
             StatusCode::BAD_GATEWAY
         })?;
-    let status =
-        StatusCode::from_u16(upstream.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
-    let mut response = axum::response::Response::builder().status(status);
+    file_response(upstream, None).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+fn file_response(
+    upstream: reqwest::Response,
+    filename: Option<&str>,
+) -> Result<axum::response::Response, axum::http::Error> {
+    use axum::http::header;
+    let mut response = axum::response::Response::builder().status(upstream.status());
     for name in [
         header::CONTENT_TYPE,
         header::CONTENT_LENGTH,
@@ -330,8 +491,19 @@ async fn stream(
             response = response.header(name, value);
         }
     }
+    if let Some(filename) = filename {
+        let encoded: String = url::form_urlencoded::byte_serialize(filename.as_bytes()).collect();
+        response = response
+            .header(
+                header::CONTENT_DISPOSITION,
+                format!(
+                    "attachment; filename*=UTF-8''{}",
+                    encoded.replace('+', "%20")
+                ),
+            )
+            .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+            .header(header::REFERRER_POLICY, "no-referrer");
+    }
     response = response.header(header::CACHE_CONTROL, "private, no-store");
-    response
-        .body(axum::body::Body::from_stream(upstream.bytes_stream()))
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    response.body(axum::body::Body::from_stream(upstream.bytes_stream()))
 }
