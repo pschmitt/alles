@@ -102,22 +102,15 @@ internal data class UrlButton(val label: String = "", val url: String = "")
 @Composable
 internal fun NotificationComposer(
     draft: NotificationDraft,
-    devices: List<NotificationDevice>,
-    onExpand: () -> Unit,
+    onChooseLink: ((String) -> Unit) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    TextButton(
-        onClick = {
-            expanded = !expanded
-            if (expanded) onExpand()
-        }
-    ) {
+    TextButton(onClick = { expanded = !expanded }) {
         Text(if (expanded) "Hide notification options" else "Notification options")
     }
     if (!expanded) return
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        NotificationTargetPicker(draft.target, devices) { draft.target = it }
-        NotificationField("Open URL on tap", draft.url, 2000) { draft.url = it }
+        NotificationUrlField("Open URL on tap", draft.url, onChooseLink) { draft.url = it }
         NotificationField("Android channel ID", draft.channel, 64) { draft.channel = it }
         NotificationField("Replacement tag", draft.tag, 100) { draft.tag = it }
         SelectNotificationOption(
@@ -141,7 +134,9 @@ internal fun NotificationComposer(
                 draft.buttons = draft.buttons.toMutableList().apply { set(index, next) }
             }
             NotificationField("Button label", button.label, 40) { replace(button.copy(label = it)) }
-            NotificationField("Button URL", button.url, 2000) { replace(button.copy(url = it)) }
+            NotificationUrlField("Button URL", button.url, onChooseLink) {
+                replace(button.copy(url = it))
+            }
             TextButton(
                 onClick = {
                     draft.buttons = draft.buttons.toMutableList().apply { removeAt(index) }
@@ -198,7 +193,7 @@ private fun deviceTarget(device: NotificationDevice): DeviceTarget {
 }
 
 @Composable
-private fun NotificationTargetPicker(
+internal fun NotificationTargetPicker(
     selected: String,
     devices: List<NotificationDevice>,
     onSelect: (String) -> Unit,
@@ -292,6 +287,19 @@ private fun DeviceTargetContent(target: DeviceTarget, modifier: Modifier = Modif
                 Text(it, color = Alles.Muted, style = MaterialTheme.typography.labelSmall)
             }
         }
+    }
+}
+
+@Composable
+private fun NotificationUrlField(
+    label: String,
+    value: String,
+    onChooseLink: ((String) -> Unit) -> Unit,
+    onChange: (String) -> Unit,
+) {
+    Column {
+        NotificationField(label, value, 2000, onChange = onChange)
+        TextButton(onClick = { onChooseLink(onChange) }) { Text("Choose Alles page") }
     }
 }
 

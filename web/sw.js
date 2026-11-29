@@ -125,15 +125,20 @@ self.addEventListener("push", event => {
 // need the signed-in app open it with the command in the address; app.js runs
 // it, because only the page holds the session token.
 const commands = new Set(["update_app", "open_url", "run_shortcut", "complete_task"]);
-const appPath = url => {
-  const link = typeof url === "string" && url.match(/^alles:\/\/([a-z]+)(\/[^?#]*)?/);
+// Keep this mapping in step with app.js for foreground notification clicks.
+function appPath(url) {
+  const link = typeof url === "string" && url.match(/^alles:\/\/([a-z]+)(\/[a-z0-9/-]+)?\/?(?:[?#].*)?$/i);
   if (!link) return null;
-  const [, host, rest = ""] = link;
-  if (host === "chat") return `/chat${rest}`;
-  if (["tasks", "home", "admin", "settings"].includes(host)) return `/${host}`;
+  const [, name, rest = ""] = link;
+  const host = name.toLowerCase();
+  if (host === "home" || host === "today") return "/";
+  if (host === "location") return "/settings";
   if (host === "update") return "/?action=update_app";
+  if (["tasks", "chat", "tv"].includes(host)) return `/${host}${rest.replace(/\/$/, "")}`;
+  if (["admin", "settings"].includes(host)) return `/${host}`;
   return "/";
-};
+}
+
 self.addEventListener("notificationclick", event => {
   event.notification.close();
   const {url, actions = [], dismissAt} = event.notification.data ?? {};

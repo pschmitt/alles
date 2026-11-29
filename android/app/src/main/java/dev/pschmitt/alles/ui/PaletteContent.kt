@@ -124,6 +124,7 @@ fun paletteItems(
                     .joinToString(" · "),
                 if (item.kind == "series") Icons.Rounded.Tv else Icons.Rounded.Movie,
                 art = item.poster ?: item.thumb,
+                link = "alles://tv/items/${item.seriesId ?: item.id}",
                 always = true,
             ) {
                 if (item.playable) actions.playTv(item) else actions.openUrl(item.url)
@@ -194,7 +195,16 @@ fun paletteItems(
         if (user?.admin == true) add(Triple(Tab.Admin, Icons.Rounded.Shield, "Admin"))
     }
     pages.forEach { (tab, icon, title) ->
-        items += PaletteItem(PaletteKind.Page, title, "Go to $title", icon) { actions.go(tab) }
+        items +=
+            PaletteItem(
+                PaletteKind.Page,
+                title,
+                "Go to $title",
+                icon,
+                link = "alles://${if (tab == Tab.Today) "home" else tab.route}",
+            ) {
+                actions.go(tab)
+            }
     }
     items +=
         PaletteItem(
@@ -202,6 +212,7 @@ fun paletteItems(
             "Settings",
             "Account, notifications, updates",
             Icons.Rounded.Settings,
+            link = "alles://settings",
         ) {
             actions.settings()
         }
@@ -226,7 +237,7 @@ fun paletteItems(
 
     val today = LocalDate.now().toString()
     snapshot
-        ?.tasks
+        ?.let { it.tasks + it.groceries.orEmpty() }
         ?.filter { it.id !in state.pendingTaskIds }
         ?.forEach { task ->
             val overdue = (task.due?.date?.take(10) ?: today) < today
@@ -249,6 +260,7 @@ fun paletteItems(
                             else -> Alles.TextSoft
                         },
                     keywords = task.description,
+                    link = "alles://tasks/${task.id}",
                     badge = if (overdue) "overdue" else null,
                 ) {
                     actions.openTask(task.id)
@@ -263,6 +275,7 @@ fun paletteItems(
                 chat.title.ifBlank { "Untitled" },
                 "Hermes · ${format.format(Date(chat.updatedAt))}",
                 Icons.Rounded.ChatBubble,
+                link = "alles://chat/${chat.id}",
             ) {
                 actions.openChat(chat.id)
             }

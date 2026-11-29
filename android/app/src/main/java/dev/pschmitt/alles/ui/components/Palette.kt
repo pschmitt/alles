@@ -155,6 +155,7 @@ data class PaletteItem(
     val badge: String? = null,
     /** Shown whatever the query (the typed "Add …" and "Ask …" actions). */
     val always: Boolean = false,
+    val link: String? = null,
     val onRun: () -> Unit,
 )
 
@@ -169,6 +170,7 @@ fun CommandPalette(
     items: (String) -> List<PaletteItem>,
     onDismiss: () -> Unit,
     onQuery: (String) -> Unit = {},
+    searchHint: String = "Search tiles, tasks, chats, people, actions…",
 ) {
     var query by remember { mutableStateOf("") }
     LaunchedEffect(query) { onQuery(query) }
@@ -257,7 +259,7 @@ fun CommandPalette(
                     Box(Modifier.weight(1f)) {
                         if (query.isEmpty()) {
                             Text(
-                                "Search tiles, tasks, chats, people, actions…",
+                                searchHint,
                                 color = Alles.Muted,
                             )
                         }

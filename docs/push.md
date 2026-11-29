@@ -66,12 +66,21 @@ Use an HTTPS URL or an `alles://` link.
   keeps the default delivery to all devices of the selected users.
 
 Admins can use `GET /api/v1/admin/notify/devices` and
-`POST /api/v1/admin/notify` with their session token. **Notification options**
-in Admin on Android and web offers the device selector and URL buttons.
+`POST /api/v1/admin/notify` with their session token. In Admin on web and
+Android, choose a **Recipient** and **Send to** in the notification form.
+The location request form has its own **Recipient** picker.
+**Notification options** contains the tap destination and URL buttons.
 The picker shows browser logos for recognized web sessions and a last-seen
 time and short ID for each device. Existing web sessions acquire a browser
 family when they next use the API.
 The Admin endpoint requires a user selection or at least one device ID.
+
+### Link to Alles
+
+Next to **Open URL on tap** or a **Button URL**, choose **Choose Alles page**.
+Search pages, tasks, chats, or TV titles, then select a result to insert its
+`alles://` link. External HTTPS URLs still work in those fields. A link opens
+with the recipient’s own account and permissions.
 
 ### Delivery and display options
 

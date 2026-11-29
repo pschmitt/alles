@@ -190,6 +190,8 @@ fun TvScreen(
     write: Boolean,
     searchQuery: String?,
     searchRequest: Int,
+    detailRequest: String? = null,
+    onDetailHandled: () -> Unit = {},
     onMessage: (String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -279,6 +281,13 @@ fun TvScreen(
     var selectedDetail by rememberSaveable { mutableStateOf<String?>(null) }
     var parentDetail by rememberSaveable { mutableStateOf<String?>(null) }
     var detailRevision by remember { mutableStateOf(0) }
+    LaunchedEffect(detailRequest) {
+        if (detailRequest != null) {
+            parentDetail = null
+            selectedDetail = detailRequest
+            onDetailHandled()
+        }
+    }
 
     fun control(item: TvDownload, command: String) {
         scope.launch {

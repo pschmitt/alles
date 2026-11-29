@@ -221,7 +221,6 @@ let serverDown = false;
 const online = () => navigator.onLine && !serverDown;
 let firstToday = true;
 let composingChat = false;
-let selectedRecipient;
 let managedUser;
 let openTaskId;
 let pendingChatMessage;
@@ -2620,7 +2619,7 @@ function notificationDeviceIcon(brand) {
   return mark;
 }
 
-function notificationDevicePicker() {
+function adminChoicePicker(fieldLabel, mark, {unavailable, groupAt, groupTitle, onSelect} = {}) {
   const wrap = node("div", null, "field notification-target");
   const trigger = node("button", null, "device-trigger");
   trigger.type = "button";
@@ -2629,22 +2628,22 @@ function notificationDevicePicker() {
   const menu = node("div", null, "device-menu");
   menu.setAttribute("popover", "auto");
   menu.setAttribute("role", "menu");
-  menu.setAttribute("aria-label", "Send to");
+  menu.setAttribute("aria-label", fieldLabel);
   trigger.popoverTargetElement = menu;
-  wrap.append(node("span", "Send to"), trigger, menu);
+  wrap.append(node("span", fieldLabel), trigger, menu);
   let selected = "";
-  let options = notificationPlatforms;
+  let options = [];
   let positionListeners;
 
   const render = () => {
-    const choice = options.find(item => item.id === selected) ?? {title: "Device unavailable", brand: "web"};
-    trigger.replaceChildren(notificationDeviceIcon(choice.brand), node("span", choice.title, "device-title"), icon("down"));
-    trigger.setAttribute("aria-label", `Send to: ${choice.title}`);
+    const choice = options.find(item => item.id === selected) ?? {title: unavailable ?? "Choose a recipient", brand: "web"};
+    trigger.replaceChildren(mark(choice), node("span", choice.title, "device-title"), icon("down"));
+    trigger.setAttribute("aria-label", `${fieldLabel}: ${choice.title}`);
     const focused = document.activeElement?.dataset.device;
     menu.replaceChildren();
     options.forEach((item, index) => {
-      if (index === notificationPlatforms.length) {
-        const group = node("div", "Individual devices", "device-group");
+      if (index === groupAt) {
+        const group = node("div", groupTitle, "device-group");
         group.setAttribute("role", "presentation");
         menu.append(group);
       }
@@ -2657,10 +2656,11 @@ function notificationDevicePicker() {
       const label = node("span", null, "device-label");
       label.append(node("strong", item.title));
       if (item.detail) label.append(node("small", item.detail));
-      row.append(notificationDeviceIcon(item.brand), label);
+      row.append(mark(item), label);
       if (item.id === selected) row.append(icon("check"));
       row.onclick = () => {
         selected = item.id;
+        onSelect?.(selected);
         menu.hidePopover();
         render();
         trigger.focus();
@@ -2729,27 +2729,61 @@ function notificationDevicePicker() {
     }
     event.preventDefault();
   };
-  render();
   return {
     wrap,
     value: () => selected,
-    reset: () => { selected = ""; render(); },
-    update: devices => {
-      options = [...notificationPlatforms, ...devices.map(device => {
-        const seen = new Date(device.lastSeenAt).toLocaleString(undefined, {dateStyle: "short", timeStyle: "short"});
-        return {
-          id: device.id,
-          title: deviceBrowserNames[device.browser] ?? device.name,
-          brand: device.type === "android" ? "android" : device.browser ?? "web",
-          detail: `${seen} · ${device.id.slice(-4)}`,
-        };
-      })];
+    update: (choices, selection = selected) => {
+      options = choices;
+      selected = selection;
       render();
     },
   };
 }
 
-function advancedNotification(recipient) {
+function notificationDevicePicker() {
+  const picker = adminChoicePicker("Send to", item => notificationDeviceIcon(item.brand), {
+    unavailable: "Device unavailable", groupAt: notificationPlatforms.length, groupTitle: "Individual devices",
+  });
+  picker.update(notificationPlatforms);
+  return {
+    ...picker,
+    update: (devices, selection) => picker.update([...notificationPlatforms, ...devices.map(device => {
+      const seen = new Date(device.lastSeenAt).toLocaleString(undefined, {dateStyle: "short", timeStyle: "short"});
+      return {
+        id: device.id,
+        title: deviceBrowserNames[device.browser] ?? device.name,
+        brand: device.type === "android" ? "android" : device.browser ?? "web",
+        detail: `${seen} · ${device.id.slice(-4)}`,
+      };
+    })], selection),
+  };
+}
+
+function adminRecipientPicker(preference, onChange) {
+  const choices = recipients.map(person => ({
+    id: person.username, title: person.displayName, avatar: person.avatar,
+  }));
+  const saved = read(key(preference), read(key("recipient"), null));
+  const picker = adminChoicePicker("Recipient",
+    item => face(node("span", null, "recipient-mark"), item.title, item.avatar),
+    {onSelect: username => { write(preference, username); onChange?.(); }});
+  picker.update(choices, choices.some(item => item.id === saved) ? saved : choices[0]?.id);
+  return picker;
+}
+
+function notificationUrlField(container, label, required = false) {
+  const row = node("div", null, "notification-url");
+  const field = node("label", null, "field");
+  const input = node("input");
+  input.maxLength = 2000;
+  input.required = required;
+  field.append(node("span", label), input);
+  row.append(field, button("Choose Alles page", () => openPalette(url => { input.value = url; }), "button", "search"));
+  container.append(row);
+  return input;
+}
+
+function advancedNotification(target) {
   const section = node("details", null, "notification-options");
   section.append(node("summary", "Notification options"));
   const field = (label, control) => {
@@ -2769,17 +2803,7 @@ function advancedNotification(recipient) {
     for (const [value, title] of choices) control.add(new Option(title, value));
     return field(label, control);
   };
-  const target = notificationDevicePicker();
-  section.append(target.wrap);
-  let devices;
-  const updateTarget = () => target.update((devices ?? []).filter(device => device.username === recipient()));
-  section.addEventListener("toggle", () => {
-    if (section.open) void run(async () => {
-      devices = await json("/admin/notify/devices");
-      updateTarget();
-    });
-  });
-  const url = input("Open URL on tap", 2000);
+  const url = notificationUrlField(section, "Open URL on tap");
   const channel = input("Android channel ID", 64);
   channel.pattern = "[a-z0-9-]{1,64}";
   const tag = input("Replacement tag", 100);
@@ -2809,14 +2833,13 @@ function advancedNotification(recipient) {
   const add = button("Add URL button", () => {
     const row = node("fieldset");
     row.append(node("legend", "URL button"));
-    const name = node("input"), destination = node("input");
-    for (const [label, control, limit] of [["Button label", name, 40], ["Button URL", destination, 2000]]) {
-      const wrap = node("label", null, "field");
-      control.required = true;
-      control.maxLength = limit;
-      wrap.append(node("span", label), control);
-      row.append(wrap);
-    }
+    const name = node("input");
+    const label = node("label", null, "field");
+    name.required = true;
+    name.maxLength = 40;
+    label.append(node("span", "Button label"), name);
+    row.append(label);
+    const destination = notificationUrlField(row, "Button URL", true);
     const entry = {name, destination};
     rows.push(entry);
     row.append(button("Remove button", () => {
@@ -2831,8 +2854,7 @@ function advancedNotification(recipient) {
   section.append(buttons, add);
   return {
     section,
-    updateTarget: () => { target.reset(); updateTarget(); },
-    reset: () => { rows.length = 0; buttons.replaceChildren(); add.disabled = false; target.reset(); section.open = false; },
+    reset: () => { rows.length = 0; buttons.replaceChildren(); add.disabled = false; section.open = false; },
     values: () => {
       if (renotify.checked && !tag.value.trim()) throw new Error("Add a replacement tag to repeat alerts.");
       const options = {
@@ -2869,25 +2891,14 @@ function renderAdmin() {
     panel.append(empty("users", "No recipients.", "Add users to the server's users file to message them."));
     return;
   }
-  selectedRecipient ??= read(key("recipient"), undefined);
-  if (!recipients.some(item => item.username === selectedRecipient)) selectedRecipient = recipients[0].username;
-
-  const advanced = advancedNotification(() => selectedRecipient);
-  const picker = node("fieldset", null, "recipients");
-  picker.append(node("legend", "Recipient"));
-  for (const recipient of recipients) {
-    const label = node("label", null, "recipient");
-    const radio = node("input");
-    radio.type = "radio";
-    radio.name = "recipient";
-    radio.value = recipient.username;
-    radio.checked = recipient.username === selectedRecipient;
-    radio.onchange = () => { selectedRecipient = radio.value; write("recipient", selectedRecipient); advanced.updateTarget(); };
-    const chip = node("span", null, "chip");
-    chip.append(face(node("span", null, "face"), recipient.displayName, recipient.avatar), node("span", recipient.displayName));
-    label.append(radio, chip);
-    picker.append(label);
-  }
+  const target = notificationDevicePicker();
+  let devices = [];
+  const updateDevices = selection => target.update(
+    devices.filter(device => device.username === notifyRecipient.value()), selection);
+  const notifyRecipient = adminRecipientPicker("notifyRecipient", () => updateDevices(""));
+  const locateRecipient = adminRecipientPicker("locateRecipient");
+  const advanced = advancedNotification(target);
+  void json("/admin/notify/devices").then(list => { devices = list; updateDevices(); }).catch(() => {});
 
   const notify = node("section", null, "panel");
   notify.dataset.slot = "sky";
@@ -2895,6 +2906,7 @@ function renderAdmin() {
   notifyTitle.append(icon("bell"), document.createTextNode("Send a notification"));
   notify.append(notifyTitle, node("p", "Sends to all of the recipient’s devices by default."));
   const form = node("form");
+  form.append(notifyRecipient.wrap, target.wrap);
   const title = node("input");
   const body = node("textarea");
   for (const [field, label, max, placeholder] of [[title, "Title", 200, "Dinner is ready"], [body, "Message", 2000, "Optional details"]]) {
@@ -2911,11 +2923,12 @@ function renderAdmin() {
   form.onsubmit = event => {
     event.preventDefault();
     void run(async () => {
-      const recipient = selectedRecipient;
+      const recipient = notifyRecipient.value();
       const details = advanced.values();
       await api("/admin/notify", {method: "POST", body: {users: [recipient], title: title.value.trim(), body: body.value, ...details}});
       form.reset();
       advanced.reset();
+      updateDevices("");
       toast(`Notification sent to ${displayName(recipient)}`);
     }, send);
   };
@@ -2926,9 +2939,10 @@ function renderAdmin() {
   const locateTitle = node("h2");
   locateTitle.append(icon("pin"), document.createTextNode("Ask for a location"));
   locate.append(locateTitle, node("p", "Alles for Android answers automatically when sharing is turned on. Requests expire after 15 minutes."));
-  locate.append(button("Request location", async () => {
-    await api("/admin/location", {method: "POST", body: {recipient: selectedRecipient}});
-    toast(`Location requested from ${displayName(selectedRecipient)}`, "info");
+  locate.append(locateRecipient.wrap, button("Request location", async () => {
+    const recipient = locateRecipient.value();
+    await api("/admin/location", {method: "POST", body: {recipient}});
+    toast(`Location requested from ${displayName(recipient)}`, "info");
     await refreshRequests();
   }, "button primary", "crosshair"));
   const list = node("div", null, "requests");
@@ -2958,7 +2972,7 @@ function renderAdmin() {
     impersonate.append(button(`Impersonate ${recipient.displayName}`, () => startImpersonating(recipient), "button"));
   }
   panels.append(notify, locate, manage, impersonate);
-  panel.append(picker, panels);
+  panel.append(panels);
   renderSent();
 }
 const displayName = user => recipients.find(item => item.username === user)?.displayName ?? user;
@@ -3804,7 +3818,7 @@ function paletteItems(query) {
   const pages = [["/", "home", "Home"], ...tabIds.filter(id => tabInfo(id)).map(id => [`/${id}`, tabIcons[id], tabLabels[id]]), ["/settings", "sun", "Settings"]];
   if (user?.admin) pages.push(["/admin", "shield", "Admin"]);
   for (const [path, iconName, title] of pages) {
-    add("page", {icon: iconName, title, sub: path === "/settings" ? "Account, notifications, phones" : `Go to ${title}`,
+    add("page", {icon: iconName, title, link: `alles://${path === "/" ? "home" : path.slice(1)}`, sub: path === "/settings" ? "Account, notifications, phones" : `Go to ${title}`,
       run: () => { setRoute(path); void run(renderRoute); }});
   }
 
@@ -3820,7 +3834,7 @@ function paletteItems(query) {
     for (const item of pal.library.items) {
       const kind = {movie: "Movie", series: "Show", episode: "Episode"}[item.kind] ?? "Video";
       add("media", {icon: item.kind === "series" ? "tv" : "film", art: item.poster ?? item.thumb, always: true,
-        title: item.title, sub: [item.subtitle, kind, item.progress ? `${Math.round(item.progress * 100)}% watched` : ""].filter(Boolean).join(" · "),
+        title: item.title, link: `alles://tv/items/${item.seriesId ?? item.id}`, sub: [item.subtitle, kind, item.progress ? `${Math.round(item.progress * 100)}% watched` : ""].filter(Boolean).join(" · "),
         run: () => playable(item) ? void run(() => playItem(item)) : openExternal(item.url),
         alt: {label: "open in Jellyfin", run: () => openExternal(item.url)}});
     }
@@ -3829,14 +3843,14 @@ function paletteItems(query) {
   const closing = queuedTaskIds();
   for (const task of [...(snapshot?.tasks ?? []), ...(snapshot?.groceries ?? [])]) {
     if (closing.has(task.id)) continue;
-    add("task", {icon: "tasks", title: task.content, sub: [dueLabel(task.due), ...(task.labels ?? []).map(label => `@${label}`), task.commentCount ? `${task.commentCount} comments` : ""].filter(Boolean).join(" · "),
+    add("task", {icon: "tasks", title: task.content, link: `alles://tasks/${task.id}`, sub: [dueLabel(task.due), ...(task.labels ?? []).map(label => `@${label}`), task.commentCount ? `${task.commentCount} comments` : ""].filter(Boolean).join(" · "),
       kw: task.description ?? "", priority: task.priority, overdue: isOverdue(task),
       run: () => { setRoute(`/tasks/${task.id}`); void run(renderRoute); },
       alt: {label: "complete", run: () => { enqueue("task_close", {taskId: task.id}); }}});
   }
 
   for (const chat of read(key("conversations"), []).slice(0, 30)) {
-    add("chat", {icon: "chat", title: chat.title || "Untitled", sub: `Hermes · ${shortDate(chat.updatedAt)}`,
+    add("chat", {icon: "chat", title: chat.title || "Untitled", link: `alles://chat/${chat.id}`, sub: `Hermes · ${shortDate(chat.updatedAt)}`,
       run: () => { setRoute(`/chat/${chat.id}`); void run(renderRoute); }});
   }
 
@@ -3864,7 +3878,7 @@ function paletteItems(query) {
 // Every word must appear; titles that start with the words rank first.
 function palCompute() {
   const words = pal.q.toLowerCase().split(/\s+/).filter(Boolean);
-  pal.items = paletteItems(pal.q);
+  pal.items = paletteItems(pal.q).filter(item => !pal.linkTarget || item.link);
   const scored = [];
   for (const item of pal.items) {
     if (item.always) { scored.push({item, score: 1000}); continue; }
@@ -3970,7 +3984,7 @@ function palRender() {
 }
 function palFoot() {
   const item = pal.flat[pal.active];
-  $("#pal-alt").hidden = !item?.alt;
+  $("#pal-alt").hidden = !!pal.linkTarget || !item?.alt;
   if (item?.alt) $("#pal-alt-label").textContent = item.alt.label;
   $("#pal-input").setAttribute("aria-activedescendant", item ? `pal-${pal.active}` : "");
 }
@@ -3983,20 +3997,33 @@ function palSetActive(index, scroll = true) {
 }
 function palRun(item, alt = false) {
   if (!item) return;
+  const chooseLink = pal.linkTarget;
+  if (chooseLink) {
+    $("#palette").close();
+    chooseLink(item.link);
+    return;
+  }
   const action = alt ? item.alt?.run : item.run;
   if (!action) return;
   $("#palette").close();
   setTimeout(() => void action(), 0);
 }
-function openPalette() {
+function openPalette(chooseLink = null) {
   if (!token || $("#app").hidden) return;
   const dialog = $("#palette");
   if (dialog.open) return;
   document.querySelector("dialog.sheet[open]")?.close();
   $("#account-menu").hidePopover?.();
+  pal.linkTarget = chooseLink;
+  dialog.setAttribute("aria-label", chooseLink ? "Choose Alles page" : "Search everything");
+  const input = $("#pal-input");
+  input.placeholder = chooseLink ? "Search pages, tasks, chats, TV…" : "Search tiles, tasks, chats, people, actions…";
+  input.setAttribute("aria-label", chooseLink ? "Search Alles destinations" : "Search everything");
+  const enterLabel = $("#pal-enter-label");
+  if (enterLabel) enterLabel.textContent = chooseLink ? "select" : "open";
   pal.q = "";
   pal.scope = "all";
-  $("#pal-input").value = "";
+  input.value = "";
   palCompute();
   palRender();
   dialog.showModal();
@@ -4035,7 +4062,8 @@ function setUpPalette() {
     if (row && Number(row.dataset.index) !== pal.active) palSetActive(Number(row.dataset.index), false);
   });
   dialog.addEventListener("click", event => { if (event.target === dialog) dialog.close(); });
-  $("#search").onclick = openPalette;
+  dialog.addEventListener("close", () => { if (!dialog.open) pal.linkTarget = null; });
+  $("#search").onclick = () => openPalette();
   // Ctrl+K / Cmd+K from anywhere, also while typing.
   window.addEventListener("keydown", event => {
     if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "k") return;
@@ -4315,6 +4343,20 @@ const offlineNotice = (title = navigator.onLine ? "Can't reach Alles right now."
 
 /* ---------- Notification buttons ---------- */
 // The same commands as Alles for Android (push/NotificationActions.kt).
+// Keep this mapping in step with sw.js, where a notification can open a fresh tab.
+function notificationAppPath(url) {
+  const link = typeof url === "string" && url.match(/^alles:\/\/([a-z]+)(\/[a-z0-9/-]+)?\/?(?:[?#].*)?$/i);
+  if (!link) return null;
+  const [, name, rest = ""] = link;
+  const host = name.toLowerCase();
+  if (host === "home" || host === "today") return "/";
+  if (host === "location") return "/settings";
+  if (host === "update") return "/?action=update_app";
+  if (["tasks", "chat", "tv"].includes(host)) return `/${host}${rest.replace(/\/$/, "")}`;
+  if (["admin", "settings"].includes(host)) return `/${host}`;
+  return "/";
+}
+
 async function runCommand(command, args = {}) {
   if (command === "update_app") {
     const registration = await navigator.serviceWorker?.getRegistration();
@@ -4324,8 +4366,9 @@ async function runCommand(command, args = {}) {
     else setTimeout(() => location.reload(), 600);
   } else if (command === "open_url") {
     const url = args.url ?? "";
-    const path = url.startsWith("alles://") ? `/${url.slice("alles://".length)}` : null;
-    if (path) { setRoute(path.replace(/^\/location.*/, "/settings")); void run(renderRoute); }
+    const path = notificationAppPath(url);
+    if (path === "/?action=update_app") return runCommand("update_app");
+    if (path) { setRoute(path); void run(renderRoute); }
     else if (url.startsWith("https://")) window.open(url, "_blank", "noopener");
   } else if (command === "run_shortcut" && args.shortcutId) {
     enqueue("run_shortcut", {shortcutId: args.shortcutId});

@@ -196,6 +196,7 @@ private fun Main(
     }
     var tvSearch by remember { mutableStateOf<String?>(null) }
     var tvSearchRequest by remember { mutableStateOf(0) }
+    var tvDetailRequest by rememberSaveable { mutableStateOf<String?>(null) }
     val tv by repository.tv.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) { repository.messages.collect { snackbar.showSnackbar(it) } }
@@ -214,6 +215,8 @@ private fun Main(
     var showUpdate by rememberSaveable { mutableStateOf(false) }
     var openTaskId by rememberSaveable { mutableStateOf<String?>(null) }
     var showPalette by rememberSaveable { mutableStateOf(false) }
+    var notificationLinkTarget by remember { mutableStateOf<((String) -> Unit)?>(null) }
+    val paletteOpen = showPalette || notificationLinkTarget != null
     var editHomeRequest by remember { mutableStateOf(0) }
     var manageRequest by remember { mutableStateOf<String?>(null) }
     val conversations by
@@ -228,9 +231,9 @@ private fun Main(
     // Library hits for the palette query: the query they answer, and the items.
     var paletteQuery by remember { mutableStateOf("") }
     var library by remember { mutableStateOf<Pair<String, List<TvItem>>?>(null) }
-    LaunchedEffect(paletteQuery, showPalette) {
+    LaunchedEffect(paletteQuery, paletteOpen) {
         val q = paletteQuery.trim()
-        if (!showPalette || q.length < 2 || snapshot.tabInfo("tv") == null || !state.online)
+        if (!paletteOpen || q.length < 2 || snapshot.tabInfo("tv") == null || !state.online)
             return@LaunchedEffect
         if (library?.first == q) return@LaunchedEffect
         delay(250)
@@ -324,22 +327,34 @@ private fun Main(
                 tab = Tab.Admin
             },
         )
-    if (showPalette) {
+    if (paletteOpen) {
+        val chooseLink = notificationLinkTarget
         CommandPalette(
             items = { query ->
                 val hits = library?.takeIf { it.first == query.trim() }?.second.orEmpty()
-                paletteItems(query, state, tv, hits, conversations, recipients, paletteActions)
+                val items =
+                    paletteItems(query, state, tv, hits, conversations, recipients, paletteActions)
+                if (chooseLink == null) items
+                else
+                    items.mapNotNull { item ->
+                        item.link?.let { url -> item.copy(onRun = { chooseLink(url) }) }
+                    }
             },
             onDismiss = {
                 showPalette = false
                 paletteQuery = ""
+                notificationLinkTarget = null
             },
             onQuery = { paletteQuery = it },
+            searchHint =
+                if (chooseLink == null) "Search tiles, tasks, chats, people, actions…"
+                else "Search pages, tasks, chats, TV…",
         )
     }
     val link by deepLink.collectAsStateWithLifecycle()
     LaunchedEffect(link) {
         val uri = link ?: return@LaunchedEffect
+        if (uri.host in setOf("chat", "tasks", "home", "today", "tv", "admin")) showSettings = false
         when (uri.host) {
             "chat" -> {
                 tab = Tab.Chat
@@ -351,8 +366,14 @@ private fun Main(
             }
             "home",
             "today" -> tab = Tab.Today
-            "tv" -> tab = Tab.Tv
-            "admin" -> tab = Tab.Admin
+            "tv" -> {
+                tvDetailRequest =
+                    uri.pathSegments.joinToString("/").takeIf {
+                        it.matches(Regex("(items|downloads|requests)/[0-9a-fA-F]+"))
+                    }
+                tab = Tab.Tv
+            }
+            "admin" -> if (snapshot == null || isAdmin) tab = Tab.Admin
             "update" -> showUpdate = true
             "location",
             "settings" -> showSettings = true
@@ -427,6 +448,9 @@ private fun Main(
                         me = state.snapshot?.user?.username.orEmpty(),
                         manageRequest = manageRequest,
                         onManageHandled = { manageRequest = null },
+                        onChooseLink = { target ->
+                            notificationLinkTarget = target
+                        },
                         onMessage = { scope.launch { snackbar.showSnackbar(it) } },
                         onOwnProfileChanged = { scope.launch { repository.refresh() } },
                         onImpersonate = onImpersonate,
@@ -446,6 +470,8 @@ private fun Main(
                         write = snapshot.canWrite("tv"),
                         searchQuery = tvSearch,
                         searchRequest = tvSearchRequest,
+                        detailRequest = tvDetailRequest,
+                        onDetailHandled = { tvDetailRequest = null },
                         onMessage = { scope.launch { snackbar.showSnackbar(it) } },
                     )
                 Tab.Tasks ->

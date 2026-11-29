@@ -53,6 +53,7 @@ class SessionStore(context: Context, private val temporary: Boolean = false) {
             remove(KEY_AUTO_LOCATION)
             remove(KEY_SETTINGS_DIRTY)
             remove(KEY_LAST_RECIPIENT)
+            remove(KEY_LOCATION_RECIPIENT)
             remove(KEY_TV)
         }
         _token.value = null
@@ -86,6 +87,10 @@ class SessionStore(context: Context, private val temporary: Boolean = false) {
     var lastRecipient: String?
         get() = prefs.getString(KEY_LAST_RECIPIENT, null)
         set(value) = prefs.edit { putString(KEY_LAST_RECIPIENT, value) }
+
+    var lastLocationRecipient: String?
+        get() = prefs.getString(KEY_LOCATION_RECIPIENT, null)
+        set(value) = prefs.edit { putString(KEY_LOCATION_RECIPIENT, value) }
 
     /** The last TV overview the server sent (JSON): the offline copy of the TV tab. */
     var tvCache: String?
@@ -165,6 +170,7 @@ class SessionStore(context: Context, private val temporary: Boolean = false) {
         const val KEY_PUSH_ENDPOINT = "push_endpoint"
         const val KEY_SETTINGS_DIRTY = "settings_dirty"
         const val KEY_LAST_RECIPIENT = "last_recipient"
+        const val KEY_LOCATION_RECIPIENT = "location_recipient"
         const val KEY_TV = "tv_overview"
     }
 }

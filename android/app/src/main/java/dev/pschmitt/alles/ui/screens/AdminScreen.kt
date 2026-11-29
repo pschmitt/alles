@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.graphics.drawable.GradientDrawable
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -12,7 +11,6 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,20 +25,24 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.GroupWork
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -74,7 +76,6 @@ import dev.pschmitt.alles.ui.components.Avatar
 import dev.pschmitt.alles.ui.components.AvatarEditor
 import dev.pschmitt.alles.ui.components.HomeEditor
 import dev.pschmitt.alles.ui.components.ManagedSettingsCard
-import dev.pschmitt.alles.ui.components.SectionLabel
 import dev.pschmitt.alles.ui.components.allesFieldColors
 import dev.pschmitt.alles.ui.components.pressable
 import dev.pschmitt.alles.ui.theme.Alles
@@ -101,12 +102,16 @@ fun AdminScreen(
     onMessage: (String) -> Unit,
     onOwnProfileChanged: () -> Unit,
     onImpersonate: suspend (String) -> Unit,
+    onChooseLink: ((String) -> Unit) -> Unit,
     manageRequest: String? = null,
     onManageHandled: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     var recipients by remember { mutableStateOf<List<Recipient>?>(null) }
-    var selected by rememberSaveable { mutableStateOf(session.lastRecipient) }
+    var notifyRecipient by rememberSaveable { mutableStateOf(session.lastRecipient) }
+    var locateRecipient by rememberSaveable {
+        mutableStateOf(session.lastLocationRecipient ?: session.lastRecipient)
+    }
     var sent by remember { mutableStateOf<List<SentLocation>>(emptyList()) }
     var managing by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(manageRequest) {
@@ -171,8 +176,20 @@ fun AdminScreen(
                 onMessage("Couldn't load the users. Pull down on Home and try again.")
                 emptyList()
             }
-        if (recipients.orEmpty().none { it.username == selected }) {
-            selected = recipients?.firstOrNull()?.username
+        val available = recipients.orEmpty()
+        if (available.none { it.username == notifyRecipient })
+            notifyRecipient = available.firstOrNull()?.username
+        if (available.none { it.username == locateRecipient })
+            locateRecipient = available.firstOrNull()?.username
+        locateRecipient?.let { session.lastLocationRecipient = it }
+    }
+    LaunchedEffect(Unit) {
+        try {
+            devices = api.notificationDevices()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            onMessage("Couldn't load individual devices")
         }
     }
     // Location answers arrive within seconds; poll while the tab is open.
@@ -201,22 +218,6 @@ fun AdminScreen(
                 )
             }
             item {
-                SectionLabel("Recipient")
-                Spacer(Modifier.height(10.dp))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                ) {
-                    recipients.orEmpty().forEach { recipient ->
-                        RecipientChip(recipient, recipient.username == selected) {
-                            draft.target = ""
-                            selected = recipient.username
-                            session.lastRecipient = recipient.username
-                        }
-                    }
-                }
-            }
-            item {
                 Panel(Icons.Rounded.GroupWork, Alles.Coral, "Impersonate a user") {
                     Text("Open Alles as another user on this device.", color = Alles.Muted)
                     recipients
@@ -236,6 +237,17 @@ fun AdminScreen(
                         color = Alles.Muted,
                         style = MaterialTheme.typography.bodyMedium,
                     )
+                    RecipientPicker(recipients.orEmpty(), notifyRecipient) {
+                        if (notifyRecipient != it) draft.target = ""
+                        notifyRecipient = it
+                        session.lastRecipient = it
+                    }
+                    NotificationTargetPicker(
+                        draft.target,
+                        devices.filter { it.username == notifyRecipient },
+                    ) {
+                        draft.target = it
+                    }
                     OutlinedTextField(
                         title,
                         { title = it.take(200) },
@@ -252,26 +264,13 @@ fun AdminScreen(
                         colors = allesFieldColors(),
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    NotificationComposer(
-                        draft,
-                        devices.filter { it.username == selected },
-                    ) {
-                        scope.launch {
-                            try {
-                                devices = api.notificationDevices()
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (_: Exception) {
-                                onMessage("Couldn't load individual devices")
-                            }
-                        }
-                    }
+                    NotificationComposer(draft, onChooseLink)
                     PrimaryButton(
                         Icons.AutoMirrored.Rounded.Send,
                         "Send notification",
-                        enabled = !sending && title.isNotBlank() && selected != null,
+                        enabled = !sending && title.isNotBlank() && notifyRecipient != null,
                     ) {
-                        val to = selected ?: return@PrimaryButton
+                        val to = notifyRecipient ?: return@PrimaryButton
                         sending = true
                         scope.launch {
                             try {
@@ -300,8 +299,16 @@ fun AdminScreen(
                         color = Alles.Muted,
                         style = MaterialTheme.typography.bodyMedium,
                     )
-                    PrimaryButton(Icons.Rounded.MyLocation, "Request location", selected != null) {
-                        val to = selected ?: return@PrimaryButton
+                    RecipientPicker(recipients.orEmpty(), locateRecipient) {
+                        locateRecipient = it
+                        session.lastLocationRecipient = it
+                    }
+                    PrimaryButton(
+                        Icons.Rounded.MyLocation,
+                        "Request location",
+                        locateRecipient != null,
+                    ) {
+                        val to = locateRecipient ?: return@PrimaryButton
                         scope.launch {
                             try {
                                 api.requestLocation(to)
@@ -495,20 +502,46 @@ private fun ManageScreen(
 }
 
 @Composable
-private fun RecipientChip(recipient: Recipient, selected: Boolean, onClick: () -> Unit) {
-    val border by animateColorAsState(if (selected) Alles.Lime else Alles.Outline, label = "chip")
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier =
-            Modifier.clip(CircleShape)
-                .border(BorderStroke(1.5.dp, border), CircleShape)
-                .background(if (selected) Alles.Lime.copy(alpha = 0.10f) else Color.Transparent)
-                .pressable(onClick = onClick, label = recipient.displayName)
-                .padding(start = 5.dp, end = 16.dp, top = 5.dp, bottom = 5.dp),
-    ) {
-        Avatar(recipient.displayName, recipient.avatar, 34.dp)
-        Spacer(Modifier.width(8.dp))
-        Text(recipient.displayName, color = Alles.Text, style = MaterialTheme.typography.labelLarge)
+private fun RecipientPicker(
+    recipients: List<Recipient>,
+    selected: String?,
+    onSelect: (String) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val recipient = recipients.firstOrNull { it.username == selected }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Recipient", style = MaterialTheme.typography.labelLarge)
+        Box {
+            OutlinedButton(
+                onClick = { expanded = true },
+                enabled = recipients.isNotEmpty(),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                recipient?.let {
+                    Avatar(it.displayName, it.avatar, 32.dp)
+                    Spacer(Modifier.width(10.dp))
+                }
+                Text(recipient?.displayName ?: "Choose a recipient", Modifier.weight(1f))
+                Icon(Icons.Rounded.KeyboardArrowDown, null)
+            }
+            DropdownMenu(expanded, { expanded = false }, containerColor = Alles.SurfaceHigh) {
+                for (choice in recipients) {
+                    DropdownMenuItem(
+                        text = { Text(choice.displayName) },
+                        leadingIcon = { Avatar(choice.displayName, choice.avatar, 32.dp) },
+                        trailingIcon = {
+                            if (choice.username == selected)
+                                Icon(Icons.Rounded.Check, "Selected", tint = Alles.Lime)
+                        },
+                        onClick = {
+                            expanded = false
+                            onSelect(choice.username)
+                        },
+                    )
+                }
+            }
+        }
     }
 }
 
