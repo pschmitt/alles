@@ -138,6 +138,15 @@ pub fn routes() -> Router<AppState> {
         .route("/settings", get(index))
         .route("/manage/{username}", get(index))
         .route(
+            "/crash.js",
+            get(|| async {
+                asset(
+                    "text/javascript; charset=utf-8",
+                    include_bytes!("../web/crash.js"),
+                )
+            }),
+        )
+        .route(
             "/app.js",
             get(|| async {
                 asset(

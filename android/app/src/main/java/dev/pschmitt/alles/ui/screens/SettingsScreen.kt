@@ -34,6 +34,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsOff
@@ -62,6 +63,8 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.pschmitt.alles.AllesApplication
 import dev.pschmitt.alles.BuildConfig
 import dev.pschmitt.alles.CrashReporting
+import dev.pschmitt.alles.CrashTrace
+import dev.pschmitt.alles.CrashTraceDialog
 import dev.pschmitt.alles.data.SessionStore
 import dev.pschmitt.alles.net.AllesApi
 import dev.pschmitt.alles.net.Me
@@ -106,6 +109,11 @@ fun SettingsScreen(
         onPauseOrDispose {}
     }
     if (showUpdates) UpdateDialog { showUpdates = false }
+    val lastCrash = remember { CrashTrace.latest(context) }
+    var showCrashTrace by remember { mutableStateOf(false) }
+    if (showCrashTrace && lastCrash != null) {
+        CrashTraceDialog(lastCrash) { showCrashTrace = false }
+    }
     var profile by remember { mutableStateOf<Profile?>(null) }
     LaunchedEffect(user?.username) {
         user?.let { profile = runCatching { api.profile(it.username) }.getOrNull() }
@@ -264,6 +272,16 @@ fun SettingsScreen(
                             },
                         )
                     }
+                    Divider()
+                }
+                if (lastCrash != null && !impersonating) {
+                    SettingRow(
+                        icon = Icons.Rounded.Info,
+                        tint = Alles.Coral,
+                        title = "Last crash report",
+                        subtitle = "View and copy the stack trace on this device.",
+                        onClick = { showCrashTrace = true },
+                    )
                     Divider()
                 }
                 SettingRow(

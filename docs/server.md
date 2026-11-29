@@ -169,3 +169,9 @@ public DSN from their configured server and cache it so the SDK can start
 offline on later launches. Each browser and Android device can turn off Crash
 reporting in Settings. To disable backend reporting, remove
 `server_dsn_file` and restart the service. Tracing and session replay are disabled.
+
+
+Crash traces are available locally even with Sentry switched off. On Android,
+reopen Alles after a crash and choose **Copy stack trace**. On web, copy the
+trace from the crash dialog. Both clients also let you reopen the latest local
+report from Settings.

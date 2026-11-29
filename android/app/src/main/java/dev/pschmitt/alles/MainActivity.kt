@@ -34,6 +34,7 @@ class MainActivity : ComponentActivity() {
     private val deepLink = MutableStateFlow<Uri?>(null)
     private val signInError = MutableStateFlow<String?>(null)
 
+    private var lastCrash by mutableStateOf<CrashTrace.Report?>(null)
     private var showNotificationSettings by mutableStateOf(false)
     private var permissionForDirect = false
 
@@ -85,6 +86,7 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        lastCrash = CrashTrace.unseen(this)
         val repository = AllesApplication.from(this).repository
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -96,37 +98,45 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             AllesTheme {
-                AllesRoot(
-                    repository = repository,
-                    deepLink = deepLink,
-                    signInError = signInError,
-                    onSignIn = { SignIn.start(this, repository) },
-                    onNotificationMode = ::selectNotificationMode,
-                )
-                if (showNotificationSettings) {
-                    AlertDialog(
-                        onDismissRequest = { showNotificationSettings = false },
-                        title = { Text("Notifications") },
-                        text = {
-                            Text(
-                                "Always-on delivery connects directly to Alles and keeps a status notification visible. UnifiedPush uses a distributor such as ntfy."
-                            )
-                        },
-                        confirmButton = {
-                            TextButton(onClick = { selectNotificationMode(true) }) {
-                                Text("Always-on delivery")
-                            }
-                        },
-                        dismissButton = {
-                            TextButton(onClick = { selectNotificationMode(false) }) {
-                                Text("Use UnifiedPush")
-                            }
-                        },
+                val crash = lastCrash
+                if (crash != null) {
+                    CrashTraceDialog(crash) {
+                        CrashTrace.markSeen(this, crash)
+                        lastCrash = null
+                    }
+                } else {
+                    AllesRoot(
+                        repository = repository,
+                        deepLink = deepLink,
+                        signInError = signInError,
+                        onSignIn = { SignIn.start(this, repository) },
+                        onNotificationMode = ::selectNotificationMode,
                     )
+                    if (showNotificationSettings) {
+                        AlertDialog(
+                            onDismissRequest = { showNotificationSettings = false },
+                            title = { Text("Notifications") },
+                            text = {
+                                Text(
+                                    "Always-on delivery connects directly to Alles and keeps a status notification visible. UnifiedPush uses a distributor such as ntfy."
+                                )
+                            },
+                            confirmButton = {
+                                TextButton(onClick = { selectNotificationMode(true) }) {
+                                    Text("Always-on delivery")
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { selectNotificationMode(false) }) {
+                                    Text("Use UnifiedPush")
+                                }
+                            },
+                        )
+                    }
                 }
             }
         }
-        handle(intent)
+        if (lastCrash == null) handle(intent)
     }
 
     override fun onNewIntent(intent: Intent) {

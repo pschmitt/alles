@@ -34,6 +34,7 @@ class AllesApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        CrashTrace.install(this)
         val session = SessionStore(this)
         CrashReporting.start(this, session.serverUrl, scope)
         repository = Repository(this, AllesDatabase.open(this), AllesApi(session), session)

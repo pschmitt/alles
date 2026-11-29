@@ -3865,6 +3865,12 @@ function renderSettings(content) {
     syncCrashReporting();
   };
   browser.append(pushRow, railRow, crashRow);
+  if (window.allesCrashTrace?.latest()) {
+    const reportRow = node("div", null, "switch-row");
+    reportRow.append(node("strong", "Last crash report"),
+      button("View", window.allesCrashTrace.show, "button ghost"));
+    browser.append(reportRow);
+  }
   if (!installed()) {
     const installRow = node("div", null, "switch-row");
     const installText = node("span");

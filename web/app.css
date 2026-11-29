@@ -280,6 +280,20 @@ a.tile:active { transform: scale(.98); }
 [data-slot="sun"] { --accent: var(--sun); }
 [data-slot="surface"] { --accent: var(--soft); }
 
+.local-crash {
+  width: min(42rem, calc(100% - 2rem)); max-height: calc(100dvh - 2rem);
+  padding: 1.25rem; border: 1px solid var(--outline); border-radius: var(--radius-l);
+  color: var(--text); background: var(--surface);
+}
+.local-crash::backdrop { background: rgb(0 0 0 / .65); }
+.local-crash h2 { margin: 0; }
+.local-crash p { color: var(--muted); }
+.local-crash textarea {
+  display: block; width: 100%; min-height: min(40dvh, 14rem); resize: vertical;
+  border: 1px solid var(--outline); border-radius: var(--radius-s);
+  padding: .75rem; color: var(--text); background: var(--ink); font: .8rem/1.4 monospace;
+}
+
 /* ---------- Tasks ---------- */
 .grocery-group { position: relative; margin-top: 1rem; }
 .grocery-add { margin-top: .45rem; }
