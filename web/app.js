@@ -212,11 +212,11 @@ let openTaskId;
 let pendingChatMessage;
 let editingHome = false;
 let managingHome = false;
-const views = {"/": "today", "/home": "home", "/tasks": "tasks", "/chat": "chat", "/tv": "tv", "/admin": "admin", "/settings": "settings"};
+const views = {"/": "today", "/tasks": "tasks", "/chat": "chat", "/tv": "tv", "/admin": "admin", "/settings": "settings"};
 
 /* ---------- Tabs and access (set per user by an admin) ---------- */
-const tabIds = ["home", "tasks", "chat", "tv"];
-const tabLabels = {home: "Home", tasks: "Tasks", chat: "Chat", tv: "TV"};
+const tabIds = ["tasks", "chat", "tv"];
+const tabLabels = {home: "Home controls", tasks: "Tasks", chat: "Chat", tv: "TV"};
 const tabIcons = {home: "home", tasks: "tasks", chat: "chat", tv: "tv"};
 // {id, access: "read"|"write", hidden} for a tab the user has, else null.
 // Snapshots from before access levels have no `tabs`: every connected tab, read and write.
@@ -237,6 +237,7 @@ const managePath = /^\/manage\/([^/]+)$/;
 const taskPath = /^\/tasks\/([A-Za-z0-9]{1,64})$/;
 
 function readRoute(path) {
+  if (path === "/home") return {path: "/", view: "today"};
   const chat = typeof path === "string" && path.match(conversationPath);
   if (chat) return {path, view: "chat", conversation: chat[1]};
   const task = typeof path === "string" && path.match(taskPath);
@@ -258,6 +259,7 @@ function setRoute(path, replace = false) {
 }
 
 if (location.pathname === "/" && location.hash === "#admin") setRoute("/admin", true);
+else if (location.pathname === "/home") setRoute("/", true);
 let flushing = false;
 let chatActive = false;
 let recipients = [];
@@ -520,7 +522,6 @@ function renderView(content) {
   content.classList.remove("first-load");
   if (!snapshot) { content.append(loading()); return; }
   if (view === "today") renderToday(content);
-  else if (view === "home") renderHome(content);
   else if (view === "tasks") renderTasks(content);
   else if (view === "tv") renderTv(content);
   else if (view === "settings") renderSettings(content);
@@ -560,8 +561,30 @@ function renderToday(content) {
 
   const toolbar = node("div", null, "today-toolbar");
   toolbar.append(node("time", briefing.dateLabel));
-  if (online()) toolbar.append(button("Edit dashboard", () => editDashboard("Today"), "button", "edit"));
+  if (editingHome && !canWrite("home")) editingHome = false;
+  if (online() || managingHome) {
+    toolbar.append(button(managingHome ? "Done" : "Edit", () => {
+      if (editingHome) {
+        editingHome = false;
+        void refresh().catch(() => {});
+      } else {
+        managingHome = !managingHome;
+      }
+      render();
+    }, managingHome ? "button primary" : "button", managingHome ? "check" : "edit"));
+  }
   content.append(toolbar);
+  if (editingHome) {
+    content.append(homeEditor({user: username, tiles: snapshot.shortcuts, admin: snapshot.user.admin}));
+    return;
+  }
+  if (managingHome) {
+    const actions = node("div", null, "dashboard-edit-actions");
+    const layout = button("Edit dashboard", editDashboard, "button", "edit");
+    layout.disabled = !online();
+    actions.append(layout);
+    content.append(actions);
+  }
 
   const head = node("header", null, "briefing");
   const greeting = node("h1", null, "greeting");
@@ -600,7 +623,7 @@ function renderToday(content) {
   }
   if (briefing.people.length) {
     const home = briefing.people.filter(person => person.home).length;
-    tiles.append(tile("a", "home", `${home}/${briefing.people.length}`, "people at home", "coral", "/home"));
+    tiles.append(tile("div", "home", `${home}/${briefing.people.length}`, "people at home", "coral"));
   }
   if (tiles.children.length) sections.overview = tiles;
 
@@ -652,13 +675,18 @@ function renderToday(content) {
     }
     sections.aroundTheHouse = section;
   }
-  for (const {section, visible} of snapshot.todayDashboard ?? defaultTodayDashboard) {
-    if (!visible) continue;
-    const widget = section === "bookmarks" ? bookmarkSection() : sections[section];
-    if (widget) rest.append(widget);
+  const manageContent = managingHome && canWrite("home");
+  for (const {section, visible} of dashboardSections()) {
+    if (!visible && !(manageContent && ["bookmarks", "shortcuts"].includes(section))) continue;
+    if (section === "shortcuts") {
+      if (tabInfo("home") && snapshot.user.connectors.homeAssistant) renderHomeShortcuts(rest);
+    } else {
+      const widget = section === "bookmarks" ? bookmarkSection(manageContent) : sections[section];
+      if (widget) rest.append(widget);
+    }
   }
   if (!rest.children.length) rest.append(empty("sun", "No sections to show.",
-    online() ? "Choose Edit dashboard to show sections on Today." : ""));
+    online() ? "Choose Edit to show sections on Today." : ""));
   content.append(rest);
 }
 
@@ -793,23 +821,24 @@ function editBookmark(bookmark) {
   dialog.showModal();
 }
 
-const dashboardLabels = {bookmarks: "Bookmarks", shortcuts: "Home Assistant tiles"};
-const defaultDashboard = Object.keys(dashboardLabels).map(section => ({section, visible: true}));
-
-const todayLabels = {
+const dashboardLabels = {
   briefing: "Briefing", nextUp: "Next up", overview: "Overview",
   quickActions: "Quick actions", aroundTheHouse: "Around the house", bookmarks: "Bookmarks",
+  shortcuts: "Home Assistant tiles",
 };
-const defaultTodayDashboard = Object.keys(todayLabels).map(section => ({section, visible: true}));
 
-function editDashboard(view) {
-  const today = view === "Today";
-  const field = today ? "todayDashboard" : "dashboard";
-  const labels = today ? todayLabels : dashboardLabels;
-  const defaults = today ? defaultTodayDashboard : defaultDashboard;
+function dashboardSections() {
+  if (snapshot.mergedDashboard) return snapshot.mergedDashboard;
+  const today = snapshot.todayDashboard ?? Object.keys(dashboardLabels)
+    .filter(section => section !== "shortcuts").map(section => ({section, visible: true}));
+  const visible = snapshot.dashboard?.find(entry => entry.section === "shortcuts")?.visible ?? true;
+  return [...today, {section: "shortcuts", visible: visible && !tabInfo("home")?.hidden}];
+}
+
+function editDashboard() {
   const user = username;
   const version = snapshot.profileVersion;
-  const draft = (snapshot[field] ?? defaults).map(entry => ({...entry}));
+  const draft = dashboardSections().map(entry => ({...entry}));
   const dialog = node("dialog", null, "sheet");
   dialog.setAttribute("aria-label", "Edit dashboard");
   const form = node("form", null, "sheet-body");
@@ -823,7 +852,7 @@ function editDashboard(view) {
   save.type = "submit";
   actions.append(node("span", null, "spacer"), cancel, save);
   form.append(node("h2", "Edit dashboard", "sheet-head"),
-    node("p", `Choose which sections appear on ${view} and in what order.`, "muted"), rows, errors, actions);
+    node("p", "Choose which sections appear on Today and in what order.", "muted"), rows, errors, actions);
   dialog.append(form);
   let saving = false;
   let stale = false;
@@ -831,7 +860,7 @@ function editDashboard(view) {
   function draw() {
     rows.replaceChildren();
     draft.forEach((entry, index) => {
-      const title = labels[entry.section];
+      const title = dashboardLabels[entry.section];
       const row = node("div", null, "dashboard-row");
       const label = node("label");
       const checkbox = node("input");
@@ -861,9 +890,9 @@ function editDashboard(view) {
     rows.inert = true;
     errors.hidden = true;
     try {
-      const stored = await saveProfile(user, {[field]: draft}, version);
+      const stored = await saveProfile(user, {mergedDashboard: draft}, version);
       if (username === user && snapshot?.profileVersion <= stored.version) {
-        snapshot = {...snapshot, [field]: stored[field], profileVersion: stored.version};
+        snapshot = {...snapshot, mergedDashboard: stored.mergedDashboard, profileVersion: stored.version};
         render();
       }
       dialog.close();
@@ -884,56 +913,11 @@ function editDashboard(view) {
   dialog.showModal();
 }
 
-function renderHome(content) {
-  const head = node("div", null, "page-head");
-  head.append(node("h1", "Home", "page-title"));
-  if (!canWrite("home")) editingHome = managingHome = false;
-  if (editingHome) {
-    head.append(button("Done", () => {
-      editingHome = false;
-      void refresh().catch(() => {});
-      render();
-    }, "button primary", "check"));
-  } else if (canWrite("home") && (online() || managingHome)) {
-    head.append(button(managingHome ? "Done" : "Edit", () => {
-      managingHome = !managingHome;
-      render();
-    }, managingHome ? "button primary" : "button", managingHome ? "check" : "edit"));
-  }
-  content.append(head);
-  if (!canWrite("home")) content.append(node("p", readOnlyText("home"), "muted"));
-  if (editingHome) {
-    content.append(node("p", "Tap a tile to change it. Your changes reach your other devices right away.", "muted"),
-      homeEditor({user: username, tiles: snapshot.shortcuts, admin: snapshot.user.admin}));
-    return;
-  }
-  if (managingHome) {
-    const actions = node("div", null, "home-edit-actions");
-    const layout = button("Edit dashboard", () => editDashboard("Home"), "button", "edit");
-    layout.disabled = !online();
-    actions.append(layout);
-    content.append(actions);
-  }
-  const sections = (snapshot.dashboard ?? defaultDashboard).filter(entry => entry.visible || managingHome);
-  let shown = false;
-  for (const {section} of sections) {
-    if (section === "bookmarks") {
-      const bookmarks = bookmarkSection(managingHome);
-      if (bookmarks) { content.append(bookmarks); shown = true; }
-    } else if (section === "shortcuts" && snapshot.user.connectors.homeAssistant) {
-      renderHomeShortcuts(content);
-      shown = true;
-    }
-  }
-  if (!shown) content.append(empty("home", "No sections to show.",
-    canWrite("home") && online() ? "Choose Edit to show sections on Home." : ""));
-}
-
 function renderHomeShortcuts(content) {
   const section = node("section", null, "home-section");
   const head = node("div", null, "home-section-head");
   head.append(sectionTitle(dashboardLabels.shortcuts));
-  if (managingHome && online()) {
+  if (managingHome && canWrite("home") && online()) {
     head.append(button("Edit tiles", () => { editingHome = true; render(); }, "button", "edit"));
   }
   section.append(head);
@@ -965,7 +949,7 @@ function renderHomeShortcuts(content) {
       tileButton.append(node("span", null, "spinner"));
     }
     tileButton.setAttribute("aria-label", [shortcut.title, shortcut.subtitle, shortcut.state?.state].filter(Boolean).join(", "));
-    if (managingHome) attachMenu(tileButton, () => tileMenu(shortcut), shortcut.title);
+    if (managingHome && canWrite("home")) attachMenu(tileButton, () => tileMenu(shortcut), shortcut.title);
     tileButton.onclick = event => {
       const box = tileButton.getBoundingClientRect();
       const x = event.clientX ? event.clientX - box.left : box.width / 2;
@@ -3036,7 +3020,7 @@ function tabsPanel({stored, onSaved}) {
   const draw = () => {
     body.replaceChildren();
     const tabs = current.tabs ?? {access: {}, hidden: []};
-    for (const id of current.availableTabs ?? []) {
+    for (const id of (current.availableTabs ?? []).filter(id => id !== "home")) {
       const access = tabs.access?.[id] ?? "write";
       if (access === "off") continue;
       const row = node("label", null, "switch-row");
@@ -3084,7 +3068,7 @@ function accessPanel({user, name, stored, self, onSaved}) {
       const row = node("div", null, "access-row");
       const label = node("span", null, "access-label");
       label.append(icon(tabIcons[id]), node("strong", tabLabels[id]));
-      if ((tabs.hidden ?? []).includes(id)) label.append(node("small", "hidden by them", "muted"));
+      if (id !== "home" && (tabs.hidden ?? []).includes(id)) label.append(node("small", "hidden by them", "muted"));
       const choices = node("div", null, "segmented");
       choices.setAttribute("role", "radiogroup");
       choices.setAttribute("aria-label", `${tabLabels[id]} access`);
@@ -3280,8 +3264,8 @@ function paletteItems(query) {
   }
   add("action", {icon: "repeat", title: "Sync now", sub: "Fetch the latest dashboard", kw: "refresh reload update",
     run: () => run(async () => { await refresh(); toast("Up to date"); })});
-  if (user?.connectors.homeAssistant) add("action", {icon: "bulb", title: "Edit Home tiles", sub: "Add, reorder or change tiles", kw: "customize shortcuts",
-    run: () => { editingHome = managingHome = true; setRoute("/home"); void run(renderRoute); }});
+  if (user?.connectors.homeAssistant && canWrite("home")) add("action", {icon: "bulb", title: "Edit Home Assistant tiles", sub: "Add, reorder or change tiles", kw: "customize shortcuts",
+    run: () => { editingHome = managingHome = true; setRoute("/"); void run(renderRoute); }});
   if (user?.connectors.hermes) add("action", {icon: "chat", title: "New chat", sub: "Start a conversation with Hermes", kw: "hermes message",
     run: () => { composingChat = true; setRoute("/chat"); void run(renderRoute); }});
   add("action", {icon: "bell", title: store.getItem("alles.push") === "enabled" ? "Turn off notifications" : "Turn on notifications",
@@ -3702,7 +3686,7 @@ function tileMenu(shortcut) {
     {label: "Move later", icon: "repeat", disabled: !connected || index >= tiles.length - 1, run: () => move(1)},
     "-",
     {label: "Remove from Home", icon: "trash", danger: true, disabled: !connected, run: async () => {
-      if (!await confirmDialog(`Remove ${shortcut.title}?`, "The tile disappears from Home on all your devices. Add it again with Edit.", "Remove")) return;
+      if (!await confirmDialog(`Remove ${shortcut.title}?`, "The tile disappears from Home on all your devices. On Today, choose Edit, then Edit tiles, to add it again.", "Remove")) return;
       await saveOwnTiles(list => list.filter(item => item.id !== shortcut.id), "Tile removed");
     }},
   ];
@@ -3999,12 +3983,12 @@ function reconnected() {
   void flush();
   void run(refreshRequests);
   void refresh().catch(() => {});
-  if (["admin", "manage", "settings", "home"].includes(view)) void run(renderRoute);
+  if (["admin", "manage", "settings", "today"].includes(view)) void run(renderRoute);
 }
 function disconnected(message) {
   updateSync();
   toast(message, "info");
-  if (["admin", "manage", "home"].includes(view) && !editingHome) void run(renderRoute);
+  if (["admin", "manage", "today"].includes(view) && !editingHome) void run(renderRoute);
 }
 // While the server is unreachable, probe it with a growing pause (2 s to 30 s);
 // the first answer that is not a proxy error brings the app back.

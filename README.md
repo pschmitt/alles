@@ -50,8 +50,8 @@ when the network returns.
   for actions on them. [Web and admin](docs/web.md)
 - **Task details**: open a Todoist task to edit it, tick off subtasks and
   read or add comments, in both apps. [API](docs/api.md)
-- **Editable dashboards**: show, hide and reorder Today and Home sections.
-  Your layouts sync between web and Android.
+- **Editable dashboard**: show, hide and reorder sections on Today.
+  Your layout syncs between web and Android.
   [Dashboards](docs/web.md#today-dashboard)
 - **TV**: what you are watching in Jellyfin, played right in the app with
   subtitles, audio tracks and Up next; your Seerr requests (search and
@@ -111,7 +111,7 @@ Then install the app, sign in, and pick a UnifiedPush distributor when asked.
 | [API](docs/api.md) | The `/api/v1` endpoints the app uses |
 | [Sync](docs/sync.md) | Snapshot, outbox and how offline works |
 | [Push](docs/push.md) | Live events, Web Push via UnifiedPush, notifications from automations |
-| [Web and admin](docs/web.md) | Browser app, Today and Home dashboards, bookmarks, admin access, and location requests |
+| [Web and admin](docs/web.md) | Browser app, Today dashboard, bookmarks, admin access, and location requests |
 | [TV](docs/tv.md) | Jellyfin, Seerr, Transmission, Sonarr and Radarr in the TV tab |
 | [Android app](docs/android.md) | Building, signing, releases, F-Droid |
 

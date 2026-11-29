@@ -5,31 +5,28 @@ OIDC client and account allow list as Android. It shows your briefing, Home
 Assistant shortcuts, Todoist tasks, and Hermes conversations. The browser
 keeps the last dashboard and chat history locally and replays queued shortcuts
 and task actions when connected. Signing out clears those caches and the
-stored session. Home, Tasks, Chat, TV, individual conversations, and Admin
+stored session. Today, Tasks, Chat, TV, individual conversations, and Admin
 have bookmarkable URLs. The TV tab is described in [tv.md](tv.md); in
 Settings, **Tabs** hides the tabs you don't use.
 
 ## Today dashboard
 
-Choose **Edit dashboard** on Today to show, hide, or reorder Briefing, Next
-up, Overview, Quick actions, Around the house, and Bookmarks. Choose **Save**
-to apply the layout on web and Android. Bookmarks come from your shared
-list on Home. Sections with no content appear when it becomes available.
+Today brings together your briefing, tasks overview, Quick actions, Around
+the house, bookmarks, and Home Assistant tiles. Existing Home links open
+Today.
 
-## Home dashboard
+Choose **Edit**, then **Edit dashboard** to show, hide, or reorder sections.
+Use the arrows to move a section. When you choose **Save**, the layout syncs
+between web and Android. Hidden sections keep their items. Sections that
+depend on your services appear when those services provide data.
 
-Choose **Edit**, then **Edit dashboard** on Home to show, hide, or reorder
-**Bookmarks** and **Home Assistant tiles**. Use the arrows to move a section, then choose
-**Save** to apply the layout on web and Android. Hidden sections keep their
-items. Layout changes require a connection and write access to Home.
-
-In edit mode, choose **Edit tiles** in the Home Assistant section to add,
-change, reorder, or remove tiles. A tile can toggle an entity, run a script, or activate a
-scene from Home Assistant. Admins can also add tiles that call any service.
+In edit mode, choose **Edit tiles** to add, change, reorder, or remove Home
+Assistant tiles. A tile can toggle an entity, run a script, or activate a
+scene. Admins can also add tiles that call any service.
 
 ## Bookmarks
 
-On **Home**, choose **Edit**, then **Add bookmark** to save a named website
+On **Today**, choose **Edit**, then **Add bookmark** to save a named website
 shortcut. A website link can also open its associated app when the device supports it. On Android,
 **Choose app** adds a shortcut to an installed app by name. App-only shortcuts
 appear on Android, and tapping one requires that app to be installed.
@@ -42,7 +39,7 @@ shortcuts while offline and make changes when connected.
 
 Alles is an installable web app: choose **Install Alles** in Settings (or your
 browser's Install or Add to Home Screen item) to get its own window, icon and
-shortcuts to Home, Tasks and Chat. It stays signed in until you sign out and
+shortcuts to Today, Tasks and Chat. It stays signed in until you sign out and
 works offline: the app shell, fonts, icons and avatars are cached, the last
 dashboard, tasks and chats are kept on the device, and taps on tiles and tasks
 are queued until the connection returns. Pages that need the server, such as
@@ -62,7 +59,7 @@ keyboard.
 
 Press Ctrl+K (⌘K on a Mac), the search button, or swipe up on the bar at the
 bottom of a phone for the command palette: one search over pages, actions,
-Home tiles, tasks, chats and people, each marked with its own icon and colour.
+Home Assistant tiles, tasks, chats and people, each marked with its own icon and colour.
 Typing also offers to add the text to Todoist or ask Hermes about it. Arrow
 keys move, Enter opens, Shift+Enter completes a task (or, for admins, asks a
 person for their location), Tab switches between kinds, and a pull down closes
@@ -97,7 +94,7 @@ Set `admin = true` in the intended account's table in the server-owned users
 file to grant admin access. Admin access defaults to off and is checked on
 every admin API request. The Admin tab can send notifications and request a
 location from an Alles user. It remembers the last recipient you picked.
-**Manage apps** opens a person's Home tiles and phone settings in the same
+**Manage apps** opens a person's Home Assistant tiles and phone settings in the same
 editors you use for your own, and **Access**, where you set each of their
 tabs to Off, Read only or Read & write; Alles for Android has the same Admin
 tab.

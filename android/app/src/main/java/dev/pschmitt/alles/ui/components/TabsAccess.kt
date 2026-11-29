@@ -73,7 +73,8 @@ fun TabsCard(
             color = Alles.Muted,
             style = MaterialTheme.typography.bodyMedium,
         )
-        val shown = profile.availableTabs.filter { profile.tabs.access[it] != "off" }
+        val shown =
+            profile.availableTabs.filter { it != "home" && profile.tabs.access[it] != "off" }
         if (shown.isEmpty()) {
             Text(
                 "Nothing to choose: you only have Today.",
@@ -146,7 +147,7 @@ fun AccessCard(
             val level = profile.tabs.access[id] ?: "write"
             val label = TAB_LABELS[id] ?: id
             Text(
-                if (id in profile.tabs.hidden) "$label · hidden by them" else label,
+                if (id != "home" && id in profile.tabs.hidden) "$label · hidden by them" else label,
                 style = MaterialTheme.typography.titleMedium,
                 color = Alles.TextSoft,
                 modifier = Modifier.padding(top = 6.dp),

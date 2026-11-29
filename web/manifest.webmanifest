@@ -17,7 +17,7 @@
     {"src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
   ],
   "shortcuts": [
-    {"name": "Home", "short_name": "Home", "url": "/home", "icons": [{"src": "/icons/icon-192.png", "sizes": "192x192"}]},
+    {"name": "Today", "short_name": "Today", "url": "/", "icons": [{"src": "/icons/icon-192.png", "sizes": "192x192"}]},
     {"name": "Tasks", "short_name": "Tasks", "url": "/tasks", "icons": [{"src": "/icons/icon-192.png", "sizes": "192x192"}]},
     {"name": "Chat with Hermes", "short_name": "Chat", "url": "/chat", "icons": [{"src": "/icons/icon-192.png", "sizes": "192x192"}]}
   ]

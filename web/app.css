@@ -840,7 +840,7 @@ video::cue { font: 500 clamp(1rem, 2.6vw, 1.6rem)/1.35 var(--body); color: #fff;
 .home-section { margin-bottom: 1.5rem; }
 .home-section-head { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: .75rem; }
 .home-section-head .section-title { margin: 0; }
-.home-edit-actions { display: flex; justify-content: flex-end; margin-bottom: 1rem; }
+.dashboard-edit-actions { display: flex; justify-content: flex-end; margin-bottom: 1rem; }
 .dashboard-row { display: flex; align-items: center; gap: .25rem; padding-block: .25rem; }
 .dashboard-row label { display: flex; align-items: center; flex: 1; gap: .65rem; min-height: 2.75rem; cursor: pointer; }
 .dashboard-row input { accent-color: var(--lime); }

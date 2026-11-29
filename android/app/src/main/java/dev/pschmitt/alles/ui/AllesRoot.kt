@@ -52,7 +52,6 @@ import dev.pschmitt.alles.ui.components.Tab
 import dev.pschmitt.alles.ui.player.PlayerActivity
 import dev.pschmitt.alles.ui.screens.AdminScreen
 import dev.pschmitt.alles.ui.screens.ChatScreen
-import dev.pschmitt.alles.ui.screens.HomeScreen
 import dev.pschmitt.alles.ui.screens.SettingsScreen
 import dev.pschmitt.alles.ui.screens.SignInScreen
 import dev.pschmitt.alles.ui.screens.TasksScreen
@@ -95,6 +94,7 @@ private fun Main(
                 AppState(snapshot = null, fetchedAt = null, pending = emptyList(), online = true)
         )
     var tab by rememberSaveable { mutableStateOf(Tab.Today) }
+    LaunchedEffect(tab) { if (tab == Tab.Home) tab = Tab.Today }
     val isAdmin = state.snapshot?.user?.admin == true
     // Admin rights can be revoked while the tab is open.
     LaunchedEffect(isAdmin, state.snapshot != null) {
@@ -109,6 +109,7 @@ private fun Main(
         Tab.entries.filter {
             when (it) {
                 Tab.Today -> true
+                Tab.Home -> false
                 Tab.Admin -> isAdmin
                 else -> snapshot == null || snapshot.tabInfo(it.route)?.hidden == false
             }
@@ -194,7 +195,7 @@ private fun Main(
             },
             editHome = {
                 showSettings = false
-                tab = Tab.Home
+                tab = Tab.Today
                 editHomeRequest++
             },
             newChat = {
@@ -273,7 +274,8 @@ private fun Main(
                 tab = Tab.Tasks
                 openTaskId = uri.pathSegments.firstOrNull()
             }
-            "home" -> tab = Tab.Home
+            "home",
+            "today" -> tab = Tab.Today
             "tv" -> tab = Tab.Tv
             "admin" -> tab = Tab.Admin
             "update" -> showUpdate = true
@@ -294,10 +296,13 @@ private fun Main(
                 return@AnimatedContent
             }
             when (current) {
-                Tab.Today ->
+                Tab.Today,
+                Tab.Home ->
                     TodayScreen(
                         state = state,
                         api = repository.api,
+                        editTileRequest = editHomeRequest,
+                        onEditTileRequestHandled = { editHomeRequest = 0 },
                         onMessage = { scope.launch { snackbar.showSnackbar(it) } },
                         onRefresh = { repository.refresh() },
                         onShortcut = runShortcut,
@@ -338,16 +343,6 @@ private fun Main(
                                     },
                                 )
                         },
-                    )
-                Tab.Home ->
-                    HomeScreen(
-                        state = state,
-                        api = repository.api,
-                        editRequest = editHomeRequest,
-                        onShortcut = runShortcut,
-                        onMessage = { scope.launch { snackbar.showSnackbar(it) } },
-                        onProfileChanged = { scope.launch { repository.refresh() } },
-                        readOnly = snapshot.readOnly("home"),
                     )
                 Tab.Admin ->
                     AdminScreen(

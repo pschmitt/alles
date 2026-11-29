@@ -36,6 +36,8 @@ pub struct Profile {
     pub dashboard: Dashboard,
     #[serde(default)]
     pub today_dashboard: TodayDashboard,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merged_dashboard: Option<MergedDashboard>,
     #[serde(default)]
     pub settings: Settings,
     /// Which tabs the user gets and may change (see `access.rs`).
@@ -104,6 +106,57 @@ impl Default for TodayDashboard {
                 visible: true,
             }),
         )
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(transparent)]
+pub struct MergedDashboard([DashboardSection<MergedSection>; 7]);
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "camelCase")]
+enum MergedSection {
+    Briefing,
+    NextUp,
+    Overview,
+    QuickActions,
+    AroundTheHouse,
+    Bookmarks,
+    Shortcuts,
+}
+
+impl Profile {
+    pub fn merged_dashboard(&self) -> MergedDashboard {
+        self.merged_dashboard.unwrap_or_else(|| {
+            let [a, b, c, d, e, f] = self.today_dashboard.0.map(|entry| DashboardSection {
+                section: match entry.section {
+                    TodaySection::Briefing => MergedSection::Briefing,
+                    TodaySection::NextUp => MergedSection::NextUp,
+                    TodaySection::Overview => MergedSection::Overview,
+                    TodaySection::QuickActions => MergedSection::QuickActions,
+                    TodaySection::AroundTheHouse => MergedSection::AroundTheHouse,
+                    TodaySection::Bookmarks => MergedSection::Bookmarks,
+                },
+                visible: entry.visible,
+            });
+            MergedDashboard([
+                a,
+                b,
+                c,
+                d,
+                e,
+                f,
+                DashboardSection {
+                    section: MergedSection::Shortcuts,
+                    visible: self
+                        .dashboard
+                        .0
+                        .iter()
+                        .any(|entry| entry.section == HomeSection::Shortcuts && entry.visible)
+                        && !self.tabs.hidden.contains(&crate::access::Tab::Home),
+                },
+            ])
+        })
     }
 }
 
@@ -205,6 +258,8 @@ pub struct Update {
     #[serde(default)]
     pub today_dashboard: Option<TodayDashboard>,
     #[serde(default)]
+    pub merged_dashboard: Option<MergedDashboard>,
+    #[serde(default)]
     pub settings: Option<Settings>,
     #[serde(default)]
     pub tabs: Option<crate::access::Tabs>,
@@ -250,6 +305,7 @@ pub async fn load(state: &AppState, username: &str) -> ApiResult<Stored> {
         bookmarks: Vec::new(),
         dashboard: Dashboard::default(),
         today_dashboard: TodayDashboard::default(),
+        merged_dashboard: None,
         settings: Settings::default(),
         tabs: Default::default(),
     };
@@ -353,6 +409,19 @@ pub async fn save(
             ));
         }
         next.today_dashboard = dashboard;
+    }
+    if let Some(dashboard) = update.merged_dashboard {
+        let mut sections = HashSet::new();
+        if !dashboard
+            .0
+            .iter()
+            .all(|entry| sections.insert(entry.section))
+        {
+            return Err(ApiError::BadRequest(
+                "Include each dashboard section exactly once.".into(),
+            ));
+        }
+        next.merged_dashboard = Some(dashboard);
     }
     if let Some(mut tabs) = update.tabs {
         if !admin && tabs.access != current.profile.tabs.access {
@@ -723,6 +792,7 @@ mod tests {
             ]))
             .unwrap(),
             today_dashboard,
+            merged_dashboard: None,
             settings: Settings {
                 notification_mode: Some(NotificationMode::Unifiedpush),
                 location_sharing: true,
@@ -732,5 +802,18 @@ mod tests {
         let json = serde_json::to_string(&profile).unwrap();
         assert!(json.contains("\"notificationMode\":\"unifiedpush\""));
         assert_eq!(serde_json::from_str::<Profile>(&json).unwrap(), profile);
+    }
+
+    #[test]
+    fn merged_dashboard_keeps_today_order_and_home_tiles_visibility() {
+        let mut profile = Profile::default();
+        profile.today_dashboard.0.rotate_right(1);
+        profile.today_dashboard.0[2].visible = false;
+        profile.dashboard.0[1].visible = false;
+        let dashboard = profile.merged_dashboard();
+        assert_eq!(dashboard.0[0].section, MergedSection::Bookmarks);
+        assert!(!dashboard.0[2].visible);
+        assert_eq!(dashboard.0[6].section, MergedSection::Shortcuts);
+        assert!(!dashboard.0[6].visible);
     }
 }

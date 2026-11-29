@@ -65,9 +65,10 @@ on location sharing; an admin can turn it off.
 
 ## Tabs and access
 
-Today is always there. Home has bookmarks and shows automation tiles when
-Home Assistant is connected. Tasks, Chat and TV need Todoist, Hermes and a
-media stack respectively. The profile's `tabs` section holds:
+Today is always there. Its bookmarks and Home Assistant tiles use the
+**Home controls** access level, stored under the existing `home` ID.
+Tasks, Chat and TV need Todoist, Hermes and a media stack respectively.
+The profile's `tabs` section holds:
 
 - `access`, set only by admins: per tab `off`, `read` or `write` (the
   default). `off` removes the tab and its data from the user's snapshot.

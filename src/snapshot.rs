@@ -16,7 +16,7 @@ use crate::connectors::Health;
 use crate::connectors::home_assistant::EntityState;
 use crate::connectors::todoist::Task;
 use crate::error::ApiResult;
-use crate::profile::{Bookmark, Dashboard, Settings, Tile, TodayDashboard};
+use crate::profile::{Bookmark, Dashboard, MergedDashboard, Settings, Tile, TodayDashboard};
 use crate::state::AppState;
 
 #[derive(Serialize)]
@@ -28,6 +28,7 @@ pub struct Snapshot {
     pub bookmarks: Vec<Bookmark>,
     pub dashboard: Dashboard,
     pub today_dashboard: TodayDashboard,
+    pub merged_dashboard: MergedDashboard,
     pub tasks: Vec<Task>,
     pub groceries: Option<Vec<Task>>,
     pub groceries_only: bool,
@@ -167,6 +168,7 @@ pub async fn build(state: &AppState, username: &str) -> ApiResult<Snapshot> {
         },
         hermes: state.hermes_for(username).is_some(),
     };
+    let merged_dashboard = profile.profile.merged_dashboard();
     Ok(Snapshot {
         user: me_for(state, username).await?,
         briefing,
@@ -181,6 +183,7 @@ pub async fn build(state: &AppState, username: &str) -> ApiResult<Snapshot> {
         groceries_only,
         dashboard: profile.profile.dashboard,
         today_dashboard: profile.profile.today_dashboard,
+        merged_dashboard,
         health,
         settings: profile.profile.settings,
         tabs: visible_tabs,

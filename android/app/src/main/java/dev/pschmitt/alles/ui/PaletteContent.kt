@@ -7,7 +7,6 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
@@ -141,11 +140,11 @@ fun paletteItems(
         ) {
             actions.sync()
         }
-    if (user?.connectors?.homeAssistant == true) {
+    if (user?.connectors?.homeAssistant == true && snapshot.canWrite("home")) {
         items +=
             PaletteItem(
                 PaletteKind.Action,
-                "Edit Home tiles",
+                "Edit Home Assistant tiles",
                 "Add, reorder or change tiles",
                 Icons.Rounded.Edit,
                 keywords = "customize shortcuts",
@@ -190,7 +189,6 @@ fun paletteItems(
     fun has(tab: Tab) = snapshot == null || snapshot.tabInfo(tab.route) != null
     val pages = buildList {
         add(Triple(Tab.Today, Icons.Rounded.WbSunny, "Today"))
-        if (has(Tab.Home)) add(Triple(Tab.Home, Icons.Rounded.Home, "Home"))
         if (has(Tab.Tasks)) add(Triple(Tab.Tasks, Icons.Rounded.CheckBox, "Tasks"))
         if (has(Tab.Chat)) add(Triple(Tab.Chat, Icons.Rounded.ChatBubble, "Chat"))
         if (has(Tab.Tv)) add(Triple(Tab.Tv, Icons.Rounded.Tv, "TV"))

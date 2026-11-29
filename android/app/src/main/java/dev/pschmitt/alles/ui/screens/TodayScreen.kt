@@ -39,10 +39,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,16 +54,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.pschmitt.alles.data.AppState
 import dev.pschmitt.alles.net.AllesApi
+import dev.pschmitt.alles.net.Profile
 import dev.pschmitt.alles.net.ProfileUpdate
 import dev.pschmitt.alles.net.Snapshot
 import dev.pschmitt.alles.net.TodaySection
+import dev.pschmitt.alles.net.canWrite
+import dev.pschmitt.alles.net.dashboardSections
+import dev.pschmitt.alles.net.tabInfo
 import dev.pschmitt.alles.ui.components.Avatar
+import dev.pschmitt.alles.ui.components.HomeEditor
 import dev.pschmitt.alles.ui.components.ItemMenu
 import dev.pschmitt.alles.ui.components.MenuEntry
 import dev.pschmitt.alles.ui.components.SectionLabel
 import dev.pschmitt.alles.ui.components.SyncPill
+import dev.pschmitt.alles.ui.components.iconFor
 import dev.pschmitt.alles.ui.components.pressable
 import dev.pschmitt.alles.ui.theme.Alles
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /** The welcome briefing: greeting, a short summary, what is next, the house. */
@@ -70,6 +79,8 @@ import kotlinx.coroutines.launch
 fun TodayScreen(
     state: AppState,
     api: AllesApi,
+    editTileRequest: Int,
+    onEditTileRequestHandled: () -> Unit,
     onRefresh: suspend () -> Boolean,
     onShortcut: (String) -> Unit,
     onCompleteTask: (String) -> Unit,
@@ -84,16 +95,46 @@ fun TodayScreen(
     val scope = rememberCoroutineScope()
     var refreshing by remember { mutableStateOf(false) }
     val snapshot = state.snapshot
+    val canManageHome = snapshot.canWrite("home")
+    val username = snapshot?.user?.username
+    var editing by rememberSaveable(username) { mutableStateOf(false) }
+    var editingTiles by rememberSaveable(username) { mutableStateOf(false) }
+    var tileProfile by remember(username) { mutableStateOf<Profile?>(null) }
+    LaunchedEffect(editTileRequest) {
+        if (editTileRequest > 0) {
+            if (canManageHome) {
+                editing = true
+                editingTiles = true
+            }
+            onEditTileRequestHandled()
+        }
+    }
+    LaunchedEffect(editingTiles, username, canManageHome) {
+        tileProfile = null
+        if (editingTiles && canManageHome && username != null) {
+            try {
+                tileProfile = api.profile(username)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                editingTiles = false
+                onMessage(e.message ?: "Couldn't load the tiles.")
+            }
+        } else if (!canManageHome) {
+            editingTiles = false
+        }
+    }
     val layout =
         dashboardLayout(
             snapshot,
-            snapshot?.todayDashboard.orEmpty(),
+            snapshot?.dashboardSections().orEmpty(),
             view = "Today",
             labelFor = TodaySection::label,
             api = api,
             online = state.online,
-            fromProfile = { it.todayDashboard },
-            update = { version, sections -> ProfileUpdate(version, todayDashboard = sections) },
+            allowed = editing,
+            fromProfile = { it.mergedDashboard.orEmpty() },
+            update = { version, sections -> ProfileUpdate(version, mergedDashboard = sections) },
             onChanged = { scope.launch { onRefresh() } },
         )
     PullToRefreshBox(
@@ -154,17 +195,56 @@ fun TodayScreen(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     SectionLabel(snapshot.briefing.dateLabel, modifier = Modifier.weight(1f))
-                    if (state.online) {
-                        TextButton(onClick = layout.open) { Text("Edit dashboard") }
+                    if (state.online || editing) {
+                        TextButton(
+                            onClick = {
+                                if (editingTiles) editingTiles = false else editing = !editing
+                            }
+                        ) {
+                            Text(if (editing) "Done" else "Edit")
+                        }
                     }
                 }
             }
+            if (editingTiles && canManageHome) {
+                item {
+                    val current = tileProfile
+                    if (current == null) Loading()
+                    else
+                        HomeEditor(
+                            profile = current,
+                            admin = snapshot.user.admin,
+                            api = api,
+                            onProfile = {
+                                tileProfile = it
+                                scope.launch { onRefresh() }
+                            },
+                            onMessage = onMessage,
+                        )
+                }
+                return@LazyColumn
+            }
+            if (editing) {
+                item {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = layout.open, enabled = state.online) {
+                            Text("Edit dashboard")
+                        }
+                    }
+                }
+            }
+            val manageContent = editing && canManageHome
+            val hasTiles =
+                snapshot.tabInfo("home") != null && snapshot.user.connectors.homeAssistant
             val next = snapshot.briefing.nextTask?.takeUnless { it.id in state.pendingTaskIds }
             val quick =
                 snapshot.shortcuts.filter { it.pinned }.ifEmpty { snapshot.shortcuts.take(3) }
             val filtered =
                 layout.sections.filter {
-                    it.visible &&
+                    (it.visible ||
+                        (manageContent &&
+                            (it.section == TodaySection.Bookmarks ||
+                                it.section == TodaySection.Shortcuts))) &&
                         when (it.section) {
                             TodaySection.Briefing -> true
                             TodaySection.NextUp -> next != null
@@ -176,14 +256,16 @@ fun TodayScreen(
                             TodaySection.AroundTheHouse ->
                                 snapshot.briefing.people.isNotEmpty() ||
                                     snapshot.briefing.highlights.isNotEmpty()
-                            TodaySection.Bookmarks -> snapshot.bookmarks.isNotEmpty()
+                            TodaySection.Bookmarks ->
+                                manageContent || snapshot.bookmarks.isNotEmpty()
+                            TodaySection.Shortcuts -> hasTiles
                         }
                 }
             if (filtered.isEmpty()) {
                 item {
                     Text(
                         if (state.online)
-                            "No sections to show. Choose Edit dashboard to show sections on Today."
+                            "No sections to show. Choose Edit to show sections on Today."
                         else "No sections to show.",
                         color = Alles.Muted,
                     )
@@ -217,12 +299,50 @@ fun TodayScreen(
                             Bookmarks(
                                 snapshot = snapshot,
                                 api = api,
-                                editable = false,
-                                readOnly = true,
+                                editable = manageContent && state.online,
+                                readOnly = !manageContent,
                                 onMessage = onMessage,
-                                onProfileChanged = {},
+                                onProfileChanged = { scope.launch { onRefresh() } },
                             )
                         }
+                    TodaySection.Shortcuts -> {
+                        item(key = section) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    section.label(),
+                                    Modifier.weight(1f),
+                                    style = MaterialTheme.typography.titleLarge,
+                                )
+                                if (manageContent) {
+                                    TextButton(
+                                        onClick = { editingTiles = true },
+                                        enabled = state.online,
+                                    ) {
+                                        Text("Edit tiles")
+                                    }
+                                }
+                            }
+                        }
+                        val pinned = snapshot.shortcuts.firstOrNull { it.pinned }
+                        if (pinned != null) {
+                            item(key = "shortcut:${pinned.id}") {
+                                TodayShortcut(pinned, state, wide = true, onShortcut)
+                            }
+                        }
+                        items(
+                            snapshot.shortcuts.filterNot { it.id == pinned?.id }.chunked(2),
+                            key = { "shortcuts:${it.first().id}" },
+                        ) { row ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                row.forEach { shortcut ->
+                                    Box(Modifier.weight(1f)) {
+                                        TodayShortcut(shortcut, state, wide = false, onShortcut)
+                                    }
+                                }
+                                if (row.size == 1) Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
                     TodaySection.QuickActions ->
                         item(key = TodaySection.QuickActions) {
                             SectionLabel("Quick actions", modifier = Modifier.padding(top = 8.dp))
@@ -271,7 +391,25 @@ private fun TodaySection.label(): String =
         TodaySection.QuickActions -> "Quick actions"
         TodaySection.AroundTheHouse -> "Around the house"
         TodaySection.Bookmarks -> "Bookmarks"
+        TodaySection.Shortcuts -> "Home Assistant tiles"
     }
+
+@Composable
+private fun TodayShortcut(
+    shortcut: dev.pschmitt.alles.net.Shortcut,
+    state: AppState,
+    wide: Boolean,
+    onShortcut: (String) -> Unit,
+) {
+    val run = { onShortcut(shortcut.id) }
+    ShortcutTile(
+        shortcut,
+        queued = shortcut.id in state.pendingShortcutIds,
+        wide = wide,
+        menu = listOf(MenuEntry("Run", iconFor(shortcut.icon), onClick = run)),
+        onClick = run,
+    )
+}
 
 @Composable
 private fun Briefing(snapshot: Snapshot) {

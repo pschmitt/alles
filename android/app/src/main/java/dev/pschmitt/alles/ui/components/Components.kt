@@ -80,15 +80,15 @@ fun iconFor(name: String?): ImageVector =
 
 enum class Tab(val route: String, val label: String, val icon: ImageVector) {
     Today("today", "Today", Icons.Rounded.WbSunny),
-    Home("home", "Home", Icons.Rounded.Home),
+    Home("home", "Home", Icons.Rounded.Home), // Restored from older saved navigation state.
     Chat("chat", "Chat", Icons.Rounded.ChatBubble),
     Tasks("tasks", "Tasks", Icons.Rounded.CheckBox),
     Tv("tv", "TV", Icons.Rounded.Tv),
     Admin("admin", "Admin", Icons.Rounded.Shield);
 
-    /** Home, Tasks, Chat and TV: the tabs a user may or may not have. */
+    /** Tasks, Chat and TV are subject to per-user access. */
     val isUserTab: Boolean
-        get() = this != Today && this != Admin
+        get() = this != Today && this != Home && this != Admin
 }
 
 /** The floating pill navigation: the selected tab grows into a labelled lime pill. */

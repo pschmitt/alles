@@ -38,6 +38,7 @@ data class Snapshot(
     val profileVersion: Long = 0,
     val dashboard: List<DashboardSection<HomeSection>> = defaultDashboard(),
     val todayDashboard: List<DashboardSection<TodaySection>> = defaultTodayDashboard(),
+    val mergedDashboard: List<DashboardSection<TodaySection>>? = null,
     /** The tabs the user has; null from servers that predate access levels. */
     val tabs: List<TabInfo>? = null,
     val bookmarks: List<Bookmark> = emptyList(),
@@ -50,7 +51,8 @@ data class TabInfo(val id: String, val access: String = "write", val hidden: Boo
 /** The tab ids, the same as the server's and the web app's. */
 val TAB_IDS = listOf("home", "tasks", "chat", "tv")
 
-val TAB_LABELS = mapOf("home" to "Home", "tasks" to "Tasks", "chat" to "Chat", "tv" to "TV")
+val TAB_LABELS =
+    mapOf("home" to "Home controls", "tasks" to "Tasks", "chat" to "Chat", "tv" to "TV")
 
 fun readOnlyText(tab: String) = "You can look at ${TAB_LABELS[tab] ?: tab} but not change anything."
 
@@ -124,6 +126,7 @@ data class Profile(
     val bookmarks: List<Bookmark> = emptyList(),
     val dashboard: List<DashboardSection<HomeSection>> = defaultDashboard(),
     val todayDashboard: List<DashboardSection<TodaySection>> = defaultTodayDashboard(),
+    val mergedDashboard: List<DashboardSection<TodaySection>>? = null,
 )
 
 /** `access`: tab to `off`, `read` or `write` (a missing entry means write); `hidden`: tab ids. */
@@ -142,6 +145,7 @@ data class ProfileUpdate(
     val bookmarks: List<Bookmark>? = null,
     val dashboard: List<DashboardSection<HomeSection>>? = null,
     val todayDashboard: List<DashboardSection<TodaySection>>? = null,
+    val mergedDashboard: List<DashboardSection<TodaySection>>? = null,
 )
 
 @Serializable data class DashboardSection<S>(val section: S, val visible: Boolean)
@@ -160,10 +164,24 @@ enum class TodaySection {
     @SerialName("quickActions") QuickActions,
     @SerialName("aroundTheHouse") AroundTheHouse,
     @SerialName("bookmarks") Bookmarks,
+    @SerialName("shortcuts") Shortcuts,
 }
 
 private fun defaultTodayDashboard() =
-    TodaySection.entries.map { DashboardSection(it, visible = true) }
+    TodaySection.entries
+        .filterNot { it == TodaySection.Shortcuts }
+        .map { DashboardSection(it, visible = true) }
+
+fun Snapshot.dashboardSections(): List<DashboardSection<TodaySection>> {
+    val shortcutsVisible =
+        dashboard.firstOrNull { it.section == HomeSection.Shortcuts }?.visible ?: true
+    return mergedDashboard
+        ?: (todayDashboard +
+            DashboardSection(
+                TodaySection.Shortcuts,
+                shortcutsVisible && tabInfo("home")?.hidden != true,
+            ))
+}
 
 private fun defaultDashboard() = HomeSection.entries.map { DashboardSection(it, visible = true) }
 

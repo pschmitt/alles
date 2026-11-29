@@ -27,18 +27,11 @@ import androidx.compose.ui.semantics.Role
 import dev.pschmitt.alles.net.AllesApi
 import dev.pschmitt.alles.net.ApiException
 import dev.pschmitt.alles.net.DashboardSection
-import dev.pschmitt.alles.net.HomeSection
 import dev.pschmitt.alles.net.Profile
 import dev.pschmitt.alles.net.ProfileUpdate
 import dev.pschmitt.alles.net.Snapshot
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-
-internal fun HomeSection.label(): String =
-    when (this) {
-        HomeSection.Bookmarks -> "Bookmarks"
-        HomeSection.Shortcuts -> "Home Assistant tiles"
-    }
 
 internal data class DashboardLayout<S>(
     val sections: List<DashboardSection<S>>,
