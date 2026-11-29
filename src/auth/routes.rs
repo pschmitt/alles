@@ -131,41 +131,26 @@ pub async fn callback(State(state): State<AppState>, Query(q): Query<CallbackQue
 }
 
 /// Returns false when the username is already bound to another subject.
-async fn upsert_user(
+pub(crate) async fn upsert_user(
     state: &AppState,
     identity: &super::oidc::Identity,
 ) -> Result<bool, sqlx::Error> {
     let now = now_ms();
-    let existing: Option<String> =
-        sqlx::query_scalar("SELECT subject FROM users WHERE username = ?")
-            .bind(&identity.username)
-            .fetch_optional(&state.db)
-            .await?;
-    match existing {
-        Some(subject) if subject != identity.subject => Ok(false),
-        Some(_) => {
-            sqlx::query("UPDATE users SET email = ?, last_login_at = ? WHERE username = ?")
-                .bind(&identity.email)
-                .bind(now)
-                .bind(&identity.username)
-                .execute(&state.db)
-                .await?;
-            Ok(true)
-        }
-        None => {
-            sqlx::query(
-                "INSERT INTO users (username, subject, email, created_at, last_login_at) VALUES (?, ?, ?, ?, ?)",
-            )
-            .bind(&identity.username)
-            .bind(&identity.subject)
-            .bind(&identity.email)
-            .bind(now)
-            .bind(now)
-            .execute(&state.db)
-            .await?;
-            Ok(true)
-        }
-    }
+    let saved = sqlx::query(
+        "INSERT INTO users (username, subject, email, created_at, last_login_at, oidc_bound)
+         VALUES (?, ?, ?, ?, ?, 1)
+         ON CONFLICT(username) DO UPDATE SET subject = excluded.subject, email = excluded.email,
+            last_login_at = excluded.last_login_at, oidc_bound = 1
+         WHERE users.oidc_bound = 0 OR users.subject = excluded.subject",
+    )
+    .bind(&identity.username)
+    .bind(&identity.subject)
+    .bind(&identity.email)
+    .bind(now)
+    .bind(now)
+    .execute(&state.db)
+    .await?;
+    Ok(saved.rows_affected() == 1)
 }
 
 #[derive(Deserialize)]
@@ -242,19 +227,21 @@ pub async fn impersonate(
             "Choose a non-admin account to impersonate.".into(),
         ));
     }
-    let known: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM users WHERE username = ?)")
-        .bind(&username)
-        .fetch_one(&state.db)
-        .await?;
-    if !known {
-        return Err(ApiError::BadRequest(
-            "This user needs to sign in to Alles once first.".into(),
-        ));
-    }
     let user = me_for(&state, &username).await?;
     let token = random_token();
     let now = now_ms();
     let mut transaction = state.db.begin().await?;
+    // Provision account data without claiming an OIDC identity. The first
+    // verified sign-in binds its provider subject atomically.
+    sqlx::query(
+        "INSERT INTO users (username, subject, created_at, last_login_at, oidc_bound)
+         VALUES (?, ?, ?, 0, 0) ON CONFLICT(username) DO NOTHING",
+    )
+    .bind(&username)
+    .bind(format!("alles:unbound:{}", random_token()))
+    .bind(now)
+    .execute(&mut *transaction)
+    .await?;
     sqlx::query("DELETE FROM sessions WHERE impersonator_session_id = ?")
         .bind(admin.session_id)
         .execute(&mut *transaction)

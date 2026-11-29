@@ -341,6 +341,10 @@ mod tests {
     #[tokio::test]
     async fn impersonation_is_separate_and_revocable() {
         let state = setup().await;
+        sqlx::query("DELETE FROM users WHERE username = 'alice'")
+            .execute(&state.db)
+            .await
+            .unwrap();
         let app = crate::api::router(state.clone());
         let path = "/api/v1/auth/impersonate";
         let target = json!({"username":"alice"});
@@ -368,6 +372,22 @@ mod tests {
         let (_, me) = send(&app, Method::GET, "/api/v1/me", token, Value::Null).await;
         assert_eq!(me["username"], "alice");
         assert_eq!(me["admin"], false);
+        let mut identity = crate::auth::oidc::Identity {
+            subject: "real-provider-subject".into(),
+            username: "alice".into(),
+            email: None,
+        };
+        assert!(
+            crate::auth::routes::upsert_user(&state, &identity)
+                .await
+                .unwrap()
+        );
+        identity.subject = "different-provider-subject".into();
+        assert!(
+            !crate::auth::routes::upsert_user(&state, &identity)
+                .await
+                .unwrap()
+        );
         assert_eq!(
             send(&app, Method::POST, path, token, target.clone())
                 .await
@@ -382,7 +402,7 @@ mod tests {
         );
         assert_eq!(
             crate::push::registered_devices(&state).await.unwrap().len(),
-            3
+            2
         );
         assert_eq!(
             send(

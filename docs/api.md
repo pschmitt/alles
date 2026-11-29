@@ -15,7 +15,7 @@ All `/api/v1` routes except `/auth/token` need `Authorization: Bearer
 | `GET` | `/api/v1/tasks/{id}` | The caller's Todoist task with `projectName`, `url`, open `subtasks` and `comments` |
 | `PATCH` | `/api/v1/tasks/{id}` | Edit it: `{content?, description?, dueString?, priority?, labels?}`; `dueString` takes natural language, `"no date"` clears it |
 | `POST` | `/api/v1/tasks/{id}/comments` | `{content}`: comment on the task |
-| `POST` | `/api/v1/auth/impersonate` | Admin only, `{username}` issues a one-hour session for a signed-in non-admin account. Use `/auth/logout` with the temporary token to revoke it. |
+| `POST` | `/api/v1/auth/impersonate` | Admin only, `{username}` issues a one-hour session for a configured non-admin account. Use `/auth/logout` with the temporary token to revoke it. |
 | `GET` | `/api/v1/users/{username}/profile` | That user or an admin: `{username, version, updatedAt, updatedBy, shortcuts, bookmarks, dashboard, todayDashboard, mergedDashboard?, settings, tabs, availableTabs}` |
 | `PUT` | `/api/v1/users/{username}/profile` | That user or an admin: `{version, shortcuts?, bookmarks?, dashboard?, todayDashboard?, mergedDashboard?, settings?, tabs?}` replaces the given sections; only admins may change `tabs.access`; a stale `version` answers 409 |
 | `GET` | `/api/v1/users/{username}/avatar` | That user or an admin: `{url, uploaded}` |

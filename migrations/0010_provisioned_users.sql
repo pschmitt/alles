@@ -1,0 +1,1 @@
+ALTER TABLE users ADD COLUMN oidc_bound INTEGER NOT NULL DEFAULT 1 CHECK (oidc_bound IN (0, 1));
