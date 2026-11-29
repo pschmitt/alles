@@ -1019,3 +1019,22 @@ video::cue { font: 500 clamp(1rem, 2.6vw, 1.6rem)/1.35 var(--body); color: #fff;
 .home-layout-visibility { display: grid; place-items: center; min-width: 2rem; min-height: 2.75rem; }
 .home-layout-visibility input { accent-color: var(--lime); }
 .home-layout-drop-hint { margin: .25rem .5rem; }
+.tile-controls {
+  width: min(26rem, calc(100% - 2rem));
+  padding: 1.25rem;
+}
+.tile-controls h2 { margin: 0 0 1rem; }
+.tile-controls label {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: .4rem .75rem;
+  margin-bottom: 1rem;
+}
+.tile-controls input[type="range"] {
+  width: 100%;
+  margin: 0;
+  grid-row: 2;
+}
+.tile-controls input[type="color"] { justify-self: end; }
+.tile-control-commands { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; }

@@ -48,6 +48,16 @@ In edit mode, choose **Edit tiles** to add, change, reorder, or remove Home
 Assistant tiles. A tile can toggle an entity, run a script, or activate a
 scene. Admins can also add tiles that call any service.
 
+### Home Assistant tile controls
+
+Press and hold a light or cover tile to open its controls. On the web, you can
+also right-click the tile or focus it and press Shift+F10. A short press runs
+the tile's configured action.
+
+The dialog shows the controls the entity supports. Lights can offer brightness,
+color, or color temperature. Covers can offer Open, Stop, Close, or a position
+slider. These controls require write access to Home.
+
 ## Bookmarks
 
 On **Home**, choose **Edit**, then **Add bookmark** to save a named website

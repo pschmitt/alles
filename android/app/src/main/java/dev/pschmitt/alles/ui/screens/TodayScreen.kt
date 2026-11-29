@@ -89,6 +89,7 @@ fun TodayScreen(
     onEditTileRequestHandled: () -> Unit,
     onRefresh: suspend () -> Boolean,
     onShortcut: (String) -> Unit,
+    onTileControl: (String, String, String, Int?) -> Unit,
     onCompleteTask: (String) -> Unit,
     onSignOut: () -> Unit,
     impersonating: Boolean = false,
@@ -104,6 +105,24 @@ fun TodayScreen(
     val snapshot = state.snapshot
     val canManageHome = snapshot.canWrite("home")
     val username = snapshot?.user?.username
+    var controlTarget by remember(username) { mutableStateOf<Pair<String, String>?>(null) }
+    val controlTile =
+        snapshot?.shortcuts?.firstOrNull { (it.id to it.controlEntity) == controlTarget }
+    val controlEntity = controlTile?.controlEntity
+    if (
+        canManageHome &&
+            controlTile != null &&
+            controlEntity != null &&
+            controlTile.controls.isNotEmpty()
+    ) {
+        TileControlsDialog(controlTile, { controlTarget = null }) { control, value ->
+            onTileControl(controlTile.id, controlEntity, control, value)
+        }
+    }
+    val openControls: (String) -> Unit = { id ->
+        controlTarget =
+            snapshot?.shortcuts?.firstOrNull { it.id == id }?.controlEntity?.let { id to it }
+    }
     var editing by rememberSaveable(username) { mutableStateOf(false) }
     var editingTiles by rememberSaveable(username) { mutableStateOf(false) }
     var editingBookmarks by rememberSaveable(username) { mutableStateOf(false) }
@@ -401,7 +420,13 @@ fun TodayScreen(
                                 snapshot.shortcuts
                                     .find { it.id == card.id }
                                     ?.let {
-                                        TodayShortcut(it, state, wide = false, onShortcut)
+                                        TodayShortcut(
+                                            it,
+                                            state,
+                                            wide = false,
+                                            onShortcut,
+                                            openControls,
+                                        )
                                     }
                             },
                         )
@@ -471,7 +496,7 @@ fun TodayScreen(
                         val pinned = snapshot.shortcuts.firstOrNull { it.pinned }
                         if (pinned != null) {
                             item(key = "shortcut:${pinned.id}") {
-                                TodayShortcut(pinned, state, wide = true, onShortcut)
+                                TodayShortcut(pinned, state, wide = true, onShortcut, openControls)
                             }
                         }
                         items(
@@ -481,7 +506,13 @@ fun TodayScreen(
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 row.forEach { shortcut ->
                                     Box(Modifier.weight(1f)) {
-                                        TodayShortcut(shortcut, state, wide = false, onShortcut)
+                                        TodayShortcut(
+                                            shortcut,
+                                            state,
+                                            wide = false,
+                                            onShortcut,
+                                            openControls,
+                                        )
                                     }
                                 }
                                 if (row.size == 1) Spacer(Modifier.weight(1f))
@@ -510,6 +541,13 @@ fun TodayScreen(
                                                 .pressable(
                                                     onClick = { onShortcut(shortcut.id) },
                                                     label = shortcut.title,
+                                                    onLongClick =
+                                                        if (
+                                                            canManageHome &&
+                                                                shortcut.controls.isNotEmpty()
+                                                        ) {
+                                                            { openControls(shortcut.id) }
+                                                        } else null,
                                                 )
                                                 .padding(horizontal = 18.dp),
                                     ) {
@@ -547,7 +585,13 @@ fun TodayScreen(
                                         snapshot.shortcuts
                                             .find { it.id == card.id }
                                             ?.let {
-                                                TodayShortcut(it, state, wide = false, onShortcut)
+                                                TodayShortcut(
+                                                    it,
+                                                    state,
+                                                    wide = false,
+                                                    onShortcut,
+                                                    openControls,
+                                                )
                                             }
                                     HomeCardKind.Bookmark -> Unit
                                 }
@@ -595,6 +639,7 @@ private fun TodayShortcut(
     state: AppState,
     wide: Boolean,
     onShortcut: (String) -> Unit,
+    openControls: (String) -> Unit,
 ) {
     val run = { onShortcut(shortcut.id) }
     ShortcutTile(
@@ -603,6 +648,10 @@ private fun TodayShortcut(
         wide = wide,
         menu = listOf(MenuEntry("Run", iconFor(shortcut.icon), onClick = run)),
         onClick = run,
+        onLongClick =
+            if (state.snapshot.canWrite("home") && shortcut.controls.isNotEmpty()) {
+                { openControls(shortcut.id) }
+            } else null,
     )
 }
 

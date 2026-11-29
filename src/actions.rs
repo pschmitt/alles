@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::auth::CurrentUser;
 use crate::config::ShortcutAction;
-use crate::connectors::home_assistant::shortcut_call;
+use crate::connectors::home_assistant::{shortcut_call, tile_control_entity};
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 use crate::util::now_ms;
@@ -57,6 +57,14 @@ pub enum Action {
         #[serde(rename = "sectionId", default, skip_serializing_if = "Option::is_none")]
         section_id: Option<String>,
     },
+    TileControl {
+        #[serde(rename = "shortcutId")]
+        shortcut_id: String,
+        #[serde(rename = "entityId")]
+        entity_id: String,
+        control: String,
+        value: Option<u64>,
+    },
     HomeToggle {
         #[serde(rename = "entityId")]
         entity_id: String,
@@ -71,6 +79,7 @@ impl Action {
             Self::TaskReopen { .. } => "task_reopen",
             Self::TaskAdd { .. } => "task_add",
             Self::GroceryPlace { .. } => "grocery_place",
+            Self::TileControl { .. } => "tile_control",
             Self::HomeToggle { .. } => "home_toggle",
         }
     }
@@ -163,7 +172,9 @@ async fn run(
 ) -> Result<(), ApiError> {
     use crate::access::{Access, Tab};
     let tab = match action {
-        Action::RunShortcut { .. } | Action::HomeToggle { .. } => Tab::Home,
+        Action::RunShortcut { .. } | Action::HomeToggle { .. } | Action::TileControl { .. } => {
+            Tab::Home
+        }
         Action::TaskClose { .. }
         | Action::TaskReopen { .. }
         | Action::TaskAdd { .. }
@@ -200,6 +211,41 @@ async fn run(
                         .map_err(|e| ApiError::Upstream("home_assistant", e))
                 }
             }
+        }
+        Action::TileControl {
+            shortcut_id,
+            entity_id,
+            control,
+            value,
+        } => {
+            let shortcut = crate::profile::load(state, username)
+                .await?
+                .profile
+                .shortcuts
+                .into_iter()
+                .find(|tile| &tile.id == shortcut_id)
+                .ok_or(ApiError::NotFound)?;
+            let entity = tile_control_entity(&shortcut)
+                .filter(|entity| *entity == entity_id.as_str())
+                .ok_or(ApiError::NotFound)?;
+            let ha = home_assistant(state, username)?;
+            let (domain, service, data) = ha
+                .state(entity)
+                .await
+                .and_then(|entity| entity.tile_control_call(control, *value))
+                .ok_or_else(|| {
+                    ApiError::BadRequest(
+                        "This tile control is unavailable or its value is invalid".into(),
+                    )
+                })?;
+            ha.call_service(
+                domain,
+                service,
+                &data,
+                state.home_assistant_token_for(username),
+            )
+            .await
+            .map_err(|e| ApiError::Upstream("home_assistant", e))
         }
         Action::HomeToggle { entity_id } => {
             // Only entities the app shows may be toggled directly.

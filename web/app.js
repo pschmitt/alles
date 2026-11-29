@@ -301,7 +301,7 @@ window.addEventListener("storage", event => {
 });
 enableCrashReports();
 
-const actionTabs = {run_shortcut: "home", home_toggle: "home", task_close: "tasks", task_reopen: "tasks", task_add: "tasks", grocery_place: "tasks"};
+const actionTabs = {tile_control: "home",run_shortcut: "home", home_toggle: "home", task_close: "tasks", task_reopen: "tasks", task_add: "tasks", grocery_place: "tasks"};
 const conversationPath = /^\/chat\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i;
 const managePath = /^\/manage\/([^/]+)$/;
 const taskPath = /^\/tasks\/([A-Za-z0-9]{1,64})$/;
@@ -781,7 +781,9 @@ function renderToday(content) {
       }, "chip-button", shortcut.icon);
       chip.dataset.slot = shortcut.color;
       chip.classList.toggle("queued", queuedShortcuts.has(shortcut.id));
-      attachMenu(chip, () => tileMenu(shortcut), shortcut.title);
+      if (managingHome || !shortcut.controls?.length) {
+        attachMenu(chip, () => tileMenu(shortcut), shortcut.title);
+      } else attachTileControls(chip, shortcut);
       row.append(chip);
     }
     section.append(row);
@@ -1395,6 +1397,7 @@ function homeShortcutTile(shortcut, queued) {
   }
   tileButton.setAttribute("aria-label", [shortcut.title, shortcut.subtitle, shortcut.state?.state].filter(Boolean).join(", "));
   if (managingHome && canWrite("home")) attachMenu(tileButton, () => tileMenu(shortcut), shortcut.title);
+  else attachTileControls(tileButton, shortcut);
   tileButton.onclick = event => {
     const box = tileButton.getBoundingClientRect();
     const x = event.clientX ? event.clientX - box.left : box.width / 2;
@@ -1409,6 +1412,97 @@ function homeShortcutTile(shortcut, queued) {
     enqueue("run_shortcut", {shortcutId: shortcut.id});
   };
   return tileButton;
+}
+
+function attachTileControls(tile, shortcut) {
+  if (!shortcut.controls?.length || !canWrite("home")) return;
+  tile.setAttribute("aria-haspopup", "dialog");
+  let timer, origin, fired = false;
+  const cancel = () => { clearTimeout(timer); timer = undefined; };
+  const open = () => {
+    if (!tile.isConnected) return;
+    fired = true;
+    showTileControls(shortcut, tile);
+  };
+  tile.addEventListener("pointerdown", event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    fired = false;
+    origin = [event.clientX, event.clientY];
+    timer = setTimeout(open, 480);
+  });
+  tile.addEventListener("pointermove", event => {
+    if (timer && Math.hypot(event.clientX - origin[0], event.clientY - origin[1]) > 10) cancel();
+  });
+  for (const event of ["pointerup", "pointercancel", "pointerleave"]) tile.addEventListener(event, cancel);
+  tile.addEventListener("contextmenu", event => {
+    event.preventDefault();
+    cancel();
+    if (!fired || event.button === 2) open();
+  });
+  tile.addEventListener("keydown", event => {
+    if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+      event.preventDefault();
+      open();
+    }
+  });
+  tile.addEventListener("click", event => {
+    if (fired && event.detail) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+    fired = false;
+  }, true);
+}
+
+function showTileControls(shortcut, trigger) {
+  if (document.querySelector(".tile-controls[open]")) return;
+  const controlUser = username;
+  const dialog = node("dialog", null, "confirm tile-controls");
+  const title = node("h2", shortcut.title);
+  title.id = "tile-controls-title";
+  dialog.setAttribute("aria-labelledby", title.id);
+  dialog.append(title);
+  const commands = node("div", null, "tile-control-commands");
+  for (const control of shortcut.controls) {
+    const send = value => {
+      if (username !== controlUser) {
+        dialog.close();
+        return;
+      }
+      enqueue("tile_control", {
+        shortcutId: shortcut.id, entityId: shortcut.controlEntity, control: control.id, value,
+      });
+    };
+    if (control.min == null) {
+      commands.append(button(control.label, () => send(), "button"));
+      continue;
+    }
+    const field = node("label", control.label);
+    const input = node("input");
+    const color = control.id === "color";
+    const unit = control.id === "temperature" ? " K" : "%";
+    const initial = control.value ?? Math.round((control.min + control.max) / 2);
+    input.type = color ? "color" : "range";
+    input.min = control.min;
+    input.max = control.max;
+    input.value = color ? "#" + (control.value ?? 0xffffff).toString(16).padStart(6, "0") : initial;
+    field.append(input);
+    if (!color) {
+      const output = node("span", input.value + unit);
+      field.append(output);
+      input.oninput = () => { output.textContent = input.value + unit; };
+    }
+    input.onchange = () => send(color ? parseInt(input.value.slice(1), 16) : Number(input.value));
+    dialog.append(field);
+  }
+  if (commands.childElementCount) title.after(commands);
+  dialog.append(button("Done", () => dialog.close(), "button"));
+  dialog.addEventListener("close", () => {
+    dialog.remove();
+    if (trigger?.isConnected) trigger.focus();
+  }, {once: true});
+  document.body.append(dialog);
+  dialog.showModal();
 }
 
 const taskSectionLabels = {groceries: "Groceries", overdue: "Overdue", today: "Today"};
@@ -5009,6 +5103,9 @@ function tileMenu(shortcut) {
   });
   const connected = online();
   return [
+    ...(shortcut.controls?.length && canWrite("home") ? [
+      {label: "Controls", icon: shortcut.icon, run: () => showTileControls(shortcut)},
+    ] : []),
     {label: "Run", icon: shortcut.icon, run: () => enqueue("run_shortcut", {shortcutId: shortcut.id})},
     "-",
     {label: "Edit tile…", icon: "bulb", disabled: !connected, run: () => editTile({user: username, tile: bareTile(shortcut), admin: snapshot.user.admin,

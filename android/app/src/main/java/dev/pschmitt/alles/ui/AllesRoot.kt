@@ -401,6 +401,13 @@ private fun Main(
                         onMessage = { scope.launch { snackbar.showSnackbar(it) } },
                         onRefresh = { repository.refresh() },
                         onShortcut = runShortcut,
+                        onTileControl = { shortcutId, entityId, control, value ->
+                            if (!denied("home")) {
+                                scope.launch {
+                                    repository.controlTile(shortcutId, entityId, control, value)
+                                }
+                            }
+                        },
                         onCompleteTask = closeTask,
                         onSignOut = onEndSession,
                         impersonating = repository.impersonating,

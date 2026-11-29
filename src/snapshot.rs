@@ -13,7 +13,7 @@ use crate::auth::routes::{Me, me_for};
 use crate::briefing::Briefing;
 use crate::config::ShortcutAction;
 use crate::connectors::Health;
-use crate::connectors::home_assistant::EntityState;
+use crate::connectors::home_assistant::{EntityState, TileControl, tile_control_entity};
 use crate::connectors::todoist::{Section, Task};
 use crate::error::ApiResult;
 use crate::profile::{
@@ -58,6 +58,8 @@ pub struct ShortcutView {
     pub shortcut: Tile,
     /// Current state of `stateEntity` (`on`, `off`, `21.5`, ...).
     pub state: Option<EntityState>,
+    pub controls: Vec<TileControl>,
+    pub control_entity: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -170,9 +172,26 @@ pub async fn build(state: &AppState, username: &str) -> ApiResult<Snapshot> {
             (Some(ha), Some(entity)) => ha.state(&entity).await,
             _ => None,
         };
+        let control_entity = tile_control_entity(&shortcut).map(str::to_owned);
+        let controls = match (home_assistant, control_entity.as_deref()) {
+            (_, Some(entity)) if entity_state.as_ref().is_some_and(|s| s.entity_id == entity) => {
+                entity_state
+                    .as_ref()
+                    .map(EntityState::tile_controls)
+                    .unwrap_or_default()
+            }
+            (Some(ha), Some(entity)) => ha
+                .state(entity)
+                .await
+                .map(|s| s.tile_controls())
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        };
         shortcuts.push(ShortcutView {
             shortcut,
             state: entity_state,
+            controls,
+            control_entity,
         });
     }
     let health = HealthView {

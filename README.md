@@ -23,8 +23,9 @@ when the network returns.
 
 - **Welcome briefing**: a greeting, the weather, who is home and what is due,
   phrased by Hermes when it is configured, built from facts when it is not.
-- **Shortcuts**: Home Assistant scripts, scenes, toggles and Todoist quick
-  adds as big tiles, launcher shortcuts and a Quick Settings tile.
+- **Shortcuts**: Home Assistant scripts, scenes, toggles, and Todoist quick adds
+  as tiles, launcher shortcuts, and a Quick Settings tile. Press and hold a tile
+  for supported [light and cover controls](docs/web.md#home-assistant-tile-controls).
 - **Bookmarks**: open websites and Android apps from Home, with the same
   bookmarks and order across devices. [Web and admin](docs/web.md#bookmarks)
 - **Tasks**: today's and overdue Todoist tasks, plus a shared Groceries
@@ -114,7 +115,7 @@ Then install the app, sign in, and pick a UnifiedPush distributor when asked.
 | [API](docs/api.md) | The `/api/v1` endpoints the app uses |
 | [Sync](docs/sync.md) | Snapshot, outbox and how offline works |
 | [Push](docs/push.md) | Live events, push delivery, rich notifications, device targeting, and deep links |
-| [Web and admin](docs/web.md) | Browser app, dashboard customization, bookmarks, chat uploads, admin access, impersonation, and location requests |
+| [Web and admin](docs/web.md) | Browser app, dashboard customization, Home Assistant tile controls, bookmarks, chat uploads, admin access, impersonation, and location requests |
 | [TV](docs/tv.md) | Playback, file downloads, details dialogs, and request and torrent controls |
 | [Android app](docs/android.md) | Building, signing, releases, F-Droid |
 

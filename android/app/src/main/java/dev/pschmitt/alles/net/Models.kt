@@ -360,6 +360,8 @@ data class Shortcut(
     val stateEntity: String? = null,
     val action: JsonObject? = null,
     val state: EntityState? = null,
+    val controls: List<TileControl> = emptyList(),
+    val controlEntity: String? = null,
 ) {
     val isOn: Boolean
         get() = state?.state == "on"
@@ -368,6 +370,15 @@ data class Shortcut(
         Tile(id, title, subtitle, icon, color, pinned, stateEntity, it)
     }
 }
+
+@Serializable
+data class TileControl(
+    val id: String,
+    val label: String,
+    val min: Int? = null,
+    val max: Int? = null,
+    val value: Int? = null,
+)
 
 @Serializable
 data class EntityState(

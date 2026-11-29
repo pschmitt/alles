@@ -37,6 +37,13 @@ const KEPT_ATTRIBUTES: &[&str] = &[
     "temperature_unit",
     "humidity",
     "brightness",
+    "supported_color_modes",
+    "rgb_color",
+    "color_temp_kelvin",
+    "min_color_temp_kelvin",
+    "max_color_temp_kelvin",
+    "supported_features",
+    "current_position",
     "current_temperature",
     "hvac_action",
     "forecast",
@@ -69,6 +76,153 @@ impl EntityState {
             attributes,
         })
     }
+}
+
+#[derive(Serialize)]
+pub struct TileControl {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub min: Option<u64>,
+    pub max: Option<u64>,
+    pub value: Option<u64>,
+}
+
+impl EntityState {
+    pub fn tile_controls(&self) -> Vec<TileControl> {
+        let mut controls = Vec::new();
+        if matches!(self.state.as_str(), "unavailable" | "unknown") {
+            return controls;
+        }
+        let number = |key: &str| self.attributes.get(key).and_then(Value::as_u64);
+        let mut add = |id, label, range: Option<(u64, u64)>, value: Option<u64>| {
+            controls.push(TileControl {
+                id,
+                label,
+                min: range.map(|(min, _)| min),
+                max: range.map(|(_, max)| max),
+                value: value.map(|value| range.map_or(value, |(min, max)| value.clamp(min, max))),
+            });
+        };
+        if self.entity_id.starts_with("light.") {
+            let modes = self
+                .attributes
+                .get("supported_color_modes")
+                .and_then(Value::as_array);
+            let supports = |choices: &[&str]| {
+                modes
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .any(|mode| choices.contains(&mode))
+            };
+            let rgb = supports(&["hs", "xy", "rgb", "rgbw", "rgbww"]);
+            if rgb || supports(&["brightness", "color_temp", "white"]) {
+                add(
+                    "brightness",
+                    "Brightness",
+                    Some((0, 100)),
+                    number("brightness").map(|n| (n.min(255) * 100 + 127) / 255),
+                );
+            }
+            if rgb {
+                let color = self
+                    .attributes
+                    .get("rgb_color")
+                    .and_then(Value::as_array)
+                    .filter(|rgb| rgb.len() == 3)
+                    .and_then(|rgb| {
+                        rgb.iter().try_fold(0_u64, |packed, channel| {
+                            channel
+                                .as_u64()
+                                .filter(|n| *n <= 255)
+                                .map(|n| packed * 256 + n)
+                        })
+                    });
+                add("color", "Color", Some((0, 0xffffff)), color);
+            }
+            if supports(&["color_temp"]) {
+                let min = number("min_color_temp_kelvin").unwrap_or(2000);
+                let max = number("max_color_temp_kelvin").unwrap_or(6535);
+                if min > 0 && min < max && max <= i32::MAX as u64 {
+                    add(
+                        "temperature",
+                        "Color temperature",
+                        Some((min, max)),
+                        number("color_temp_kelvin"),
+                    );
+                }
+            }
+        } else if self.entity_id.starts_with("cover.") {
+            let features = number("supported_features").unwrap_or_default();
+            for (flag, id, label) in [
+                (1, "open", "Open"),
+                (8, "stop", "Stop"),
+                (2, "close", "Close"),
+            ] {
+                if features & flag != 0 {
+                    add(id, label, None, None);
+                }
+            }
+            if features & 4 != 0 {
+                add(
+                    "position",
+                    "Position",
+                    Some((0, 100)),
+                    number("current_position"),
+                );
+            }
+        }
+        controls
+    }
+
+    pub fn tile_control_call(
+        &self,
+        id: &str,
+        value: Option<u64>,
+    ) -> Option<(&'static str, &'static str, Value)> {
+        let control = self
+            .tile_controls()
+            .into_iter()
+            .find(|control| control.id == id)?;
+        match (control.min, control.max, value) {
+            (Some(min), Some(max), Some(value)) if (min..=max).contains(&value) => {}
+            (None, None, None) => {}
+            _ => return None,
+        }
+        let mut data = serde_json::json!({ "entity_id": self.entity_id });
+        let (domain, service) = match id {
+            "open" => ("cover", "open_cover"),
+            "close" => ("cover", "close_cover"),
+            "stop" => ("cover", "stop_cover"),
+            "position" => {
+                data["position"] = serde_json::json!(value?);
+                ("cover", "set_cover_position")
+            }
+            "brightness" => {
+                data["brightness_pct"] = serde_json::json!(value?);
+                ("light", "turn_on")
+            }
+            "temperature" => {
+                data["color_temp_kelvin"] = serde_json::json!(value?);
+                ("light", "turn_on")
+            }
+            "color" => {
+                let rgb = value?;
+                data["rgb_color"] = serde_json::json!([rgb >> 16, (rgb >> 8) & 255, rgb & 255]);
+                ("light", "turn_on")
+            }
+            _ => return None,
+        };
+        Some((domain, service, data))
+    }
+}
+
+pub fn tile_control_entity(tile: &crate::profile::Tile) -> Option<&str> {
+    match &tile.action {
+        crate::config::ShortcutAction::Toggle { entity_id } => Some(entity_id.as_str()),
+        _ => tile.state_entity.as_deref(),
+    }
+    .filter(|id| id.starts_with("light.") || id.starts_with("cover."))
 }
 
 pub struct HomeAssistant {
@@ -380,6 +534,76 @@ mod tests {
         assert_eq!(state.friendly_name.as_deref(), Some("Home"));
         assert!(state.attributes.contains_key("temperature"));
         assert!(!state.attributes.contains_key("entity_picture"));
+    }
+
+    #[test]
+    fn off_lights_offer_only_supported_controls() {
+        let mut raw = json!({
+            "entity_id": "light.test",
+            "state": "off",
+            "attributes": {"supported_color_modes": ["color_temp"], "min_color_temp_kelvin": 2700}
+        });
+        let state = EntityState::from_raw(&raw).unwrap();
+        let controls = state.tile_controls();
+        assert_eq!(
+            controls.iter().map(|c| c.id).collect::<Vec<_>>(),
+            ["brightness", "temperature"]
+        );
+        assert_eq!(controls[1].min, Some(2700));
+        assert!(state.tile_control_call("temperature", Some(2600)).is_none());
+        assert!(state.tile_control_call("color", Some(0xff8844)).is_none());
+
+        raw["attributes"]["supported_color_modes"] = json!(["xy"]);
+        let state = EntityState::from_raw(&raw).unwrap();
+        assert_eq!(
+            state.tile_control_call("color", Some(0xff8844)),
+            Some((
+                "light",
+                "turn_on",
+                json!({"entity_id": "light.test", "rgb_color": [255, 136, 68]})
+            ))
+        );
+
+        raw["attributes"]["supported_color_modes"] = json!(["onoff"]);
+        assert!(
+            EntityState::from_raw(&raw)
+                .unwrap()
+                .tile_controls()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn cover_actions_follow_supported_features() {
+        let mut raw = json!({
+            "entity_id": "cover.test",
+            "state": "open",
+            "attributes": {"supported_features": 7, "current_position": 75}
+        });
+        let state = EntityState::from_raw(&raw).unwrap();
+        let controls = state.tile_controls();
+        assert_eq!(
+            controls.iter().map(|c| c.id).collect::<Vec<_>>(),
+            ["open", "close", "position"]
+        );
+        assert_eq!(controls[2].value, Some(75));
+        assert_eq!(
+            state.tile_control_call("position", Some(25)),
+            Some((
+                "cover",
+                "set_cover_position",
+                json!({"entity_id": "cover.test", "position": 25})
+            ))
+        );
+        assert!(state.tile_control_call("stop", None).is_none());
+        assert!(state.tile_control_call("open", Some(1)).is_none());
+        raw["state"] = json!("unavailable");
+        assert!(
+            EntityState::from_raw(&raw)
+                .unwrap()
+                .tile_controls()
+                .is_empty()
+        );
     }
 
     #[test]

@@ -37,6 +37,7 @@ internal fun ShortcutTile(
     wide: Boolean,
     menu: List<MenuEntry>,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
 ) {
     // A toggle that is on lights up in lime, whatever its configured colour.
     val slot = if (shortcut.isOn) "lime" else shortcut.color
@@ -46,7 +47,16 @@ internal fun ShortcutTile(
             shortcut.state != null -> describe(shortcut)
             else -> shortcut.subtitle
         }
-    DashboardTile(shortcut.title, subtitle, iconFor(shortcut.icon), slot, wide, menu, onClick)
+    DashboardTile(
+        shortcut.title,
+        subtitle,
+        iconFor(shortcut.icon),
+        slot,
+        wide,
+        menu,
+        onClick,
+        onLongClick,
+    )
 }
 
 @Composable
@@ -58,6 +68,7 @@ internal fun DashboardTile(
     wide: Boolean,
     menu: List<MenuEntry>,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
 ) {
     var showMenu by remember { mutableStateOf(false) }
     ItemMenu(showMenu, { showMenu = false }, title, menu)
@@ -73,7 +84,8 @@ internal fun DashboardTile(
                 .pressable(
                     onClick = onClick,
                     label = title,
-                    onLongClick = if (menu.isNotEmpty()) ({ showMenu = true }) else null,
+                    onLongClick =
+                        onLongClick ?: if (menu.isNotEmpty()) ({ showMenu = true }) else null,
                 )
                 .padding(if (wide) 20.dp else 18.dp),
     ) {

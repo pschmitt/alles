@@ -39,6 +39,13 @@ Its parameters are `taskId`, destination `sectionId` (null for No section),
 and `beforeTaskId` (null to append). A placement with a stale destination
 or anchor fails so the user can refresh and try again.
 
+A `tile_control` action takes `shortcutId`, `entityId`, `control` and an
+optional integer `value`. The server requires Home write access and checks that
+the tile still targets the same entity and that the entity supports the
+requested control and value. Brightness and position use percentages, color
+temperature uses kelvin, and color uses a packed RGB integer. Cover movement
+buttons omit `value`.
+
 ## When the app refreshes
 
 - On start and whenever it comes to the foreground.
