@@ -54,12 +54,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.pschmitt.alles.data.AppState
 import dev.pschmitt.alles.net.AllesApi
+import dev.pschmitt.alles.net.DashboardItemKind
+import dev.pschmitt.alles.net.HomeSection
+import dev.pschmitt.alles.net.OverviewCard
 import dev.pschmitt.alles.net.Profile
-import dev.pschmitt.alles.net.ProfileUpdate
 import dev.pschmitt.alles.net.Snapshot
 import dev.pschmitt.alles.net.TodaySection
 import dev.pschmitt.alles.net.canWrite
-import dev.pschmitt.alles.net.dashboardSections
+import dev.pschmitt.alles.net.dashboardItemOrder
 import dev.pschmitt.alles.net.tabInfo
 import dev.pschmitt.alles.ui.components.Avatar
 import dev.pschmitt.alles.ui.components.HomeEditor
@@ -128,14 +130,10 @@ fun TodayScreen(
     val layout =
         dashboardLayout(
             snapshot,
-            snapshot?.dashboardSections().orEmpty(),
-            view = "Home",
             labelFor = TodaySection::label,
             api = api,
             online = state.online,
             allowed = editing,
-            fromProfile = { it.mergedDashboard.orEmpty() },
-            update = { version, sections -> ProfileUpdate(version, mergedDashboard = sections) },
             onChanged = { scope.launch { onRefresh() } },
         )
     PullToRefreshBox(
@@ -228,7 +226,10 @@ fun TodayScreen(
             }
             if (editing) {
                 item {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 8.dp),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
                         TextButton(onClick = layout.open, enabled = state.online) {
                             Text("Edit dashboard")
                         }
@@ -238,29 +239,55 @@ fun TodayScreen(
             val manageContent = editing && canManageHome
             val hasTiles =
                 snapshot.tabInfo("home") != null && snapshot.user.connectors.homeAssistant
+            val mixed = layout.placedItems.isNotEmpty()
+            val mixedGroups =
+                if (mixed)
+                    snapshot
+                        .dashboardItemOrder(layout.placedItems)
+                        .filter { item ->
+                            when (item.kind) {
+                                DashboardItemKind.Bookmark ->
+                                    snapshot.bookmarks.any { it.id == item.id }
+                                DashboardItemKind.Shortcut ->
+                                    hasTiles && snapshot.shortcuts.any { it.id == item.id }
+                            }
+                        }
+                        .groupBy { it.group }
+                else emptyMap()
             val next = snapshot.briefing.nextTask?.takeUnless { it.id in state.pendingTaskIds }
             val quick =
                 snapshot.shortcuts.filter { it.pinned }.ifEmpty { snapshot.shortcuts.take(3) }
+            val cards =
+                layout.cards
+                    .filter { (card, visible) ->
+                        visible &&
+                            when (card) {
+                                OverviewCard.Weather -> snapshot.briefing.weather != null
+                                OverviewCard.Tasks -> snapshot.user.connectors.todoist
+                                OverviewCard.PeopleAtHome -> snapshot.briefing.people.isNotEmpty()
+                            }
+                    }
+                    .map { it.section }
             val filtered =
                 layout.sections.filter {
-                    (it.visible ||
-                        (manageContent &&
-                            (it.section == TodaySection.Bookmarks ||
-                                it.section == TodaySection.Shortcuts))) &&
+                    it.visible &&
                         when (it.section) {
                             TodaySection.Briefing -> true
                             TodaySection.NextUp -> next != null
-                            TodaySection.Overview ->
-                                snapshot.briefing.weather != null ||
-                                    snapshot.user.connectors.todoist ||
-                                    snapshot.briefing.people.isNotEmpty()
+                            TodaySection.Overview -> cards.isNotEmpty()
                             TodaySection.QuickActions -> quick.isNotEmpty()
                             TodaySection.AroundTheHouse ->
                                 snapshot.briefing.people.isNotEmpty() ||
                                     snapshot.briefing.highlights.isNotEmpty()
                             TodaySection.Bookmarks ->
-                                manageContent || snapshot.bookmarks.isNotEmpty()
-                            TodaySection.Shortcuts -> hasTiles
+                                manageContent ||
+                                    if (mixed) !mixedGroups[HomeSection.Bookmarks].isNullOrEmpty()
+                                    else snapshot.bookmarks.isNotEmpty()
+                            TodaySection.Shortcuts ->
+                                if (mixed)
+                                    !mixedGroups[HomeSection.Shortcuts].isNullOrEmpty() ||
+                                        (manageContent && hasTiles)
+                                else hasTiles
                         }
                 }
             if (filtered.isEmpty()) {
@@ -273,13 +300,48 @@ fun TodayScreen(
                     )
                 }
             }
-            for ((section) in filtered) {
+            for ((section, _, customTitle) in filtered) {
+                val title = customTitle ?: section.label()
+                if (
+                    mixed &&
+                        (section == TodaySection.Bookmarks || section == TodaySection.Shortcuts)
+                ) {
+                    val group =
+                        if (section == TodaySection.Bookmarks) HomeSection.Bookmarks
+                        else HomeSection.Shortcuts
+                    item(key = section) {
+                        Bookmarks(
+                            title = title,
+                            snapshot = snapshot,
+                            api = api,
+                            editable = manageContent && state.online,
+                            readOnly = !manageContent,
+                            onMessage = onMessage,
+                            onProfileChanged = { scope.launch { onRefresh() } },
+                            mixedItems = mixedGroups[group].orEmpty(),
+                            showAddBookmark = group == HomeSection.Bookmarks,
+                            onEditTiles =
+                                if (group == HomeSection.Shortcuts && hasTiles) {
+                                    { editingTiles = true }
+                                } else null,
+                            shortcutTile = { id ->
+                                snapshot.shortcuts
+                                    .find { it.id == id }
+                                    ?.let {
+                                        TodayShortcut(it, state, wide = false, onShortcut)
+                                    }
+                            },
+                        )
+                    }
+                    continue
+                }
                 when (section) {
-                    TodaySection.Briefing -> item(key = section) { Briefing(snapshot) }
+                    TodaySection.Briefing -> item(key = section) { Briefing(snapshot, customTitle) }
                     TodaySection.NextUp ->
                         next?.let {
                             item(key = section) {
                                 NextUp(
+                                    title = title,
                                     time = next.time,
                                     content = next.content,
                                     onDone = { onCompleteTask(next.id) },
@@ -287,10 +349,16 @@ fun TodayScreen(
                             }
                         }
                     TodaySection.Overview ->
-                        item(key = section) { Tiles(snapshot, state, onOpenTasks) }
+                        item(key = section) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                customTitle?.let { SectionLabel(it) }
+                                Tiles(snapshot, state, cards, onOpenTasks)
+                            }
+                        }
                     TodaySection.AroundTheHouse ->
                         item(key = section) {
                             People(
+                                title,
                                 snapshot.briefing.people,
                                 personMenu,
                                 snapshot.briefing.highlights,
@@ -299,6 +367,7 @@ fun TodayScreen(
                     TodaySection.Bookmarks ->
                         item(key = section) {
                             Bookmarks(
+                                title = title,
                                 snapshot = snapshot,
                                 api = api,
                                 editable = manageContent && state.online,
@@ -311,7 +380,7 @@ fun TodayScreen(
                         item(key = section) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    section.label(),
+                                    title,
                                     Modifier.weight(1f),
                                     style = MaterialTheme.typography.titleLarge,
                                 )
@@ -347,7 +416,7 @@ fun TodayScreen(
                     }
                     TodaySection.QuickActions ->
                         item(key = TodaySection.QuickActions) {
-                            SectionLabel("Quick actions", modifier = Modifier.padding(top = 8.dp))
+                            SectionLabel(title, modifier = Modifier.padding(top = 8.dp))
                             Spacer(Modifier.height(10.dp))
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 items(quick, key = { it.id }) { shortcut ->
@@ -414,9 +483,10 @@ private fun TodayShortcut(
 }
 
 @Composable
-private fun Briefing(snapshot: Snapshot) {
+private fun Briefing(snapshot: Snapshot, title: String?) {
     val briefing = snapshot.briefing
     Column(Modifier.padding(bottom = 8.dp)) {
+        title?.let { SectionLabel(it, modifier = Modifier.padding(bottom = 8.dp)) }
         Text(
             briefing.greeting.replace(", ", ",\n"),
             style = MaterialTheme.typography.displayLarge,
@@ -428,7 +498,7 @@ private fun Briefing(snapshot: Snapshot) {
 }
 
 @Composable
-private fun NextUp(time: String?, content: String, onDone: () -> Unit) {
+private fun NextUp(title: String, time: String?, content: String, onDone: () -> Unit) {
     Row(
         verticalAlignment = Alignment.Bottom,
         modifier =
@@ -440,7 +510,7 @@ private fun NextUp(time: String?, content: String, onDone: () -> Unit) {
     ) {
         Column(Modifier.weight(1f)) {
             SectionLabel(
-                if (time != null) "Next up · $time" else "Next up",
+                if (time != null) "$title at $time" else title,
                 color = Alles.Ink.copy(alpha = 0.7f),
             )
             Spacer(Modifier.height(6.dp))
@@ -461,37 +531,51 @@ private fun NextUp(time: String?, content: String, onDone: () -> Unit) {
 }
 
 @Composable
-private fun Tiles(snapshot: Snapshot, state: AppState, onOpenTasks: () -> Unit) {
+private fun Tiles(
+    snapshot: Snapshot,
+    state: AppState,
+    cards: List<OverviewCard>,
+    onOpenTasks: () -> Unit,
+) {
     val briefing = snapshot.briefing
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        briefing.weather?.let { weather ->
-            StatTile(
-                icon = { Icon(Icons.Rounded.Cloud, null, tint = Alles.Sun) },
-                big = weather.temperature?.let { "%.0f%s".format(it, weather.unit ?: "°") } ?: "—",
-                small = weather.condition,
-                modifier = Modifier.weight(1f),
-            )
-        }
-        if (snapshot.user.connectors.todoist) {
-            val open = snapshot.tasks.count { it.id !in state.pendingTaskIds }
-            StatTile(
-                icon = { Icon(Icons.Rounded.CheckBox, null, tint = Alles.Sky) },
-                big = open.toString(),
-                small =
-                    if (briefing.tasksOverdue > 0) "${briefing.tasksOverdue} overdue"
-                    else "Tasks today",
-                modifier =
-                    Modifier.weight(1f).pressable(onClick = onOpenTasks, label = "Open tasks"),
-            )
-        }
-        if (briefing.people.isNotEmpty()) {
-            val home = briefing.people.count { it.home }
-            StatTile(
-                icon = { Icon(Icons.Rounded.Home, null, tint = Alles.Coral) },
-                big = "$home/${briefing.people.size}",
-                small = "people at home",
-                modifier = Modifier.weight(1f),
-            )
+        for (card in cards) {
+            when (card) {
+                OverviewCard.Weather ->
+                    briefing.weather?.let { weather ->
+                        StatTile(
+                            icon = { Icon(Icons.Rounded.Cloud, null, tint = Alles.Sun) },
+                            big =
+                                weather.temperature?.let {
+                                    "%.0f%s".format(it, weather.unit ?: "°")
+                                } ?: "—",
+                            small = weather.condition,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                OverviewCard.Tasks -> {
+                    val open = snapshot.tasks.count { it.id !in state.pendingTaskIds }
+                    StatTile(
+                        icon = { Icon(Icons.Rounded.CheckBox, null, tint = Alles.Sky) },
+                        big = open.toString(),
+                        small =
+                            if (briefing.tasksOverdue > 0) "${briefing.tasksOverdue} overdue"
+                            else "Tasks today",
+                        modifier =
+                            Modifier.weight(1f)
+                                .pressable(onClick = onOpenTasks, label = "Open tasks"),
+                    )
+                }
+                OverviewCard.PeopleAtHome -> {
+                    val home = briefing.people.count { it.home }
+                    StatTile(
+                        icon = { Icon(Icons.Rounded.Home, null, tint = Alles.Coral) },
+                        big = "$home/${briefing.people.size}",
+                        small = "people at home",
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
         }
     }
 }
@@ -499,12 +583,13 @@ private fun Tiles(snapshot: Snapshot, state: AppState, onOpenTasks: () -> Unit) 
 /** Who is home, with their Gravatar where they have an Alles account (as on the web). */
 @Composable
 private fun People(
+    title: String,
     people: List<dev.pschmitt.alles.net.Person>,
     personMenu: (dev.pschmitt.alles.net.Person) -> List<MenuEntry>,
     highlights: List<dev.pschmitt.alles.net.Highlight>,
 ) {
     Column(Modifier.padding(top = 8.dp)) {
-        SectionLabel("Around the house")
+        SectionLabel(title)
         Spacer(Modifier.height(10.dp))
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),

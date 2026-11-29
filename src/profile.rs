@@ -39,6 +39,10 @@ pub struct Profile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub merged_dashboard: Option<MergedDashboard>,
     #[serde(default)]
+    pub overview_cards: OverviewCards,
+    #[serde(default)]
+    pub dashboard_items: Vec<DashboardItem>,
+    #[serde(default)]
     pub settings: Settings,
     /// Which tabs the user gets and may change (see `access.rs`).
     #[serde(default)]
@@ -109,9 +113,56 @@ impl Default for TodayDashboard {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(transparent)]
+pub struct MergedDashboard([MergedDashboardSection; 7]);
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+struct MergedDashboardSection {
+    section: MergedSection,
+    visible: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    title: Option<String>,
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(transparent)]
-pub struct MergedDashboard([DashboardSection<MergedSection>; 7]);
+pub struct OverviewCards([DashboardSection<OverviewCard>; 3]);
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "camelCase")]
+enum OverviewCard {
+    Weather,
+    Tasks,
+    PeopleAtHome,
+}
+
+impl Default for OverviewCards {
+    fn default() -> Self {
+        use OverviewCard::*;
+        Self(
+            [Weather, Tasks, PeopleAtHome].map(|section| DashboardSection {
+                section,
+                visible: true,
+            }),
+        )
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DashboardItem {
+    kind: DashboardItemKind,
+    id: String,
+    group: HomeSection,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "camelCase")]
+enum DashboardItemKind {
+    Bookmark,
+    Shortcut,
+}
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "camelCase")]
@@ -127,8 +178,8 @@ enum MergedSection {
 
 impl Profile {
     pub fn merged_dashboard(&self) -> MergedDashboard {
-        self.merged_dashboard.unwrap_or_else(|| {
-            let [a, b, c, d, e, f] = self.today_dashboard.0.map(|entry| DashboardSection {
+        self.merged_dashboard.clone().unwrap_or_else(|| {
+            let [a, b, c, d, e, f] = self.today_dashboard.0.map(|entry| MergedDashboardSection {
                 section: match entry.section {
                     TodaySection::Briefing => MergedSection::Briefing,
                     TodaySection::NextUp => MergedSection::NextUp,
@@ -138,6 +189,7 @@ impl Profile {
                     TodaySection::Bookmarks => MergedSection::Bookmarks,
                 },
                 visible: entry.visible,
+                title: None,
             });
             MergedDashboard([
                 a,
@@ -146,8 +198,9 @@ impl Profile {
                 d,
                 e,
                 f,
-                DashboardSection {
+                MergedDashboardSection {
                     section: MergedSection::Shortcuts,
+                    title: None,
                     visible: self
                         .dashboard
                         .0
@@ -260,6 +313,10 @@ pub struct Update {
     #[serde(default)]
     pub merged_dashboard: Option<MergedDashboard>,
     #[serde(default)]
+    pub overview_cards: Option<OverviewCards>,
+    #[serde(default)]
+    pub dashboard_items: Option<Vec<DashboardItem>>,
+    #[serde(default)]
     pub settings: Option<Settings>,
     #[serde(default)]
     pub tabs: Option<crate::access::Tabs>,
@@ -306,6 +363,8 @@ pub async fn load(state: &AppState, username: &str) -> ApiResult<Stored> {
         dashboard: Dashboard::default(),
         today_dashboard: TodayDashboard::default(),
         merged_dashboard: None,
+        overview_cards: OverviewCards::default(),
+        dashboard_items: Vec::new(),
         settings: Settings::default(),
         tabs: Default::default(),
     };
@@ -410,7 +469,7 @@ pub async fn save(
         }
         next.today_dashboard = dashboard;
     }
-    if let Some(dashboard) = update.merged_dashboard {
+    if let Some(mut dashboard) = update.merged_dashboard {
         let mut sections = HashSet::new();
         if !dashboard
             .0
@@ -421,8 +480,53 @@ pub async fn save(
                 "Include each dashboard section exactly once.".into(),
             ));
         }
+        for entry in &mut dashboard.0 {
+            if let Some(title) = entry.title.take() {
+                let title = title.trim();
+                if title.chars().count() > 80 {
+                    return Err(ApiError::BadRequest(
+                        "Section titles must be 80 characters or fewer.".into(),
+                    ));
+                }
+                entry.title = (!title.is_empty()).then(|| title.to_owned());
+            }
+        }
         next.merged_dashboard = Some(dashboard);
     }
+    if let Some(cards) = update.overview_cards {
+        let mut seen = HashSet::new();
+        if !cards.0.iter().all(|entry| seen.insert(entry.section)) {
+            return Err(ApiError::BadRequest(
+                "Include each overview card exactly once.".into(),
+            ));
+        }
+        next.overview_cards = cards;
+    }
+    if let Some(items) = update.dashboard_items {
+        let mut seen = HashSet::new();
+        if items.len() > 2 * MAX_TILES
+            || !items.iter().all(|item| {
+                seen.insert((item.kind, &item.id))
+                    && match item.kind {
+                        DashboardItemKind::Bookmark => {
+                            next.bookmarks.iter().any(|b| b.id == item.id)
+                        }
+                        DashboardItemKind::Shortcut => {
+                            next.shortcuts.iter().any(|s| s.id == item.id)
+                        }
+                    }
+            })
+        {
+            return Err(ApiError::BadRequest(
+                "Use each existing dashboard item at most once.".into(),
+            ));
+        }
+        next.dashboard_items = items;
+    }
+    next.dashboard_items.retain(|item| match item.kind {
+        DashboardItemKind::Bookmark => next.bookmarks.iter().any(|b| b.id == item.id),
+        DashboardItemKind::Shortcut => next.shortcuts.iter().any(|s| s.id == item.id),
+    });
     if let Some(mut tabs) = update.tabs {
         if !admin && tabs.access != current.profile.tabs.access {
             return Err(ApiError::Denied(
@@ -756,6 +860,15 @@ mod tests {
     fn existing_profiles_get_the_default_dashboard() {
         let profile: Profile = serde_json::from_str(r#"{"shortcuts":[],"settings":{}}"#).unwrap();
         assert!(profile.bookmarks.is_empty());
+        assert!(profile.dashboard_items.is_empty());
+        assert_eq!(
+            serde_json::to_value(profile.overview_cards).unwrap(),
+            serde_json::json!([
+                {"section": "weather", "visible": true},
+                {"section": "tasks", "visible": true},
+                {"section": "peopleAtHome", "visible": true}
+            ]),
+        );
         assert_eq!(
             serde_json::to_value(profile.dashboard).unwrap(),
             serde_json::json!([
@@ -781,10 +894,16 @@ mod tests {
         let mut today_dashboard = TodayDashboard::default();
         today_dashboard.0.reverse();
         today_dashboard.0[1].visible = false;
-        let profile = Profile {
-            shortcuts: vec![tile(ShortcutAction::Toggle {
-                entity_id: "light.kitchen".into(),
-            })],
+        let shortcut = tile(ShortcutAction::Toggle {
+            entity_id: "light.kitchen".into(),
+        });
+        let mut profile = Profile {
+            dashboard_items: vec![DashboardItem {
+                kind: DashboardItemKind::Shortcut,
+                id: shortcut.id.clone(),
+                group: HomeSection::Bookmarks,
+            }],
+            shortcuts: vec![shortcut],
             bookmarks: Vec::new(),
             dashboard: serde_json::from_value(serde_json::json!([
                 {"section": "shortcuts", "visible": false},
@@ -793,12 +912,18 @@ mod tests {
             .unwrap(),
             today_dashboard,
             merged_dashboard: None,
+            overview_cards: OverviewCards::default(),
             settings: Settings {
                 notification_mode: Some(NotificationMode::Unifiedpush),
                 location_sharing: true,
             },
             tabs: Default::default(),
         };
+        let mut merged = profile.merged_dashboard();
+        merged.0[0].title = Some("Daily essentials".into());
+        profile.merged_dashboard = Some(merged);
+        profile.overview_cards.0.swap(0, 2);
+        profile.overview_cards.0[0].visible = false;
         let json = serde_json::to_string(&profile).unwrap();
         assert!(json.contains("\"notificationMode\":\"unifiedpush\""));
         assert_eq!(serde_json::from_str::<Profile>(&json).unwrap(), profile);

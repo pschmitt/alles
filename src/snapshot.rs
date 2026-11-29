@@ -16,7 +16,10 @@ use crate::connectors::Health;
 use crate::connectors::home_assistant::EntityState;
 use crate::connectors::todoist::{Section, Task};
 use crate::error::ApiResult;
-use crate::profile::{Bookmark, Dashboard, MergedDashboard, Settings, Tile, TodayDashboard};
+use crate::profile::{
+    Bookmark, Dashboard, DashboardItem, MergedDashboard, OverviewCards, Settings, Tile,
+    TodayDashboard,
+};
 use crate::state::AppState;
 
 #[derive(Serialize)]
@@ -29,6 +32,8 @@ pub struct Snapshot {
     pub dashboard: Dashboard,
     pub today_dashboard: TodayDashboard,
     pub merged_dashboard: MergedDashboard,
+    pub overview_cards: OverviewCards,
+    pub dashboard_items: Vec<DashboardItem>,
     pub tasks: Vec<Task>,
     pub groceries: Option<Vec<Task>>,
     pub grocery_sections: Vec<Section>,
@@ -187,6 +192,12 @@ pub async fn build(state: &AppState, username: &str) -> ApiResult<Snapshot> {
         dashboard: profile.profile.dashboard,
         today_dashboard: profile.profile.today_dashboard,
         merged_dashboard,
+        overview_cards: profile.profile.overview_cards,
+        dashboard_items: if home_on {
+            profile.profile.dashboard_items
+        } else {
+            Vec::new()
+        },
         health,
         settings: profile.profile.settings,
         tabs: visible_tabs,

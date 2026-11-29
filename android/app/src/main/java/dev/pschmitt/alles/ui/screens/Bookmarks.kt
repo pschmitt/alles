@@ -49,6 +49,9 @@ import androidx.compose.ui.unit.dp
 import dev.pschmitt.alles.net.AllesApi
 import dev.pschmitt.alles.net.Bookmark
 import dev.pschmitt.alles.net.BookmarkKind
+import dev.pschmitt.alles.net.DashboardItem
+import dev.pschmitt.alles.net.DashboardItemKind
+import dev.pschmitt.alles.net.HomeSection
 import dev.pschmitt.alles.net.Profile
 import dev.pschmitt.alles.net.ProfileUpdate
 import dev.pschmitt.alles.net.Snapshot
@@ -64,12 +67,17 @@ import kotlinx.coroutines.withContext
 
 @Composable
 internal fun Bookmarks(
+    title: String,
     snapshot: Snapshot,
     api: AllesApi,
     editable: Boolean,
     readOnly: Boolean,
     onMessage: (String) -> Unit,
     onProfileChanged: () -> Unit,
+    mixedItems: List<DashboardItem>? = null,
+    showAddBookmark: Boolean = true,
+    onEditTiles: (() -> Unit)? = null,
+    shortcutTile: @Composable (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val username = snapshot.user.username
@@ -109,8 +117,8 @@ internal fun Bookmarks(
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Bookmarks", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-            if (!readOnly) {
+            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            if (!readOnly && showAddBookmark) {
                 TextButton(
                     onClick = {
                         draft = Bookmark(UUID.randomUUID().toString(), "", BookmarkKind.Website, "")
@@ -121,73 +129,94 @@ internal fun Bookmarks(
                     Text("Add bookmark", Modifier.padding(start = 4.dp))
                 }
             }
+            if (!readOnly && onEditTiles != null) {
+                TextButton(onClick = onEditTiles, enabled = editable) { Text("Edit tiles") }
+            }
         }
-        bookmarks.chunked(2).forEachIndexed { rowIndex, row ->
+        val entries =
+            mixedItems
+                ?: bookmarks.map {
+                    DashboardItem(DashboardItemKind.Bookmark, it.id, HomeSection.Bookmarks)
+                }
+        val visible = entries.filter { entry ->
+            entry.kind == DashboardItemKind.Shortcut || bookmarks.any { it.id == entry.id }
+        }
+        visible.chunked(2).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEachIndexed { columnIndex, bookmark ->
-                    val index = rowIndex * 2 + columnIndex
-                    BookmarkTile(
-                        bookmark = bookmark,
-                        modifier = Modifier.weight(1f),
-                        onOpen = {
-                            val intent =
-                                when (bookmark.kind) {
-                                    BookmarkKind.Website ->
-                                        Intent(Intent.ACTION_VIEW, Uri.parse(bookmark.target))
-                                            .addCategory(Intent.CATEGORY_BROWSABLE)
-                                    BookmarkKind.AndroidApp ->
-                                        context.packageManager.getLaunchIntentForPackage(
-                                            bookmark.target
-                                        )
+                row.forEach { item ->
+                    if (item.kind == DashboardItemKind.Shortcut) {
+                        Box(Modifier.weight(1f)) { shortcutTile(item.id) }
+                    } else {
+                        val index = bookmarks.indexOfFirst { it.id == item.id }
+                        val bookmark = bookmarks[index]
+                        BookmarkTile(
+                            bookmark = bookmark,
+                            modifier = Modifier.weight(1f),
+                            mixed = mixedItems != null,
+                            onOpen = {
+                                val intent =
+                                    when (bookmark.kind) {
+                                        BookmarkKind.Website ->
+                                            Intent(Intent.ACTION_VIEW, Uri.parse(bookmark.target))
+                                                .addCategory(Intent.CATEGORY_BROWSABLE)
+                                        BookmarkKind.AndroidApp ->
+                                            context.packageManager.getLaunchIntentForPackage(
+                                                bookmark.target
+                                            )
+                                    }
+                                try {
+                                    if (intent == null)
+                                        onMessage("This app isn't installed on this device")
+                                    else context.startActivity(intent)
+                                } catch (_: ActivityNotFoundException) {
+                                    onMessage("Couldn't open this bookmark")
+                                } catch (_: SecurityException) {
+                                    onMessage("Couldn't open this bookmark")
                                 }
-                            try {
-                                if (intent == null)
-                                    onMessage("This app isn't installed on this device")
-                                else context.startActivity(intent)
-                            } catch (_: ActivityNotFoundException) {
-                                onMessage("Couldn't open this bookmark")
-                            } catch (_: SecurityException) {
-                                onMessage("Couldn't open this bookmark")
-                            }
-                        },
-                        entries =
-                            if (!canEdit) emptyList()
-                            else
-                                listOf(
-                                    MenuEntry("Edit bookmark", Icons.Rounded.Edit) {
-                                        draft = bookmark
-                                    },
-                                    MenuEntry(
-                                        "Move earlier",
-                                        Icons.AutoMirrored.Rounded.ArrowBack,
-                                        enabled = index > 0,
-                                    ) {
-                                        save(
-                                            bookmarks.toMutableList().apply {
-                                                add(index - 1, removeAt(index))
-                                            }
-                                        )
-                                    },
-                                    MenuEntry(
-                                        "Move later",
-                                        Icons.AutoMirrored.Rounded.ArrowForward,
-                                        enabled = index < bookmarks.lastIndex,
-                                    ) {
-                                        save(
-                                            bookmarks.toMutableList().apply {
-                                                add(index + 1, removeAt(index))
-                                            }
-                                        )
-                                    },
-                                    MenuEntry(
-                                        "Remove bookmark",
-                                        Icons.Rounded.Delete,
-                                        danger = true,
-                                    ) {
-                                        removing = bookmark
-                                    },
-                                ),
-                    )
+                            },
+                            entries =
+                                if (!canEdit) emptyList()
+                                else
+                                    listOf(
+                                        MenuEntry("Edit bookmark", Icons.Rounded.Edit) {
+                                            draft = bookmark
+                                        },
+                                        MenuEntry(
+                                            "Remove bookmark",
+                                            Icons.Rounded.Delete,
+                                            danger = true,
+                                        ) {
+                                            removing = bookmark
+                                        },
+                                    ) +
+                                        if (mixedItems != null) emptyList()
+                                        else
+                                            listOf(
+                                                MenuEntry(
+                                                    "Move earlier",
+                                                    Icons.AutoMirrored.Rounded.ArrowBack,
+                                                    enabled = index > 0,
+                                                ) {
+                                                    save(
+                                                        bookmarks.toMutableList().apply {
+                                                            add(index - 1, removeAt(index))
+                                                        }
+                                                    )
+                                                },
+                                                MenuEntry(
+                                                    "Move later",
+                                                    Icons.AutoMirrored.Rounded.ArrowForward,
+                                                    enabled = index < bookmarks.lastIndex,
+                                                ) {
+                                                    save(
+                                                        bookmarks.toMutableList().apply {
+                                                            add(index + 1, removeAt(index))
+                                                        }
+                                                    )
+                                                },
+                                            ),
+                        )
+                    }
                 }
                 if (row.size == 1) Spacer(Modifier.weight(1f))
             }
@@ -249,7 +278,24 @@ private fun BookmarkTile(
     modifier: Modifier,
     onOpen: () -> Unit,
     entries: List<MenuEntry>,
+    mixed: Boolean = false,
 ) {
+    if (mixed) {
+        Box(modifier) {
+            DashboardTile(
+                title = bookmark.title,
+                subtitle = null,
+                glyph =
+                    if (bookmark.kind == BookmarkKind.Website) Icons.Rounded.OpenInNew
+                    else Icons.Rounded.Apps,
+                slot = "sky",
+                wide = false,
+                menu = entries,
+                onClick = onOpen,
+            )
+        }
+        return
+    }
     var menu by remember(bookmark.id) { mutableStateOf(false) }
     val shape = RoundedCornerShape(16.dp)
     Row(

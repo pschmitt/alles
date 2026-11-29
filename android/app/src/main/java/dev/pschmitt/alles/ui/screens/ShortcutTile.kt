@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.pschmitt.alles.net.Shortcut
@@ -37,18 +38,31 @@ internal fun ShortcutTile(
     menu: List<MenuEntry>,
     onClick: () -> Unit,
 ) {
-    var showMenu by remember { mutableStateOf(false) }
-    ItemMenu(showMenu, { showMenu = false }, shortcut.title, menu)
     // A toggle that is on lights up in lime, whatever its configured colour.
     val slot = if (shortcut.isOn) "lime" else shortcut.color
-    val background = Alles.slot(slot)
-    val content = Alles.onSlot(slot)
     val subtitle =
         when {
             queued -> "Queued"
             shortcut.state != null -> describe(shortcut)
             else -> shortcut.subtitle
         }
+    DashboardTile(shortcut.title, subtitle, iconFor(shortcut.icon), slot, wide, menu, onClick)
+}
+
+@Composable
+internal fun DashboardTile(
+    title: String,
+    subtitle: String?,
+    glyph: ImageVector,
+    slot: String,
+    wide: Boolean,
+    menu: List<MenuEntry>,
+    onClick: () -> Unit,
+) {
+    var showMenu by remember { mutableStateOf(false) }
+    ItemMenu(showMenu, { showMenu = false }, title, menu)
+    val background = Alles.slot(slot)
+    val content = Alles.onSlot(slot)
     Column(
         verticalArrangement = Arrangement.SpaceBetween,
         modifier =
@@ -58,13 +72,13 @@ internal fun ShortcutTile(
                 .background(background)
                 .pressable(
                     onClick = onClick,
-                    label = shortcut.title,
-                    onLongClick = { showMenu = true },
+                    label = title,
+                    onLongClick = if (menu.isNotEmpty()) ({ showMenu = true }) else null,
                 )
                 .padding(if (wide) 20.dp else 18.dp),
     ) {
         Icon(
-            iconFor(shortcut.icon),
+            glyph,
             contentDescription = null,
             tint = content,
             modifier = Modifier.size(30.dp),
@@ -72,7 +86,7 @@ internal fun ShortcutTile(
         if (wide) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
-                    shortcut.title,
+                    title,
                     style = MaterialTheme.typography.headlineMedium.copy(fontSize = 30.sp),
                     color = content,
                     modifier = Modifier.weight(1f),
@@ -88,7 +102,7 @@ internal fun ShortcutTile(
         } else {
             Column {
                 Text(
-                    shortcut.title,
+                    title,
                     style = MaterialTheme.typography.titleLarge,
                     color = content,
                     maxLines = 2,

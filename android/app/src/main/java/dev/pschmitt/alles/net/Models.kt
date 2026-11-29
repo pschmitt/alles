@@ -40,6 +40,8 @@ data class Snapshot(
     val dashboard: List<DashboardSection<HomeSection>> = defaultDashboard(),
     val todayDashboard: List<DashboardSection<TodaySection>> = defaultTodayDashboard(),
     val mergedDashboard: List<DashboardSection<TodaySection>>? = null,
+    val overviewCards: List<DashboardSection<OverviewCard>>? = null,
+    val dashboardItems: List<DashboardItem>? = null,
     /** The tabs the user has; null from servers that predate access levels. */
     val tabs: List<TabInfo>? = null,
     val bookmarks: List<Bookmark> = emptyList(),
@@ -128,6 +130,8 @@ data class Profile(
     val dashboard: List<DashboardSection<HomeSection>> = defaultDashboard(),
     val todayDashboard: List<DashboardSection<TodaySection>> = defaultTodayDashboard(),
     val mergedDashboard: List<DashboardSection<TodaySection>>? = null,
+    val overviewCards: List<DashboardSection<OverviewCard>>? = null,
+    val dashboardItems: List<DashboardItem>? = null,
 )
 
 /** `access`: tab to `off`, `read` or `write` (a missing entry means write); `hidden`: tab ids. */
@@ -147,9 +151,40 @@ data class ProfileUpdate(
     val dashboard: List<DashboardSection<HomeSection>>? = null,
     val todayDashboard: List<DashboardSection<TodaySection>>? = null,
     val mergedDashboard: List<DashboardSection<TodaySection>>? = null,
+    val overviewCards: List<DashboardSection<OverviewCard>>? = null,
+    val dashboardItems: List<DashboardItem>? = null,
 )
 
-@Serializable data class DashboardSection<S>(val section: S, val visible: Boolean)
+@Serializable
+data class DashboardSection<S>(val section: S, val visible: Boolean, val title: String? = null)
+
+@Serializable
+enum class OverviewCard(val label: String) {
+    @SerialName("weather") Weather("Weather"),
+    @SerialName("tasks") Tasks("Tasks"),
+    @SerialName("peopleAtHome") PeopleAtHome("People at home"),
+}
+
+fun defaultOverviewCards() = OverviewCard.entries.map { DashboardSection(it, visible = true) }
+
+@Serializable
+enum class DashboardItemKind {
+    @SerialName("bookmark") Bookmark,
+    @SerialName("shortcut") Shortcut,
+}
+
+@Serializable
+data class DashboardItem(val kind: DashboardItemKind, val id: String, val group: HomeSection)
+
+fun Snapshot.dashboardItemOrder(placed: List<DashboardItem>): List<DashboardItem> {
+    val defaults =
+        bookmarks.map { DashboardItem(DashboardItemKind.Bookmark, it.id, HomeSection.Bookmarks) } +
+            shortcuts.map {
+                DashboardItem(DashboardItemKind.Shortcut, it.id, HomeSection.Shortcuts)
+            }
+    val keys = placed.mapTo(mutableSetOf()) { it.kind to it.id }
+    return placed + defaults.filterNot { (it.kind to it.id) in keys }
+}
 
 @Serializable
 enum class HomeSection {

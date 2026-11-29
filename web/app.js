@@ -699,7 +699,11 @@ function renderToday(content) {
     content.append(actions);
   }
 
+  const layout = dashboardSections();
+  const titleFor = section => layout.find(entry => entry.section === section)?.title || dashboardLabels[section];
   const head = node("header", null, "briefing");
+  const briefingTitle = layout.find(entry => entry.section === "briefing")?.title;
+  if (briefingTitle) head.append(sectionTitle(briefingTitle));
   const greeting = node("h1", null, "greeting");
   for (const line of briefing.greeting.split(/,\s+/).map((part, index, all) => index < all.length - 1 ? `${part},` : part)) {
     greeting.append(node("span", line, "line"));
@@ -714,7 +718,7 @@ function renderToday(content) {
   if (next && !queued.has(next.id)) {
     const card = node("article", null, "next-up");
     const body = node("div", null, "body");
-    body.append(node("p", next.time ? `Next up at ${next.time}` : "Next up", "next-up-label"), node("p", next.content, "next-up-content"));
+    body.append(node("p", next.time ? `${titleFor("nextUp")} at ${next.time}` : titleFor("nextUp"), "next-up-label"), node("p", next.content, "next-up-content"));
     const done = iconButton("check", "Mark done", async () => {
       card.classList.add("done");
       await new Promise(resolve => setTimeout(resolve, reducedMotion.matches ? 0 : 450));
@@ -725,26 +729,33 @@ function renderToday(content) {
   }
 
   const tiles = node("div", null, "tiles");
-  if (briefing.weather) {
-    const {condition, temperature, unit} = briefing.weather;
-    tiles.append(tile("div", /sun|clear/i.test(condition) ? "sun" : "cloud", temperature == null ? "—" : `${Math.round(temperature)}${unit ?? "°"}`, condition, "sun"));
+  for (const {section, visible} of overviewCards()) {
+    if (!visible) continue;
+    if (section === "weather" && briefing.weather) {
+      const {condition, temperature, unit} = briefing.weather;
+      tiles.append(tile("div", /sun|clear/i.test(condition) ? "sun" : "cloud", temperature == null ? "—" : `${Math.round(temperature)}${unit ?? "°"}`, condition, "sun"));
+    } else if (section === "tasks" && snapshot.user.connectors.todoist) {
+      const open = tasks.filter(task => !queued.has(task.id));
+      const overdue = open.filter(isOverdue).length;
+      tiles.append(tile("a", "tasks", String(open.length), overdue ? `${overdue} overdue` : open.length === 1 ? "task due today" : "tasks due today", "sky", "/tasks"));
+    } else if (section === "peopleAtHome" && briefing.people.length) {
+      const home = briefing.people.filter(person => person.home).length;
+      tiles.append(tile("div", "home", `${home}/${briefing.people.length}`, "people at home", "coral"));
+    }
   }
-  if (snapshot.user.connectors.todoist) {
-    const open = tasks.filter(task => !queued.has(task.id));
-    const overdue = open.filter(isOverdue).length;
-    tiles.append(tile("a", "tasks", String(open.length), overdue ? `${overdue} overdue` : open.length === 1 ? "task due today" : "tasks due today", "sky", "/tasks"));
+  if (tiles.children.length) {
+    const overview = node("section");
+    const title = layout.find(entry => entry.section === "overview")?.title;
+    if (title) overview.append(sectionTitle(title));
+    overview.append(tiles);
+    sections.overview = overview;
   }
-  if (briefing.people.length) {
-    const home = briefing.people.filter(person => person.home).length;
-    tiles.append(tile("div", "home", `${home}/${briefing.people.length}`, "people at home", "coral"));
-  }
-  if (tiles.children.length) sections.overview = tiles;
 
   const quick = shortcuts.filter(item => item.pinned);
   const quickRow = quick.length ? quick : shortcuts.slice(0, 4);
   if (quickRow.length) {
     const section = node("section");
-    section.append(sectionTitle("Quick actions"));
+    section.append(sectionTitle(titleFor("quickActions")));
     const row = node("div", null, "quick");
     const queuedShortcuts = queuedShortcutIds();
     for (const shortcut of quickRow) {
@@ -763,7 +774,7 @@ function renderToday(content) {
 
   if (briefing.people.length || briefing.highlights.length) {
     const section = node("section");
-    section.append(sectionTitle("Around the house"));
+    section.append(sectionTitle(titleFor("aroundTheHouse")));
     if (briefing.people.length) {
       const people = node("div", null, "people");
       for (const person of briefing.people) {
@@ -789,12 +800,15 @@ function renderToday(content) {
     sections.aroundTheHouse = section;
   }
   const manageContent = managingHome && canWrite("home");
-  for (const {section, visible} of dashboardSections()) {
-    if (!visible && !(manageContent && ["bookmarks", "shortcuts"].includes(section))) continue;
-    if (section === "shortcuts") {
-      if (tabInfo("home") && snapshot.user.connectors.homeAssistant) renderHomeShortcuts(rest);
+  for (const {section, visible} of layout) {
+    if (!visible) continue;
+    if (["bookmarks", "shortcuts"].includes(section) && snapshot.dashboardItems?.length) {
+      const group = mixedTileSection(section, titleFor(section), manageContent);
+      if (group) rest.append(group);
+    } else if (section === "shortcuts") {
+      if (tabInfo("home") && snapshot.user.connectors.homeAssistant) renderHomeShortcuts(rest, titleFor(section));
     } else {
-      const widget = section === "bookmarks" ? bookmarkSection(manageContent) : sections[section];
+      const widget = section === "bookmarks" ? bookmarkSection(manageContent, titleFor(section)) : sections[section];
       if (widget) rest.append(widget);
     }
   }
@@ -814,14 +828,14 @@ function tile(tag, iconName, value, label, slot, href) {
 }
 
 const onStates = new Set(["on", "open", "playing", "home", "unlocked", "heat", "cool", "auto"]);
-function bookmarkSection(managing = false) {
+function bookmarkSection(managing, title) {
   const bookmarks = snapshot.bookmarks ?? [];
   const visible = bookmarks.filter(bookmark => bookmark.kind === "website" && /^https?:\/\//i.test(bookmark.target));
   const editable = managing && canWrite("home") && online();
   if (!visible.length && !managing) return null;
   const section = node("section", null, "home-section");
   const head = node("div", null, "home-section-head");
-  head.append(sectionTitle("Bookmarks"));
+  head.append(sectionTitle(title));
   if (managing && canWrite("home")) {
     const add = button("Add bookmark", () => editBookmark(), "button", "plus");
     add.disabled = !editable || bookmarks.length >= 100;
@@ -831,14 +845,7 @@ function bookmarkSection(managing = false) {
   const grid = node("div", null, "bookmark-grid");
   visible.forEach((bookmark, index) => {
     const card = node("div", null, "bookmark-card");
-    const link = node("a", null, "bookmark-link");
-    link.href = bookmark.target;
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
-    const glyph = node("span", null, "bookmark-glyph");
-    glyph.append(icon("external"));
-    link.append(glyph, node("span", bookmark.title));
-    card.append(link);
+    card.append(bookmarkLink(bookmark));
     if (editable) {
       const move = delta => saveBookmarks(list => {
         const from = list.findIndex(item => item.id === bookmark.id);
@@ -868,6 +875,70 @@ function bookmarkSection(managing = false) {
   return section;
 }
 
+function bookmarkLink(bookmark, mixed = false) {
+  const link = node("a", null, mixed ? "shortcut mixed-bookmark" : "bookmark-link");
+  link.href = bookmark.target;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  const glyph = node("span", null, mixed ? "glyph" : "bookmark-glyph");
+  glyph.append(icon("external"));
+  link.append(glyph, node("span", bookmark.title, mixed ? "title" : null));
+  return link;
+}
+
+function dashboardItems() {
+  const placed = snapshot.dashboardItems ?? [];
+  const keys = new Set(placed.map(({kind, id}) => `${kind}:${id}`));
+  const implicit = [
+    ...(snapshot.bookmarks ?? []).map(({id}) => ({kind: "bookmark", id, group: "bookmarks"})),
+    ...snapshot.shortcuts.map(({id}) => ({kind: "shortcut", id, group: "shortcuts"})),
+  ];
+  return [...placed, ...implicit.filter(({kind, id}) => !keys.has(`${kind}:${id}`))];
+}
+
+function dashboardItemData({kind, id}) {
+  return (kind === "bookmark" ? snapshot.bookmarks ?? [] : snapshot.shortcuts)
+    .find(item => item.id === id);
+}
+
+function mixedTileSection(group, title, managing) {
+  const section = node("section", null, "home-section");
+  const head = node("div", null, "home-section-head");
+  head.append(sectionTitle(title));
+  if (managing && group === "bookmarks") {
+    const add = button("Add bookmark", () => editBookmark(), "button", "plus");
+    add.disabled = !online() || snapshot.bookmarks.length >= 100;
+    head.append(add);
+  } else if (managing && group === "shortcuts" && snapshot.user.connectors.homeAssistant && online()) {
+    head.append(button("Edit tiles", () => { editingHome = true; render(); }, "button", "edit"));
+  }
+  const grid = node("div", null, "shortcuts");
+  const queued = queuedShortcutIds();
+  for (const entry of dashboardItems().filter(item => item.group === group)) {
+    const item = dashboardItemData(entry);
+    if (!item) continue;
+    if (entry.kind === "shortcut") {
+      if (tabInfo("home") && snapshot.user.connectors.homeAssistant) {
+        grid.append(homeShortcutTile(item, queued));
+      }
+    } else if (item.kind === "website" && /^https?:\/\//i.test(item.target)) {
+      const link = bookmarkLink(item, true);
+      if (managing && online()) attachMenu(link, () => [
+        {label: "Edit bookmark", icon: "edit", run: () => editBookmark(item)},
+        {label: "Remove bookmark", icon: "trash", danger: true, run: async () => {
+          if (await confirmDialog("Remove bookmark?", item.title, "Remove")) {
+            await saveBookmarks(list => list.filter(bookmark => bookmark.id !== item.id));
+          }
+        }},
+      ], item.title);
+      grid.append(link);
+    }
+  }
+  if (!grid.children.length && !managing) return null;
+  section.append(head, grid);
+  return section;
+}
+
 async function saveBookmarks(change) {
   const user = username;
   const version = snapshot.profileVersion;
@@ -876,7 +947,7 @@ async function saveBookmarks(change) {
   try {
     const stored = await saveProfile(user, {bookmarks});
     if (username === user && snapshot?.profileVersion <= stored.version) {
-      snapshot = {...snapshot, bookmarks: stored.bookmarks, profileVersion: stored.version};
+      snapshot = {...snapshot, bookmarks: stored.bookmarks, dashboardItems: stored.dashboardItems ?? snapshot.dashboardItems, profileVersion: stored.version};
       render();
     }
   } finally {
@@ -940,6 +1011,12 @@ const dashboardLabels = {
   shortcuts: "Home Assistant tiles",
 };
 
+const overviewLabels = {weather: "Weather", tasks: "Tasks", peopleAtHome: "People at home"};
+
+function overviewCards() {
+  return snapshot.overviewCards ?? Object.keys(overviewLabels).map(section => ({section, visible: true}));
+}
+
 function dashboardSections() {
   if (snapshot.mergedDashboard) return snapshot.mergedDashboard;
   const today = snapshot.todayDashboard ?? Object.keys(dashboardLabels)
@@ -952,6 +1029,10 @@ function editDashboard() {
   const user = username;
   const version = snapshot.profileVersion;
   const draft = dashboardSections().map(entry => ({...entry}));
+  const cards = overviewCards().map(entry => ({...entry}));
+  const initialItems = JSON.stringify(dashboardItems());
+  const items = JSON.parse(initialItems);
+  const groups = ["bookmarks", "shortcuts"];
   const dialog = node("dialog", null, "sheet");
   dialog.setAttribute("aria-label", "Edit dashboard");
   const form = node("form", null, "sheet-body");
@@ -965,15 +1046,78 @@ function editDashboard() {
   save.type = "submit";
   actions.append(node("span", null, "spacer"), cancel, save);
   form.append(node("h2", "Edit dashboard", "sheet-head"),
-    node("p", "Choose which sections appear on Home and in what order.", "muted"), rows, errors, actions);
+    node("p", "Choose what appears on Home and in what order.", "muted"), rows, errors, actions);
   dialog.append(form);
   let saving = false;
   let stale = false;
 
   function draw() {
     rows.replaceChildren();
-    draft.forEach((entry, index) => {
-      const title = dashboardLabels[entry.section];
+    drawGroup("Sections", draft, dashboardLabels, true);
+    drawGroup("Overview cards", cards, overviewLabels, false);
+    const itemRows = node("div", null, "dashboard-groups");
+    rows.append(itemRows);
+    drawItems(itemRows);
+  }
+
+  function drawItems(itemRows, focusedEntry, control) {
+    itemRows.replaceChildren();
+    if (!items.some(dashboardItemData)) return;
+    itemRows.append(node("h3", "Tile groups"));
+    for (const group of groups) drawItemsInGroup(itemRows, group, focusedEntry, control);
+  }
+
+  function drawItemsInGroup(itemRows, group, focusedEntry, control) {
+    const titleFor = key => draft.find(entry => entry.section === key)?.title?.trim() || dashboardLabels[key];
+    const list = items.filter(entry => entry.group === group && dashboardItemData(entry));
+    itemRows.append(node("h4", titleFor(group)));
+    for (const [index, entry] of list.entries()) {
+      const name = dashboardItemData(entry).title;
+      const row = node("div", null, "dashboard-row dashboard-item");
+      const move = delta => {
+        const from = items.indexOf(entry);
+        const to = items.indexOf(list[index + delta]);
+        [items[from], items[to]] = [items[to], items[from]];
+        drawItems(itemRows, entry, delta < 0 ? "up" : "down");
+      };
+      const up = iconButton("up", `Move ${name} up`, () => move(-1));
+      const down = iconButton("down", `Move ${name} down`, () => move(1));
+      up.disabled = index === 0;
+      down.disabled = index === list.length - 1;
+      const select = node("select");
+      select.setAttribute("aria-label", `Group for ${name}`);
+      for (const key of groups) {
+        const option = node("option", titleFor(key));
+        option.value = key;
+        select.append(option);
+      }
+      select.value = group;
+      select.onchange = () => {
+        items.splice(items.indexOf(entry), 1);
+        entry.group = select.value;
+        items.push(entry);
+        drawItems(itemRows, entry, "group");
+      };
+      row.append(node("span", name), up, down, select);
+      itemRows.append(row);
+      if (entry === focusedEntry) {
+        const preferred = control === "up" ? up : down;
+        (control === "group" ? select : preferred.disabled ? (preferred === up ? down : up) : preferred).focus();
+      }
+    }
+  }
+
+  function drawGroup(heading, entries, labels, rename) {
+    const group = node("div");
+    rows.append(node("h3", heading), group);
+    drawGroupRows(group, entries, labels, rename);
+  }
+
+  function drawGroupRows(group, entries, labels, rename, focusIndex, direction) {
+    group.replaceChildren();
+    entries.forEach((entry, index) => {
+      const title = labels[entry.section];
+      const item = node("div");
       const row = node("div", null, "dashboard-row");
       const label = node("label");
       const checkbox = node("input");
@@ -983,16 +1127,32 @@ function editDashboard() {
       label.append(checkbox, document.createTextNode(title));
       const move = (delta) => {
         const next = index + delta;
-        draft.splice(next, 0, ...draft.splice(index, 1));
-        draw();
-        rows.children[next].querySelector("button:not(:disabled)")?.focus();
+        entries.splice(next, 0, ...entries.splice(index, 1));
+        drawGroupRows(group, entries, labels, rename, next, delta);
       };
       const up = iconButton("up", `Move ${title} up`, () => move(-1));
       const down = iconButton("down", `Move ${title} down`, () => move(1));
       up.disabled = index === 0;
-      down.disabled = index === draft.length - 1;
+      down.disabled = index === entries.length - 1;
       row.append(label, up, down);
-      rows.append(row);
+      item.append(row);
+      if (rename) {
+        const input = node("input", null, "dashboard-title");
+        input.type = "text";
+        input.placeholder = "Custom title";
+        input.setAttribute("aria-label", `Custom title for ${title}`);
+        input.value = entry.title ?? "";
+        input.oninput = () => {
+          entry.title = input.value;
+          if (groups.includes(entry.section)) drawItems(rows.lastElementChild);
+        };
+        item.append(input);
+      }
+      group.append(item);
+      if (index === focusIndex) {
+        const preferUp = direction < 0;
+        (preferUp && !up.disabled || down.disabled ? up : down).focus();
+      }
     });
   }
   draw();
@@ -1003,9 +1163,11 @@ function editDashboard() {
     rows.inert = true;
     errors.hidden = true;
     try {
-      const stored = await saveProfile(user, {mergedDashboard: draft}, version);
+      const changes = {mergedDashboard: draft, overviewCards: cards};
+      if (JSON.stringify(items) !== initialItems) changes.dashboardItems = items;
+      const stored = await saveProfile(user, changes, version);
       if (username === user && snapshot?.profileVersion <= stored.version) {
-        snapshot = {...snapshot, mergedDashboard: stored.mergedDashboard, profileVersion: stored.version};
+        snapshot = {...snapshot, mergedDashboard: stored.mergedDashboard ?? draft, overviewCards: stored.overviewCards ?? cards, dashboardItems: stored.dashboardItems ?? snapshot.dashboardItems, profileVersion: stored.version};
         render();
       }
       dialog.close();
@@ -1026,10 +1188,10 @@ function editDashboard() {
   dialog.showModal();
 }
 
-function renderHomeShortcuts(content) {
+function renderHomeShortcuts(content, title) {
   const section = node("section", null, "home-section");
   const head = node("div", null, "home-section-head");
-  head.append(sectionTitle(dashboardLabels.shortcuts));
+  head.append(sectionTitle(title));
   if (managingHome && canWrite("home") && online()) {
     head.append(button("Edit tiles", () => { editingHome = true; render(); }, "button", "edit"));
   }
@@ -1042,43 +1204,45 @@ function renderHomeShortcuts(content) {
   }
   const grid = node("div", null, "shortcuts");
   const queued = queuedShortcutIds();
-  for (const shortcut of snapshot.shortcuts) {
-    const tileButton = node("button", null, "shortcut");
-    tileButton.type = "button";
-    tileButton.dataset.slot = shortcut.color;
-    const glyph = node("span", null, "glyph");
-    glyph.append(icon(shortcut.icon));
-    const text = node("span");
-    text.append(node("span", shortcut.title, "title"));
-    if (shortcut.subtitle) text.append(node("span", shortcut.subtitle, "subtitle"));
-    tileButton.append(glyph, text);
-    if (shortcut.state?.state) {
-      const value = [shortcut.state.state, shortcut.state.unit].filter(Boolean).join(" ");
-      tileButton.append(node("span", value, "state"));
-      tileButton.dataset.on = String(onStates.has(shortcut.state.state));
-    }
-    if (queued.has(shortcut.id)) {
-      tileButton.classList.add("queued");
-      tileButton.append(node("span", null, "spinner"));
-    }
-    tileButton.setAttribute("aria-label", [shortcut.title, shortcut.subtitle, shortcut.state?.state].filter(Boolean).join(", "));
-    if (managingHome && canWrite("home")) attachMenu(tileButton, () => tileMenu(shortcut), shortcut.title);
-    tileButton.onclick = event => {
-      const box = tileButton.getBoundingClientRect();
-      const x = event.clientX ? event.clientX - box.left : box.width / 2;
-      const y = event.clientY ? event.clientY - box.top : box.height / 2;
-      tileButton.style.setProperty("--x", `${x}px`);
-      tileButton.style.setProperty("--y", `${y}px`);
-      tileButton.classList.remove("fired");
-      tileButton.offsetWidth;
-      tileButton.classList.add("fired", "queued");
-      if (!tileButton.querySelector(".spinner")) tileButton.append(node("span", null, "spinner"));
-      navigator.vibrate?.(12);
-      enqueue("run_shortcut", {shortcutId: shortcut.id});
-    };
-    grid.append(tileButton);
-  }
+  for (const shortcut of snapshot.shortcuts) grid.append(homeShortcutTile(shortcut, queued));
   section.append(grid);
+}
+
+function homeShortcutTile(shortcut, queued) {
+  const tileButton = node("button", null, "shortcut");
+  tileButton.type = "button";
+  tileButton.dataset.slot = shortcut.color;
+  const glyph = node("span", null, "glyph");
+  glyph.append(icon(shortcut.icon));
+  const text = node("span");
+  text.append(node("span", shortcut.title, "title"));
+  if (shortcut.subtitle) text.append(node("span", shortcut.subtitle, "subtitle"));
+  tileButton.append(glyph, text);
+  if (shortcut.state?.state) {
+    const value = [shortcut.state.state, shortcut.state.unit].filter(Boolean).join(" ");
+    tileButton.append(node("span", value, "state"));
+    tileButton.dataset.on = String(onStates.has(shortcut.state.state));
+  }
+  if (queued.has(shortcut.id)) {
+    tileButton.classList.add("queued");
+    tileButton.append(node("span", null, "spinner"));
+  }
+  tileButton.setAttribute("aria-label", [shortcut.title, shortcut.subtitle, shortcut.state?.state].filter(Boolean).join(", "));
+  if (managingHome && canWrite("home")) attachMenu(tileButton, () => tileMenu(shortcut), shortcut.title);
+  tileButton.onclick = event => {
+    const box = tileButton.getBoundingClientRect();
+    const x = event.clientX ? event.clientX - box.left : box.width / 2;
+    const y = event.clientY ? event.clientY - box.top : box.height / 2;
+    tileButton.style.setProperty("--x", `${x}px`);
+    tileButton.style.setProperty("--y", `${y}px`);
+    tileButton.classList.remove("fired");
+    tileButton.offsetWidth;
+    tileButton.classList.add("fired", "queued");
+    if (!tileButton.querySelector(".spinner")) tileButton.append(node("span", null, "spinner"));
+    navigator.vibrate?.(12);
+    enqueue("run_shortcut", {shortcutId: shortcut.id});
+  };
+  return tileButton;
 }
 
 function renderTasks(content) {

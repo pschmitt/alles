@@ -14,10 +14,19 @@ Settings, **Tabs** hides the tabs you don't use.
 Home brings together your briefing, tasks overview, Quick actions, Around
 the house, bookmarks, and Home Assistant tiles. Existing `/home` links open the same dashboard.
 
-Choose **Edit**, then **Edit dashboard** to show, hide, or reorder sections.
-Use the arrows to move a section. When you choose **Save**, the layout syncs
-between web and Android. Hidden sections keep their items. Sections that
-depend on your services appear when those services provide data.
+Choose **Edit**, then **Edit dashboard**. Under **Sections**, use the
+checkboxes to show or hide sections, the arrows to reorder them, and the
+custom title field to rename them. Clear a custom title to restore the default.
+
+Under **Overview cards**, choose whether Weather, Tasks, and People at home
+appear and in what order. You can keep the People at home count while hiding
+the Around the house section.
+
+Use **Tile groups** to move bookmarks and Home Assistant tiles between the
+two groups and reorder items within a group. Rename the groups under
+**Sections** to describe what you put in them. New bookmarks start in
+Bookmarks, and new Home Assistant tiles start in Home Assistant tiles.
+Hidden sections keep their items. **Save** syncs the layout between web and Android.
 
 In edit mode, choose **Edit tiles** to add, change, reorder, or remove Home
 Assistant tiles. A tile can toggle an entity, run a script, or activate a

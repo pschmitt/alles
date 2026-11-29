@@ -50,7 +50,8 @@ when the network returns.
   for actions on them. [Web and admin](docs/web.md)
 - **Task details**: open a Todoist task to edit it, tick off subtasks and
   read or add comments, in both apps. [API](docs/api.md)
-- **Editable dashboard**: show, hide and reorder sections on Home.
+- **Editable dashboard**. Rename, hide and reorder Home sections, pick your
+  overview cards, and group bookmarks and Home Assistant tiles together.
   Your layout syncs between web and Android.
   [Dashboards](docs/web.md#home-dashboard)
 - **TV**: play and download Jellyfin movies and episodes, open details dialogs for
@@ -113,7 +114,7 @@ Then install the app, sign in, and pick a UnifiedPush distributor when asked.
 | [API](docs/api.md) | The `/api/v1` endpoints the app uses |
 | [Sync](docs/sync.md) | Snapshot, outbox and how offline works |
 | [Push](docs/push.md) | Live events, push delivery, rich notifications, device targeting, and deep links |
-| [Web and admin](docs/web.md) | Browser app, Home dashboard, bookmarks, admin access, impersonation, and location requests |
+| [Web and admin](docs/web.md) | Browser app, dashboard customization, bookmarks, admin access, impersonation, and location requests |
 | [TV](docs/tv.md) | Playback, file downloads, details dialogs, and request and torrent controls |
 | [Android app](docs/android.md) | Building, signing, releases, F-Droid |
 
