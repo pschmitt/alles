@@ -199,6 +199,30 @@ data class AdminNotify(
     val body: String,
     val tag: String? = null,
     val actions: List<PushAction> = emptyList(),
+    val url: String? = null,
+    val options: NotificationOptions? = null,
+    val deviceIds: List<String>? = null,
+    val deviceTypes: List<String>? = null,
+)
+
+@Serializable
+data class NotificationDevice(
+    val id: String,
+    val username: String,
+    val name: String,
+    val type: String,
+    val lastSeenAt: Long,
+)
+
+@Serializable
+data class NotificationOptions(
+    val channel: String? = null,
+    val timeoutSeconds: Long? = null,
+    val ttlSeconds: Long? = null,
+    val priority: String? = null,
+    val silent: Boolean = false,
+    val sticky: Boolean = false,
+    val renotify: Boolean = false,
 )
 
 @Serializable data class AdminLocationRequest(val recipient: String)
@@ -378,6 +402,9 @@ data class LiveEvent(
     val messageId: String? = null,
     val title: String? = null,
     val body: String? = null,
+    val url: String? = null,
+    val actions: List<PushAction> = emptyList(),
+    val options: NotificationOptions? = null,
 )
 
 /** Chat reply stream events. */
@@ -399,6 +426,8 @@ data class PushPayload(
     val url: String? = null,
     val reason: String? = null,
     val actions: List<PushAction> = emptyList(),
+    val options: NotificationOptions? = null,
+    val expiresAt: Long? = null,
 )
 
 /**

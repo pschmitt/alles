@@ -122,6 +122,7 @@ impl HandoffStore {
 pub struct CurrentUser {
     pub username: String,
     pub session_id: i64,
+    pub device_id: String,
 }
 
 impl FromRequestParts<AppState> for CurrentUser {
@@ -133,12 +134,13 @@ impl FromRequestParts<AppState> for CurrentUser {
     ) -> Result<Self, Self::Rejection> {
         let token = bearer(parts).ok_or(ApiError::Unauthorized)?;
         let hash = sha256(token.as_bytes()).to_vec();
-        let row: Option<(i64, String)> =
-            sqlx::query_as("SELECT id, username FROM sessions WHERE token_hash = ?")
-                .bind(&hash)
-                .fetch_optional(&state.db)
-                .await?;
-        let (session_id, username) = row.ok_or(ApiError::Unauthorized)?;
+        let row: Option<(i64, String, String)> = sqlx::query_as(
+            "SELECT id, username, notification_device_id FROM sessions WHERE token_hash = ?",
+        )
+        .bind(&hash)
+        .fetch_optional(&state.db)
+        .await?;
+        let (session_id, username, device_id) = row.ok_or(ApiError::Unauthorized)?;
         // A user removed from the config loses access immediately.
         if !state.config.users.contains_key(&username) {
             return Err(ApiError::Forbidden);
@@ -153,6 +155,7 @@ impl FromRequestParts<AppState> for CurrentUser {
         Ok(Self {
             username,
             session_id,
+            device_id,
         })
     }
 }

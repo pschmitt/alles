@@ -45,6 +45,7 @@ pub fn router(state: AppState) -> Router {
         .route("/push/vapid", get(vapid))
         .route("/push/subscriptions", post(subscribe).delete(unsubscribe))
         .route("/notify", post(notify))
+        .route("/notify/devices", get(notification_devices))
         .merge(crate::admin::routes())
         .merge(crate::profile::routes())
         .merge(crate::avatar::routes())
@@ -69,7 +70,7 @@ async fn events(
     State(state): State<AppState>,
     user: CurrentUser,
 ) -> Sse<impl Stream<Item = Result<SseEvent, Infallible>>> {
-    let mut subscription = state.hub.subscribe(&user.username);
+    let mut subscription = state.hub.subscribe(&user.username, user.device_id);
     let stream = async_stream::stream! {
         yield Ok(SseEvent::default().event("hello").data("{}"));
         loop {
@@ -169,7 +170,7 @@ async fn unsubscribe(State(state): State<AppState>, user: CurrentUser) -> ApiRes
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct NotifyRequest {
     /// Usernames; empty or missing = everyone.
     #[serde(default)]
@@ -181,6 +182,16 @@ pub(crate) struct NotifyRequest {
     /// Up to three buttons, see [`crate::push::NotificationAction`].
     #[serde(default)]
     actions: Vec<crate::push::NotificationAction>,
+    options: Option<crate::push::NotificationOptions>,
+    pub(crate) device_ids: Option<Vec<String>>,
+    device_types: Option<Vec<crate::push::DeviceType>>,
+}
+
+async fn notification_devices(
+    State(state): State<AppState>,
+    _caller: ServiceCaller,
+) -> ApiResult<Json<Vec<crate::push::NotificationDevice>>> {
+    Ok(Json(crate::push::registered_devices(&state).await?))
 }
 
 /// `POST /api/v1/notify`: automations push a notification to the app
@@ -202,42 +213,110 @@ pub(crate) async fn deliver_notification(
             "title 1-200, body up to 2000 characters".into(),
         ));
     }
-    crate::push::validate_actions(&req.actions).map_err(ApiError::BadRequest)?;
-    let mut users: Vec<String> = if req.users.is_empty() {
-        state.config.users.keys().cloned().collect()
-    } else {
-        req.users
-    };
-    for user in &users {
-        if !state.config.users.contains_key(user) {
-            return Err(ApiError::BadRequest(format!("unknown user {user}")));
-        }
+    use crate::push::{record_for, registered_devices, valid_notification_url, validate_actions};
+
+    validate_actions(&req.actions).map_err(ApiError::BadRequest)?;
+    if let Some(options) = &req.options {
+        options
+            .validate(req.tag.as_deref())
+            .map_err(ApiError::BadRequest)?;
+    }
+    if req
+        .tag
+        .as_ref()
+        .is_some_and(|tag| tag.is_empty() || tag.len() > 100)
+    {
+        return Err(ApiError::BadRequest("Tag must be 1 to 100 bytes.".into()));
+    }
+    if req
+        .url
+        .as_ref()
+        .is_some_and(|url| !valid_notification_url(url))
+    {
+        return Err(ApiError::BadRequest(
+            "URL must use https:// or alles://.".into(),
+        ));
+    }
+    let mut users = req.users;
+    if users.is_empty() {
+        users.extend(state.config.users.keys().cloned());
+    }
+    if users
+        .iter()
+        .any(|user| !state.config.users.contains_key(user))
+    {
+        return Err(ApiError::BadRequest("Unknown recipient.".into()));
     }
     users.sort_unstable();
     users.dedup();
-    let payload = Payload::notification(
-        req.title.clone(),
-        req.body.clone(),
-        req.tag,
-        req.url.clone(),
-    )
-    .with_actions(req.actions.clone());
+    if req.device_ids.as_ref().is_some_and(Vec::is_empty)
+        || req.device_types.as_ref().is_some_and(Vec::is_empty)
+    {
+        return Err(ApiError::BadRequest(
+            "Omit a device selector to leave it unrestricted.".into(),
+        ));
+    }
+    let ids = req.device_ids.unwrap_or_default();
+    let types = req.device_types.unwrap_or_default();
+    let mut targets = Vec::new();
+    if ids.is_empty() && types.is_empty() {
+        targets.extend(users.into_iter().map(|user| (user, None)));
+    } else {
+        let devices = registered_devices(state).await?;
+        let mut selected_ids = std::collections::HashSet::new();
+        for device in devices {
+            if !users.contains(&device.username)
+                || (!types.is_empty()
+                    && !types.iter().any(|kind| kind.as_str() == device.device_type))
+            {
+                continue;
+            }
+            if ids.is_empty() || ids.contains(&device.id) {
+                selected_ids.insert(device.id.clone());
+                targets.push((device.username, Some(device.id)));
+            }
+        }
+        if targets.is_empty() || ids.iter().any(|id| !selected_ids.contains(id)) {
+            return Err(ApiError::BadRequest(
+                "No matching device, or a selected device is unavailable.".into(),
+            ));
+        }
+    }
+    let event = Event::Notification {
+        title: req.title.clone(),
+        body: req.body.clone(),
+        url: req.url.clone(),
+        actions: req.actions.clone(),
+        options: req.options.clone(),
+    };
+    let payload = Payload::notification(req.title, req.body, req.tag, req.url)
+        .with_actions(req.actions)
+        .with_options(req.options);
+    if serde_json::to_vec(&payload)
+        .map_err(anyhow::Error::from)?
+        .len()
+        > crate::push::MAX_PUSH_PAYLOAD
+    {
+        return Err(ApiError::BadRequest(
+            "Notification exceeds the encrypted push size limit.".into(),
+        ));
+    }
     let mut tx = state.db.begin().await?;
-    for user in &users {
-        crate::push::record(&mut *tx, user, &payload).await?;
+    for (user, device_id) in &targets {
+        record_for(&mut *tx, user, &payload, device_id.as_deref()).await?;
     }
     tx.commit().await?;
-    for user in &users {
-        state.hub.to_user(
-            user,
-            Event::Notification {
-                title: req.title.clone(),
-                body: req.body.clone(),
-                url: req.url.clone(),
-                actions: req.actions.clone(),
-            },
-        );
-        state.push.send_to_user(user, &payload).await;
+    for (user, device_id) in &targets {
+        match device_id {
+            Some(id) => state.hub.to_device(user, id, event.clone()),
+            None => state.hub.to_user(user, event.clone()),
+        }
+    }
+    for (user, device_id) in &targets {
+        match device_id {
+            Some(id) => state.push.send_to_device(user, &payload, id).await,
+            None => state.push.send_to_user(user, &payload).await,
+        }
     }
     Ok(StatusCode::ACCEPTED)
 }

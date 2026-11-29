@@ -35,6 +35,8 @@ pub enum Event {
         url: Option<String>,
         #[serde(skip_serializing_if = "Vec::is_empty")]
         actions: Vec<crate::push::NotificationAction>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        options: Option<crate::push::NotificationOptions>,
     },
     /// A background chat reply is available in the device inbox.
     NotificationQueued,
@@ -56,6 +58,7 @@ impl Event {
 pub struct Envelope {
     /// `None` reaches every user.
     pub user: Option<String>,
+    pub device_id: Option<String>,
     pub event: Event,
 }
 
@@ -79,11 +82,20 @@ impl Hub {
     pub fn to_user(&self, user: &str, event: Event) {
         let _ = self.sender.send(Envelope {
             user: Some(user.to_owned()),
+            device_id: None,
             event,
         });
     }
 
-    pub fn subscribe(&self, user: &str) -> Subscription {
+    pub fn to_device(&self, user: &str, device_id: &str, event: Event) {
+        let _ = self.sender.send(Envelope {
+            user: Some(user.to_owned()),
+            device_id: Some(device_id.to_owned()),
+            event,
+        });
+    }
+
+    pub fn subscribe(&self, user: &str, device_id: String) -> Subscription {
         *self
             .live
             .lock()
@@ -93,6 +105,7 @@ impl Hub {
         Subscription {
             receiver: self.sender.subscribe(),
             user: user.to_owned(),
+            device_id,
             live: self.live.clone(),
         }
     }
@@ -110,12 +123,17 @@ impl Hub {
 pub struct Subscription {
     pub receiver: broadcast::Receiver<Envelope>,
     pub user: String,
+    device_id: String,
     live: Arc<Mutex<HashMap<String, usize>>>,
 }
 
 impl Subscription {
     pub fn wants(&self, envelope: &Envelope) -> bool {
         envelope.user.as_deref().is_none_or(|u| u == self.user)
+            && envelope
+                .device_id
+                .as_ref()
+                .is_none_or(|id| id == &self.device_id)
     }
 }
 
@@ -140,7 +158,7 @@ mod tests {
     async fn routes_events_and_tracks_liveness() {
         let hub = Hub::default();
         assert!(!hub.is_live("alice"));
-        let mut sub = hub.subscribe("alice");
+        let mut sub = hub.subscribe("alice", "alices-phone".into());
         assert!(hub.is_live("alice"));
         hub.to_user("bob", Event::SnapshotChanged { reason: "x".into() });
         hub.to_user("alice", Event::SnapshotChanged { reason: "y".into() });

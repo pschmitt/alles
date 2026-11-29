@@ -64,6 +64,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import dev.pschmitt.alles.data.SessionStore
 import dev.pschmitt.alles.net.AdminNotify
 import dev.pschmitt.alles.net.AllesApi
+import dev.pschmitt.alles.net.NotificationDevice
 import dev.pschmitt.alles.net.Profile
 import dev.pschmitt.alles.net.PushAction
 import dev.pschmitt.alles.net.Recipient
@@ -118,6 +119,8 @@ fun AdminScreen(
     var body by rememberSaveable { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var withUpdate by rememberSaveable { mutableStateOf(false) }
+    var draft by remember { mutableStateOf(NotificationDraft()) }
+    var devices by remember { mutableStateOf<List<NotificationDevice>>(emptyList()) }
 
     LaunchedEffect(Unit) {
         recipients =
@@ -167,6 +170,7 @@ fun AdminScreen(
                 ) {
                     recipients.orEmpty().forEach { recipient ->
                         RecipientChip(recipient, recipient.username == selected) {
+                            draft.target = ""
                             selected = recipient.username
                             session.lastRecipient = recipient.username
                         }
@@ -176,7 +180,7 @@ fun AdminScreen(
             item {
                 Panel(Icons.Rounded.Notifications, Alles.Sky, "Send a notification") {
                     Text(
-                        "Arrives on every device where the recipient turned notifications on.",
+                        "Sends to all of the recipient’s devices by default.",
                         color = Alles.Muted,
                         style = MaterialTheme.typography.bodyMedium,
                     )
@@ -204,6 +208,21 @@ fun AdminScreen(
                     ) {
                         withUpdate = it
                     }
+                    NotificationComposer(
+                        draft,
+                        devices.filter { it.username == selected },
+                        withUpdate,
+                    ) {
+                        scope.launch {
+                            try {
+                                devices = api.notificationDevices()
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                onMessage("Couldn't load individual devices")
+                            }
+                        }
+                    }
                     PrimaryButton(
                         Icons.AutoMirrored.Rounded.Send,
                         "Send notification",
@@ -214,17 +233,21 @@ fun AdminScreen(
                         scope.launch {
                             try {
                                 api.adminNotify(
-                                    AdminNotify(
-                                        listOf(to),
-                                        title.trim(),
-                                        body.trim(),
-                                        actions =
-                                            if (withUpdate) listOf(updateAction) else emptyList(),
+                                    draft.apply(
+                                        AdminNotify(
+                                            listOf(to),
+                                            title.trim(),
+                                            body.trim(),
+                                            actions =
+                                                if (withUpdate) listOf(updateAction)
+                                                else emptyList(),
+                                        )
                                     )
                                 )
                                 title = ""
                                 body = ""
                                 withUpdate = false
+                                draft = NotificationDraft()
                                 onMessage("Notification sent to ${nameOf(to)}")
                             } catch (e: CancellationException) {
                                 throw e

@@ -43,11 +43,7 @@ class LiveUpdates(
                             }
                             "home_state" -> repository.refresh()
                             "chat_message" -> repository.syncChat(event.conversationId)
-                            "notification" ->
-                                repository.showNotification(
-                                    event.title.orEmpty(),
-                                    event.body.orEmpty(),
-                                )
+                            "notification" -> repository.showNotification(event)
                         }
                     }
                 } catch (_: Exception) {

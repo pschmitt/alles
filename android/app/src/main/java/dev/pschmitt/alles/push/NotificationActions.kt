@@ -80,8 +80,7 @@ object NotificationActions {
                         PendingIntent.getActivity(
                             context,
                             request,
-                            Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                            Notifications.openIntent(context, url),
                             piFlags,
                         )
                     else -> null

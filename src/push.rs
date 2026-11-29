@@ -20,6 +20,8 @@ use crate::util::now_ms;
 const DEFAULT_SUBJECT: &str = "https://github.com/pschmitt/alles";
 const PUSH_TTL: Duration = Duration::from_secs(6 * 60 * 60);
 const SEND_TIMEOUT: Duration = Duration::from_secs(10);
+/// Maximum application payload after RFC 8291 encryption overhead.
+pub const MAX_PUSH_PAYLOAD: usize = 3993;
 
 /// What the device receives (after decryption).
 #[derive(Debug, Clone, Serialize)]
@@ -43,6 +45,113 @@ pub struct Payload {
     /// Buttons on the notification; the apps run their `command`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub actions: Vec<NotificationAction>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub options: Option<NotificationOptions>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NotificationOptions {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub channel: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timeout_seconds: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ttl_seconds: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub priority: Option<Priority>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub silent: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sticky: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub renotify: bool,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Priority {
+    Low,
+    Normal,
+    High,
+}
+
+impl NotificationOptions {
+    pub fn validate(&self, tag: Option<&str>) -> Result<(), String> {
+        if self
+            .channel
+            .as_ref()
+            .is_some_and(|channel| !crate::config::valid_id(channel))
+        {
+            return Err("Channel must be a lowercase ID of up to 64 characters.".into());
+        }
+        if [self.timeout_seconds, self.ttl_seconds]
+            .into_iter()
+            .flatten()
+            .any(|seconds| !(1..=86400).contains(&seconds))
+        {
+            return Err("Timeout and TTL must be between 1 and 86400 seconds.".into());
+        }
+        if self.renotify && tag.is_none_or(str::is_empty) {
+            return Err("Repeat alerts require a tag.".into());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DeviceType {
+    Android,
+    Web,
+}
+
+#[derive(Debug, Serialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationDevice {
+    pub id: String,
+    pub username: String,
+    pub name: String,
+    pub last_seen_at: i64,
+    #[serde(rename = "type")]
+    pub device_type: String,
+}
+
+impl DeviceType {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Android => "android",
+            Self::Web => "web",
+        }
+    }
+}
+
+pub async fn registered_devices(
+    state: &crate::state::AppState,
+) -> crate::error::ApiResult<Vec<NotificationDevice>> {
+    let mut devices: Vec<NotificationDevice> = sqlx::query_as(
+        "SELECT notification_device_id AS id, username, device_name AS name, last_seen_at,
+                CASE WHEN device_name = 'Alles Web' THEN 'web' ELSE 'android' END AS device_type
+         FROM sessions ORDER BY last_seen_at DESC, id",
+    )
+    .fetch_all(&state.db)
+    .await?;
+    devices.retain(|device| state.config.users.contains_key(&device.username));
+    Ok(devices)
+}
+
+pub fn valid_notification_url(value: &str) -> bool {
+    (value.starts_with("https://") || value.starts_with("alles://"))
+        && value.len() <= 2000
+        && !value.chars().any(char::is_control)
+        && url::Url::parse(value).is_ok_and(|url| {
+            matches!(url.scheme(), "https" | "alles")
+                && url.has_host()
+                && url.username().is_empty()
+                && url.password().is_none()
+        })
 }
 
 /// A button on a notification. The apps only run the commands they know:
@@ -89,12 +198,14 @@ pub fn validate_actions(actions: &[NotificationAction]) -> Result<(), String> {
             return Err("A button needs a label of up to 40 characters.".into());
         }
         let arg = |name: &str| action.args.get(name).and_then(serde_json::Value::as_str);
+        if action.args.values().any(|value| !value.is_string()) {
+            return Err("Button arguments must be strings.".into());
+        }
         match action.command.as_str() {
             "update_app" => {}
             "open_url" => {
                 let url = arg("url").unwrap_or_default();
-                if !(url.starts_with("https://") || url.starts_with("alles://")) || url.len() > 2000
-                {
+                if !valid_notification_url(url) {
                     return Err("open_url needs an https:// or alles:// url.".into());
                 }
             }
@@ -131,6 +242,8 @@ impl Payload {
             url: None,
             reason: Some(reason.to_owned()),
             actions: Vec::new(),
+            options: None,
+            expires_at: None,
         }
     }
 
@@ -148,7 +261,24 @@ impl Payload {
             url,
             reason: None,
             actions: Vec::new(),
+            options: None,
+            expires_at: None,
         }
+    }
+
+    pub fn with_options(mut self, options: Option<NotificationOptions>) -> Self {
+        self.expires_at = options
+            .as_ref()
+            .and_then(|options| options.ttl_seconds)
+            .map(|seconds| now_ms() + (seconds as i64) * 1000);
+        self.options = options;
+        self
+    }
+
+    fn delivery_ttl(&self) -> Duration {
+        self.expires_at.map_or(PUSH_TTL, |expires| {
+            Duration::from_millis(expires.saturating_sub(now_ms()).max(0) as u64)
+        })
     }
 
     pub fn with_actions(mut self, actions: Vec<NotificationAction>) -> Self {
@@ -256,21 +386,35 @@ impl Pusher {
     /// Push to every registered device of `username`. Failures are logged;
     /// subscriptions the push service reports gone are deleted.
     pub async fn send_to_user(&self, username: &str, payload: &Payload) {
-        self.deliver(username, payload, false).await;
+        self.deliver(username, payload, false, None).await;
     }
 
     pub async fn send_to_android(&self, username: &str, payload: &Payload) {
-        self.deliver(username, payload, true).await;
+        self.deliver(username, payload, true, None).await;
     }
 
-    async fn deliver(&self, username: &str, payload: &Payload, android_only: bool) {
+    pub async fn send_to_device(&self, username: &str, payload: &Payload, device_id: &str) {
+        self.deliver(username, payload, false, Some(device_id))
+            .await;
+    }
+
+    async fn deliver(
+        &self,
+        username: &str,
+        payload: &Payload,
+        android_only: bool,
+        device_id: Option<&str>,
+    ) {
         let rows: Vec<(i64, String, Vec<u8>, Vec<u8>)> = match sqlx::query_as(
             "SELECT p.id, p.endpoint, p.p256dh, p.auth FROM push_subscriptions p
              JOIN sessions s ON s.id = p.session_id
-             WHERE p.username = ? AND (NOT ? OR s.device_name != 'Alles Web')",
+             WHERE p.username = ? AND (NOT ? OR s.device_name != 'Alles Web')
+               AND (? IS NULL OR s.notification_device_id = ?)",
         )
         .bind(username)
         .bind(android_only)
+        .bind(device_id)
+        .bind(device_id)
         .fetch_all(&self.db)
         .await
         {
@@ -288,7 +432,23 @@ impl Pusher {
             Err(_) => return,
         };
         for (id, endpoint, p256dh, auth) in rows {
-            match self.send(&endpoint, &p256dh, &auth, &body).await {
+            let ttl = payload.delivery_ttl();
+            if ttl.is_zero() {
+                break;
+            }
+            let urgency = match payload
+                .options
+                .as_ref()
+                .and_then(|options| options.priority)
+            {
+                Some(Priority::Low) => "low",
+                Some(Priority::Normal) => "normal",
+                _ => "high",
+            };
+            match self
+                .send(&endpoint, &p256dh, &auth, &body, (ttl, urgency))
+                .await
+            {
                 Delivery::Sent => {}
                 Delivery::Gone => {
                     tracing::info!(subscription = id, "push subscription gone, removing");
@@ -302,7 +462,14 @@ impl Pusher {
         }
     }
 
-    async fn send(&self, endpoint: &str, p256dh: &[u8], auth: &[u8], body: &[u8]) -> Delivery {
+    async fn send(
+        &self,
+        endpoint: &str,
+        p256dh: &[u8],
+        auth: &[u8],
+        body: &[u8],
+        (ttl, urgency): (Duration, &str),
+    ) -> Delivery {
         if !self.endpoint_allowed(endpoint) {
             return Delivery::Gone;
         }
@@ -320,7 +487,7 @@ impl Pusher {
             return Delivery::Gone;
         }
         let Ok(request) = WebPushBuilder::new(uri, ua_public, Auth::clone_from_slice(auth))
-            .with_valid_duration(PUSH_TTL)
+            .with_valid_duration(ttl)
             .build(body.to_vec())
         else {
             return Delivery::Failed;
@@ -333,7 +500,7 @@ impl Pusher {
                 reqwest::header::AUTHORIZATION,
                 vapid_authorization(key, &url, &self.subject),
             )
-            .header("Urgency", "high")
+            .header("Urgency", urgency)
             .body(encrypted);
         for (name, value) in &parts.headers {
             builder = builder.header(name, value);
@@ -356,14 +523,28 @@ pub async fn record<'e>(
     username: &str,
     payload: &Payload,
 ) -> anyhow::Result<()> {
+    record_for(executor, username, payload, None).await
+}
+
+pub async fn record_for<'e>(
+    executor: impl sqlx::Executor<'e, Database = sqlx::Sqlite>,
+    username: &str,
+    payload: &Payload,
+    device_id: Option<&str>,
+) -> anyhow::Result<()> {
     let now = now_ms();
     // The allow list can contain users who have not signed in yet.
     sqlx::query(
-        "INSERT INTO notifications (username, payload, expires_at)
-                     SELECT username, ?, ? FROM users WHERE username = ?",
+        "INSERT INTO notifications (username, payload, expires_at, device_id)
+                     SELECT username, ?, ?, ? FROM users WHERE username = ?",
     )
     .bind(serde_json::to_string(payload)?)
-    .bind(now + PUSH_TTL.as_millis() as i64)
+    .bind(
+        payload
+            .expires_at
+            .unwrap_or(now + PUSH_TTL.as_millis() as i64),
+    )
+    .bind(device_id)
     .bind(username)
     .execute(executor)
     .await?;
@@ -389,11 +570,13 @@ pub async fn inbox(
 ) -> crate::error::ApiResult<impl axum::response::IntoResponse> {
     let rows: Vec<(i64, String)> = sqlx::query_as(
         "SELECT id, payload FROM notifications
-         WHERE username = ? AND id > ? AND expires_at > ? ORDER BY id LIMIT 100",
+         WHERE username = ? AND id > ? AND expires_at > ?
+           AND (device_id IS NULL OR device_id = ?) ORDER BY id LIMIT 100",
     )
     .bind(user.username)
     .bind(query.after)
     .bind(now_ms())
+    .bind(user.device_id)
     .fetch_all(&state.db)
     .await?;
     let entries = rows

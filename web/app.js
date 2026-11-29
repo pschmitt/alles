@@ -140,7 +140,7 @@ const shortDate = timestamp => {
 };
 
 /* ---------- Toasts ---------- */
-function toast(message, tone = "success", actions = []) {
+function toast(message, tone = "success", actions = [], options = {}) {
   if (!message) return;
   const region = $("#toasts");
   const item = node("div", null, "toast");
@@ -152,13 +152,20 @@ function toast(message, tone = "success", actions = []) {
     choice.onclick = () => { item.remove(); void run(() => runCommand(action.command, action.args ?? {})); };
     item.append(choice);
   }
+  if (options.url) item.append(button("Open", () => {
+    item.remove();
+    return runCommand("open_url", {url: options.url});
+  }, "toast-action"));
+  if (options.sticky) item.append(button("Dismiss", () => item.remove(), "toast-action"));
   region.append(item);
   while (region.children.length > 3) region.firstElementChild.remove();
-  setTimeout(() => {
+  const timeout = options.timeoutSeconds ? options.timeoutSeconds * 1000
+    : options.sticky ? null : tone === "error" || actions?.length ? 8000 : 3200;
+  if (timeout !== null) setTimeout(() => {
     item.classList.add("leaving");
     item.addEventListener("animationend", () => item.remove(), {once: true});
     setTimeout(() => item.remove(), 600);
-  }, tone === "error" || actions?.length ? 8000 : 3200);
+  }, timeout);
 }
 const run = async (action, control) => {
   if (control) control.disabled = true;
@@ -2475,6 +2482,124 @@ async function refreshRequests() {
   }
 }
 
+function advancedNotification(recipient) {
+  const section = node("details", null, "notification-options");
+  section.append(node("summary", "Notification options"));
+  const field = (label, control) => {
+    const wrap = node("label", null, "field");
+    wrap.append(node("span", label), control);
+    section.append(wrap);
+    return control;
+  };
+  const input = (label, max, type = "text") => {
+    const control = node("input");
+    control.type = type;
+    control.maxLength = max;
+    return field(label, control);
+  };
+  const select = (label, choices) => {
+    const control = node("select");
+    for (const [value, title] of choices) control.add(new Option(title, value));
+    return field(label, control);
+  };
+  const target = select("Send to", [["", "All devices"], ["android", "Android devices"], ["web", "Web devices"]]);
+  const platformCount = target.options.length;
+  let devices;
+  function updateTarget() {
+    while (target.options.length > platformCount) target.remove(platformCount);
+    for (const device of (devices ?? []).filter(device => device.username === recipient())) {
+      const platform = device.type === "web" ? "Web" : "Android";
+      const seen = new Date(device.lastSeenAt).toLocaleString(undefined, {dateStyle: "short", timeStyle: "short"});
+      target.add(new Option(`${device.name} (${platform}) · ${seen} · ${device.id.slice(-4)}`, device.id));
+    }
+  }
+  section.addEventListener("toggle", () => {
+    if (section.open) void run(async () => {
+      devices = await json("/admin/notify/devices");
+      const selected = target.value;
+      updateTarget();
+      if ([...target.options].some(choice => choice.value === selected)) target.value = selected;
+    });
+  });
+  const url = input("Open URL on tap", 2000);
+  const channel = input("Android channel ID", 64);
+  channel.pattern = "[a-z0-9-]{1,64}";
+  const tag = input("Replacement tag", 100);
+  const priority = select("Priority", [["", "Default"], ["low", "Low"], ["normal", "Normal"], ["high", "High"]]);
+  const seconds = label => {
+    const control = input(label, 5, "number");
+    control.min = 1;
+    control.max = 86400;
+    return control;
+  };
+  const timeout = seconds("Display timeout (seconds)");
+  const ttl = seconds("Delivery TTL (seconds)");
+  const check = label => {
+    const wrap = node("label", null, "switch-row");
+    const control = node("input");
+    control.type = "checkbox";
+    control.className = "switch";
+    wrap.append(node("span", label), control);
+    section.append(wrap);
+    return control;
+  };
+  const silent = check("Silent");
+  const sticky = check("Keep visible");
+  const renotify = check("Alert again when replaced");
+  const buttons = node("div");
+  const rows = [];
+  const add = button("Add URL button", () => {
+    const row = node("fieldset");
+    row.append(node("legend", "URL button"));
+    const name = node("input"), destination = node("input");
+    for (const [label, control, limit] of [["Button label", name, 40], ["Button URL", destination, 2000]]) {
+      const wrap = node("label", null, "field");
+      control.required = true;
+      control.maxLength = limit;
+      wrap.append(node("span", label), control);
+      row.append(wrap);
+    }
+    const entry = {name, destination};
+    rows.push(entry);
+    row.append(button("Remove button", () => {
+      rows.splice(rows.indexOf(entry), 1);
+      row.remove();
+      add.disabled = false;
+    }));
+    buttons.append(row);
+    add.disabled = rows.length >= 3;
+    name.focus();
+  }, "button", "plus");
+  section.append(buttons, add);
+  return {
+    section, updateTarget,
+    reset: () => { rows.length = 0; buttons.replaceChildren(); add.disabled = false; section.open = false; },
+    values: () => {
+      if (renotify.checked && !tag.value.trim()) throw new Error("Add a replacement tag to repeat alerts.");
+      const options = {
+        channel: channel.value.trim() || undefined,
+        priority: priority.value || undefined,
+        timeoutSeconds: timeout.value ? Number(timeout.value) : undefined,
+        ttlSeconds: ttl.value ? Number(ttl.value) : undefined,
+        silent: silent.checked || undefined,
+        sticky: sticky.checked || undefined,
+        renotify: renotify.checked || undefined,
+      };
+      return {
+        url: url.value.trim() || undefined,
+        tag: tag.value.trim() || undefined,
+        deviceTypes: ["android", "web"].includes(target.value) ? [target.value] : undefined,
+        deviceIds: target.selectedIndex >= platformCount ? [target.value] : undefined,
+        options: Object.values(options).some(value => value !== undefined) ? options : undefined,
+        actions: rows.map(({name, destination}, index) => ({
+          id: `open-${index + 1}`, title: name.value.trim(), command: "open_url",
+          args: {url: destination.value.trim()},
+        })),
+      };
+    },
+  };
+}
+
 function renderAdmin() {
   const panel = $("#view");
   panel.append(node("h1", "Admin", "page-title"));
@@ -2486,6 +2611,7 @@ function renderAdmin() {
   selectedRecipient ??= read(key("recipient"), undefined);
   if (!recipients.some(item => item.username === selectedRecipient)) selectedRecipient = recipients[0].username;
 
+  const advanced = advancedNotification(() => selectedRecipient);
   const picker = node("fieldset", null, "recipients");
   picker.append(node("legend", "Recipient"));
   for (const recipient of recipients) {
@@ -2495,7 +2621,7 @@ function renderAdmin() {
     radio.name = "recipient";
     radio.value = recipient.username;
     radio.checked = recipient.username === selectedRecipient;
-    radio.onchange = () => { selectedRecipient = radio.value; write("recipient", selectedRecipient); };
+    radio.onchange = () => { selectedRecipient = radio.value; write("recipient", selectedRecipient); advanced.updateTarget(); };
     const chip = node("span", null, "chip");
     chip.append(face(node("span", null, "face"), recipient.displayName, recipient.avatar), node("span", recipient.displayName));
     label.append(radio, chip);
@@ -2506,7 +2632,7 @@ function renderAdmin() {
   notify.dataset.slot = "sky";
   const notifyTitle = node("h2");
   notifyTitle.append(icon("bell"), document.createTextNode("Send a notification"));
-  notify.append(notifyTitle, node("p", "Arrives on every device where the recipient turned notifications on."));
+  notify.append(notifyTitle, node("p", "Sends to all of the recipient’s devices by default."));
   const form = node("form");
   const title = node("input");
   const body = node("textarea");
@@ -2533,14 +2659,18 @@ function renderAdmin() {
   }, "button", "repeat");
   const sendRow = node("div", null, "row-actions");
   sendRow.append(send, askUpdate);
-  form.append(withUpdate, sendRow);
+  form.append(withUpdate, advanced.section, sendRow);
   form.onsubmit = event => {
     event.preventDefault();
     void run(async () => {
-      await api("/admin/notify", {method: "POST", body: {users: [selectedRecipient], title: title.value, body: body.value,
-        actions: withUpdateToggle.checked ? [updateAction] : []}});
+      const recipient = selectedRecipient;
+      const details = advanced.values();
+      if (withUpdateToggle.checked) details.actions.unshift(updateAction);
+      if (details.actions.length > 3) throw new Error("A notification can have at most three buttons.");
+      await api("/admin/notify", {method: "POST", body: {users: [recipient], title: title.value.trim(), body: body.value, ...details}});
       form.reset();
-      toast(`Notification sent to ${displayName(selectedRecipient)}`);
+      advanced.reset();
+      toast(`Notification sent to ${displayName(recipient)}`);
     }, send);
   };
   notify.append(form);
@@ -4008,7 +4138,7 @@ async function live() {
       updateSync();
       await readSse(response, controller.signal, async event => {
         if (event.type === "notification" && event.url !== "alles://location") {
-          toast(event.body ? `${event.title}: ${event.body}` : event.title, "info", event.actions);
+          toast(event.body ? `${event.title}: ${event.body}` : event.title, "info", event.actions, {...event.options, url: event.url});
         }
         if (event.type === "snapshot_changed" || event.type === "home_state") await refresh();
         if (!event.type || event.reason === "location_requests" || event.reason === "lagged") await refreshRequests();

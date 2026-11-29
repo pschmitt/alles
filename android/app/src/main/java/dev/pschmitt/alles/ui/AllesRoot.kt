@@ -48,6 +48,7 @@ import dev.pschmitt.alles.net.tabInfo
 import dev.pschmitt.alles.ui.components.CommandPalette
 import dev.pschmitt.alles.ui.components.MenuEntry
 import dev.pschmitt.alles.ui.components.PillNav
+import dev.pschmitt.alles.ui.components.RichNotification
 import dev.pschmitt.alles.ui.components.Tab
 import dev.pschmitt.alles.ui.player.PlayerActivity
 import dev.pschmitt.alles.ui.screens.AdminScreen
@@ -389,6 +390,11 @@ private fun Main(
             }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 110.dp))
+        RichNotification(
+            repository.notifications,
+            onError = { scope.launch { snackbar.showSnackbar("Couldn’t open this action") } },
+            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(16.dp),
+        )
         PillNav(
             current = tab,
             onSelect = { tab = it },

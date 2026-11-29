@@ -8,6 +8,7 @@ import dev.pschmitt.alles.data.db.MessageEntity
 import dev.pschmitt.alles.data.db.PendingAction
 import dev.pschmitt.alles.net.AllesApi
 import dev.pschmitt.alles.net.ApiException
+import dev.pschmitt.alles.net.LiveEvent
 import dev.pschmitt.alles.net.Profile
 import dev.pschmitt.alles.net.ProfileSettings
 import dev.pschmitt.alles.net.ProfileUpdate
@@ -72,8 +73,22 @@ class Repository(
     /** One-off messages for a snackbar ("Couldn't run Good night: ..."). */
     val messages: SharedFlow<String> = _messages.asSharedFlow()
 
-    fun showNotification(title: String, body: String) {
-        _messages.tryEmit(listOf(title, body).filter { it.isNotBlank() }.joinToString(" · "))
+    private val _notifications = MutableSharedFlow<LiveEvent>(extraBufferCapacity = 8)
+    val notifications: SharedFlow<LiveEvent> = _notifications.asSharedFlow()
+
+    fun showNotification(event: LiveEvent) {
+        if (
+            event.url != "alles://location" &&
+                (event.actions.isNotEmpty() || event.options != null || event.url != null)
+        ) {
+            _notifications.tryEmit(event)
+        } else {
+            _messages.tryEmit(
+                listOfNotNull(event.title, event.body)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" · ")
+            )
+        }
     }
 
     /** Reply text as it streams in, per conversation. */

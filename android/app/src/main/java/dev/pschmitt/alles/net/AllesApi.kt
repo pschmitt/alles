@@ -261,6 +261,9 @@ class AllesApi(private val session: SessionStore) {
 
     suspend fun recipients(): List<Recipient> = get("/api/v1/admin/users")
 
+    suspend fun notificationDevices(): List<NotificationDevice> =
+        get("/api/v1/admin/notify/devices")
+
     suspend fun adminNotify(request: AdminNotify) {
         body(
             Request.Builder()

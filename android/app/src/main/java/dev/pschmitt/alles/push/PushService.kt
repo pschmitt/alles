@@ -2,6 +2,8 @@ package dev.pschmitt.alles.push
 
 import android.Manifest
 import android.app.Activity
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -15,6 +17,7 @@ import androidx.core.content.ContextCompat
 import dev.pschmitt.alles.AllesApplication
 import dev.pschmitt.alles.MainActivity
 import dev.pschmitt.alles.R
+import dev.pschmitt.alles.net.NotificationOptions
 import dev.pschmitt.alles.net.PushPayload
 import dev.pschmitt.alles.net.PushSubscription
 import dev.pschmitt.alles.sync.SyncWorker
@@ -109,7 +112,43 @@ object Push {
 }
 
 object Notifications {
+    private const val CUSTOM_PREFIX = "automation-"
+
+    private fun channel(context: Context, options: NotificationOptions?): String {
+        val importance =
+            when (options?.priority) {
+                "low" -> NotificationManager.IMPORTANCE_LOW
+                "normal" -> NotificationManager.IMPORTANCE_DEFAULT
+                else -> NotificationManager.IMPORTANCE_HIGH
+            }
+        val custom = options?.channel?.takeIf { it.matches(Regex("[a-z0-9-]{1,64}")) }
+        if (custom == null && importance == NotificationManager.IMPORTANCE_HIGH)
+            return AllesApplication.CHANNEL_NOTIFICATIONS
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val id = CUSTOM_PREFIX + (custom?.let { "channel-$it" } ?: "priority-${options?.priority}")
+        if (manager.getNotificationChannel(id) == null) {
+            if (manager.notificationChannels.count { it.id.startsWith(CUSTOM_PREFIX) } >= 32)
+                return AllesApplication.CHANNEL_NOTIFICATIONS
+            val label = custom?.replace('-', ' ') ?: "Notifications (${options?.priority})"
+            manager.createNotificationChannel(NotificationChannel(id, label, importance))
+        }
+        return id
+    }
+
+    fun openIntent(context: Context, url: String?): Intent {
+        val uri = url?.let(Uri::parse)
+        return if (uri?.scheme == "https" && uri.host != null) {
+                Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)
+            } else {
+                Intent(context, MainActivity::class.java).apply {
+                    if (uri?.scheme == "alles") data = uri
+                }
+            }
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+    }
+
     fun show(context: Context, payload: PushPayload) {
+        if (payload.expiresAt?.let { it <= System.currentTimeMillis() } == true) return
         if (
             Build.VERSION.SDK_INT >= 33 &&
                 ContextCompat.checkSelfPermission(
@@ -118,11 +157,8 @@ object Notifications {
                 ) != PackageManager.PERMISSION_GRANTED
         )
             return
-        val intent =
-            Intent(context, MainActivity::class.java).apply {
-                payload.url?.let { data = Uri.parse(it) }
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            }
+        val intent = openIntent(context, payload.url)
+        val options = payload.options
         val pending =
             PendingIntent.getActivity(
                 context,
@@ -131,7 +167,7 @@ object Notifications {
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
         val notification =
-            NotificationCompat.Builder(context, AllesApplication.CHANNEL_NOTIFICATIONS)
+            NotificationCompat.Builder(context, channel(context, options))
                 .setSmallIcon(R.drawable.ic_bolt)
                 .setColor(0xFFC8F031.toInt())
                 .setContentTitle(payload.title)
@@ -140,6 +176,12 @@ object Notifications {
                 .setAutoCancel(true)
                 .setContentIntent(pending)
                 .apply {
+                    if (options != null) {
+                        setOngoing(options.sticky)
+                        if (options.silent) setSilent(true)
+                        setOnlyAlertOnce(!options.renotify)
+                        options.timeoutSeconds?.let { setTimeoutAfter(it * 1000) }
+                    }
                     val tag = payload.tag ?: payload.title ?: "alles"
                     payload.actions.take(3).forEachIndexed { index, action ->
                         NotificationActions.pendingIntent(context, tag, index, action)?.let {

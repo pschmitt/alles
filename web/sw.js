@@ -101,15 +101,24 @@ self.addEventListener("fetch", event => {
 self.addEventListener("push", event => {
   let payload;
   try { payload = event.data?.json(); } catch { return; }
-  if (payload?.type !== "notification" || payload.url === "alles://location") return;
+  if (payload?.type !== "notification" || payload.url === "alles://location" || payload.expiresAt <= Date.now()) return;
   const actions = (payload.actions ?? []).filter(action => commands.has(action.command)).slice(0, 3);
-  event.waitUntil(self.registration.showNotification(payload.title, {
-    body: payload.body,
-    icon: "/icon.svg",
-    tag: payload.tag,
-    data: {url: payload.url, actions},
-    actions: actions.map(action => ({action: action.id, title: action.title})),
-  }));
+  const {silent, sticky, renotify, timeoutSeconds} = payload.options ?? {};
+  event.waitUntil((async () => {
+    for (const shown of await self.registration.getNotifications()) {
+      if (shown.data?.dismissAt && shown.data.dismissAt <= Date.now()) shown.close();
+    }
+    await self.registration.showNotification(payload.title, {
+      body: payload.body,
+      icon: "/icon.svg",
+      tag: payload.tag,
+      silent,
+      requireInteraction: sticky,
+      renotify: !!(renotify && payload.tag),
+      data: {url: payload.url, actions, dismissAt: timeoutSeconds ? Date.now() + timeoutSeconds * 1000 : null},
+      actions: actions.map(action => ({action: action.id, title: action.title})),
+    });
+  })());
 });
 
 // Notification buttons (see the server's NotificationAction). Commands that
@@ -127,13 +136,14 @@ const appPath = url => {
 };
 self.addEventListener("notificationclick", event => {
   event.notification.close();
-  const {url, actions = []} = event.notification.data ?? {};
+  const {url, actions = [], dismissAt} = event.notification.data ?? {};
+  if (dismissAt && dismissAt <= Date.now()) return;
   const action = actions.find(item => item.id === event.action);
-  let target = appPath(url) ?? "/";
+  let target = appPath(url) ?? (url?.startsWith("https://") ? url : "/");
   if (action?.command === "open_url") {
     target = appPath(action.args?.url) ?? (action.args?.url?.startsWith("https://") ? action.args.url : "/");
   } else if (action) {
-    const query = new URLSearchParams({action: action.command, ...action.args});
+    const query = new URLSearchParams({...action.args, action: action.command});
     target = `/?${query}`;
   }
   event.waitUntil((async () => {

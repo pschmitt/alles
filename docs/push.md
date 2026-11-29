@@ -46,7 +46,60 @@ rest_command:
     payload: '{"title": "{{ title }}", "body": "{{ body }}"}'
 ```
 
-Omit `users` to reach everyone; pass `"users": ["bob"]` to pick.
+Omit `users` to reach everyone or pass `"users": ["bob"]` to select users.
+A notification needs a `title` and a `body` (which can be empty). An optional
+`url` opens when the notification itself is tapped, and a `tag` replaces an
+earlier notification with the same tag where the platform supports it.
+Use an HTTPS URL or an `alles://` link.
+
+### Target devices
+
+- `deviceTypes` accepts `["android"]`, `["web"]`, or both.
+- `deviceIds` accepts the opaque IDs returned by `GET /api/v1/notify/devices`
+  with the same service token. Each entry has `id`, `username`, `name`,
+  `type`, and `lastSeenAt` (Unix milliseconds). IDs identify signed-in Alles
+  sessions and change when the device signs out and signs back in.
+- Selectors intersect. The server rejects unknown device IDs, IDs outside the
+  other selectors, empty selector arrays, and requests that match no devices.
+  Omitting both selectors
+  keeps the default delivery to all devices of the selected users.
+
+Admins can use `GET /api/v1/admin/notify/devices` and
+`POST /api/v1/admin/notify` with their session token. **Notification options**
+in Admin on Android and web offers the device selector and URL buttons.
+The Admin endpoint requires a user selection or at least one device ID.
+
+### Delivery and display options
+
+All fields in `options` are optional.
+
+| Field | Behavior |
+| --- | --- |
+| `ttlSeconds` | How long the server and push relay can deliver the message. Defaults to six hours. |
+| `timeoutSeconds` | How long the alert stays visible after display on Android and in Alles. A browser OS notification can remain visible, but its actions expire and Alles clears it on the next push. |
+| `channel` | Android channel ID, using lowercase letters, digits, and hyphens. Alles creates the channel on first use. The user controls its sound and importance in Android Settings. |
+| `priority` | `low`, `normal`, or `high`. Sets push urgency and the initial importance of a new Android channel. |
+| `silent` | Requests no sound or vibration. |
+| `sticky` | Keeps the in-app alert visible until dismissal unless a display timeout is set. Sets Android ongoing and browser require-interaction behavior where supported. |
+| `renotify` | Requests another alert when replacing a notification. Requires a `tag`. |
+
+Timeout and TTL accept 1 to 86,400 seconds. Browsers and operating systems can
+limit how many action buttons they display.
+
+```json
+{
+  "users": ["bob"],
+  "deviceTypes": ["android"],
+  "title": "Laundry finished",
+  "body": "The washing machine is ready to unload.",
+  "tag": "laundry",
+  "options": {"channel": "laundry", "timeoutSeconds": 600, "ttlSeconds": 1800},
+  "actions": [
+    {"id": "open", "title": "Open dashboard", "command": "open_url",
+     "args": {"url": "https://home.example.org/"}}
+  ]
+}
+```
 
 ## Notification buttons
 

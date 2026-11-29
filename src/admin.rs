@@ -22,6 +22,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/admin/users", get(users))
         .route("/admin/notify", post(notify))
+        .route("/admin/notify/devices", get(notification_devices))
         .route("/admin/location", get(sent).post(request))
         .route("/location/requests", get(inbox))
         .route("/location/requests/{id}", post(answer))
@@ -65,13 +66,21 @@ async fn users(
     Ok(Json(recipients))
 }
 
+async fn notification_devices(
+    State(state): State<AppState>,
+    user: CurrentUser,
+) -> ApiResult<Json<Vec<crate::push::NotificationDevice>>> {
+    require_admin(&state, &user)?;
+    Ok(Json(crate::push::registered_devices(&state).await?))
+}
+
 async fn notify(
     State(state): State<AppState>,
     user: CurrentUser,
     Json(req): Json<NotifyRequest>,
 ) -> ApiResult<StatusCode> {
     require_admin(&state, &user)?;
-    if req.users.is_empty() {
+    if req.users.is_empty() && req.device_ids.as_ref().is_none_or(Vec::is_empty) {
         return Err(ApiError::BadRequest("Select at least one recipient".into()));
     }
     deliver_notification(&state, req).await
@@ -126,6 +135,7 @@ async fn request(
             body,
             url: payload.url.clone(),
             actions: Vec::new(),
+            options: None,
         },
     );
     state.push.send_to_android(&req.recipient, &payload).await;
@@ -550,6 +560,93 @@ mod tests {
             .unwrap();
         let (_, expired) = send(&app, Method::GET, path, "alice", Value::Null).await;
         assert_eq!(expired, json!([]));
+    }
+
+    #[tokio::test]
+    async fn notification_selectors_intersect_and_do_not_replay_on_other_devices() {
+        let state = setup().await;
+        sqlx::query("INSERT INTO sessions (username, token_hash, device_name, created_at, last_seen_at) VALUES ('alice', ?, 'Alles Web', 0, 0)")
+            .bind(sha256(b"alice-web").to_vec()).execute(&state.db).await.unwrap();
+        let app = crate::api::router(state.clone());
+        let devices_path = "/api/v1/admin/notify/devices";
+        assert_eq!(
+            send(&app, Method::GET, devices_path, "alice", Value::Null)
+                .await
+                .0,
+            StatusCode::FORBIDDEN
+        );
+        let (_, devices) = send(&app, Method::GET, devices_path, "admin", Value::Null).await;
+        let devices = devices.as_array().unwrap();
+        let web = devices
+            .iter()
+            .find(|device| device["type"] == "web")
+            .unwrap();
+        let web_id = web["id"].as_str().unwrap();
+        let android = devices
+            .iter()
+            .find(|device| device["type"] == "android" && device["username"] == "alice")
+            .unwrap();
+        let android_id = android["id"].as_str().unwrap();
+        let mut phone = state.hub.subscribe("alice", android_id.to_owned());
+        let mut browser = state.hub.subscribe("alice", web_id.to_owned());
+        let notify = "/api/v1/admin/notify";
+        let (status, _) = send(
+            &app,
+            Method::POST,
+            notify,
+            "admin",
+            json!({
+                "users":["alice"], "deviceIds":[], "title":"Empty target", "body":""
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+
+        let (status, _) = send(&app, Method::POST, notify, "admin", json!({
+            "users":["alice"], "deviceTypes":["web"], "title":"Web only", "body":"",
+            "tag":"release",
+            "actions":[{"id":"open","title":"Open","command":"open_url","args":{"url":"https://example.org/"}}],
+            "options":{"ttlSeconds":60,"timeoutSeconds":10,"silent":true,"renotify":true}
+        })).await;
+        assert_eq!(status, StatusCode::ACCEPTED);
+        let event = phone.receiver.recv().await.unwrap();
+        assert!(!phone.wants(&event));
+        let event = browser.receiver.recv().await.unwrap();
+        assert!(browser.wants(&event));
+        let inbox = "/api/v1/notifications";
+        let (_, phone_inbox) = send(&app, Method::GET, inbox, "alice", Value::Null).await;
+        assert_eq!(phone_inbox, json!([]));
+        let (_, web_inbox) = send(&app, Method::GET, inbox, "alice-web", Value::Null).await;
+        assert_eq!(web_inbox[0]["payload"]["title"], "Web only");
+        assert_eq!(web_inbox[0]["payload"]["options"]["timeoutSeconds"], 10);
+        assert!(web_inbox[0]["payload"]["expiresAt"].as_i64().unwrap() > now_ms());
+
+        let (status, _) = send(
+            &app,
+            Method::POST,
+            notify,
+            "admin",
+            json!({
+                "users":["bob"], "deviceIds":[web_id], "title":"Wrong user", "body":""
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let (status, _) = send(
+            &app,
+            Method::POST,
+            notify,
+            "admin",
+            json!({
+                "deviceIds":[android_id], "deviceTypes":["android"], "title":"Phone only", "body":""
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::ACCEPTED);
+        let (_, phone_inbox) = send(&app, Method::GET, inbox, "alice", Value::Null).await;
+        assert_eq!(phone_inbox[0]["payload"]["title"], "Phone only");
+        let (_, web_after) = send(&app, Method::GET, inbox, "alice-web", Value::Null).await;
+        assert_eq!(web_after, web_inbox);
     }
 
     #[tokio::test]
