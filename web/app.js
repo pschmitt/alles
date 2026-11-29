@@ -1328,16 +1328,102 @@ function homeShortcutTile(shortcut, queued) {
   return tileButton;
 }
 
+const taskSectionLabels = {groceries: "Groceries", overdue: "Overdue", today: "Today"};
+
+function taskSectionLayout(settings) {
+  const defaults = Object.keys(taskSectionLabels).map(section => ({section, visible: true}));
+  const seen = new Set();
+  return [...(settings?.taskSections ?? []), ...defaults].filter(({section}) => {
+    if (!Object.hasOwn(taskSectionLabels, section) || seen.has(section)) return false;
+    seen.add(section);
+    return true;
+  });
+}
+
+function editTaskSections() {
+  const user = username;
+  const draft = taskSectionLayout(snapshot.settings).map(entry => ({...entry}));
+  const available = draft.filter(({section}) =>
+    section === "groceries" ? Array.isArray(snapshot.groceries) : !snapshot.groceriesOnly);
+  const dialog = node("dialog", null, "sheet");
+  dialog.setAttribute("aria-label", "Edit task sections");
+  const form = node("form", null, "sheet-body");
+  const rows = node("div");
+  const errors = node("p", "", "dashboard-error");
+  errors.setAttribute("role", "alert");
+  const save = node("button", "Save", "button primary");
+  const actions = node("div", null, "sheet-actions");
+  actions.append(button("Cancel", () => dialog.close()), save);
+  form.append(node("h2", "Edit task sections"), rows, errors, actions);
+  function draw(focus) {
+    rows.replaceChildren();
+    available.forEach((entry, index) => {
+      const title = taskSectionLabels[entry.section];
+      const item = node("div", null, "dashboard-sortable");
+      const row = node("div", null, "dashboard-row");
+      const label = node("label");
+      const checkbox = node("input");
+      checkbox.type = "checkbox";
+      checkbox.checked = entry.visible;
+      checkbox.onchange = () => { entry.visible = checkbox.checked; };
+      label.append(checkbox, document.createTextNode(title));
+      const move = (next, byButton) => {
+        if (next < 0 || next >= available.length || next === index) return;
+        available.splice(next, 0, ...available.splice(index, 1));
+        draw(byButton ? next : undefined);
+      };
+      const up = iconButton("up", `Move ${title} up`, () => move(index - 1, true));
+      const down = iconButton("down", `Move ${title} down`, () => move(index + 1, true));
+      up.disabled = index === 0;
+      down.disabled = index === available.length - 1;
+      row.append(dashboardDragHandle(dialog, item, rows, move), label, up, down);
+      item.append(row);
+      rows.append(item);
+      if (index === focus) (up.disabled ? down : up).focus();
+    });
+  }
+  draw();
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (user !== username) { dialog.close(); return; }
+    save.disabled = true;
+    errors.textContent = "";
+    try {
+      const current = await loadProfile(user);
+      const ids = new Set(available.map(entry => entry.section));
+      const remaining = taskSectionLayout(current.settings).filter(entry => !ids.has(entry.section));
+      const stored = await saveProfile(user, {settings: {...current.settings, taskSections: [...available, ...remaining]}}, current.version);
+      if (snapshot?.user.username === user) {
+        snapshot = {...snapshot, settings: stored.settings, profileVersion: stored.version};
+        write("snapshot", snapshot);
+        render();
+      }
+      dialog.close();
+    } catch (error) {
+      errors.textContent = error.message || "Couldn't save task sections.";
+      save.disabled = false;
+    }
+  };
+  dialog.append(form);
+  dialog.addEventListener("close", () => dialog.remove(), {once: true});
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
 function renderTasks(content) {
   const {tasks, user} = snapshot;
   const queued = queuedTaskIds();
   const open = tasks.filter(task => !queued.has(task.id));
   const title = node("h1", "Tasks", "page-title");
-  content.append(title);
+  const header = node("div", null, "tasks-header");
+  header.append(title);
+  content.append(header);
   if (!user.connectors.todoist) {
     content.append(empty("tasks", "Todoist is not connected.", "Ask the server operator to add a Todoist token for your account."));
     return;
   }
+  header.append(button("Edit", editTaskSections, "button", "edit"));
+  const sectionsById = new Map();
   if (!canWrite("tasks")) content.append(node("p", readOnlyText("tasks"), "muted"));
   if (Array.isArray(snapshot.groceries)) {
     const groceries = snapshot.groceries.filter(task => !queued.has(task.id));
@@ -1362,7 +1448,7 @@ function renderTasks(content) {
       section.append(block);
     }
     if (!groceries.length) section.append(node("p", "No grocery items.", "muted"));
-    content.append(section);
+    sectionsById.set("groceries", section);
   }
   if (canWrite("tasks") && (Array.isArray(snapshot.groceries) || !snapshot.groceriesOnly)) {
     const hasGroceries = Array.isArray(snapshot.groceries);
@@ -1373,7 +1459,10 @@ function renderTasks(content) {
   const groups = [["overdue", "Overdue", open.filter(isOverdue)], ["today", "Today", open.filter(task => !isOverdue(task))]];
   for (const [id, heading, group] of groups) {
     if (!group.length) continue;
-    content.append(taskSection(id, heading, group));
+    sectionsById.set(id, taskSection(id, heading, group));
+  }
+  for (const {section, visible} of taskSectionLayout(snapshot.settings)) {
+    if (visible && sectionsById.has(section)) content.append(sectionsById.get(section));
   }
   if (!snapshot.groceriesOnly && !open.length) content.append(empty("check", "All clear.", "Nothing is due today."));
   if (openTaskId && !document.querySelector("dialog.task-sheet")) void taskSheet(openTaskId);
@@ -1413,6 +1502,7 @@ function taskAddSheet(hasGroceries, hasTasks) {
     input.autofocus = true;
     if (form) {
       input.value = form.querySelector("input").value;
+      input.dispatchEvent(new Event("input"));
       form.replaceWith(next);
       input.focus();
     } else {
@@ -1450,7 +1540,31 @@ function taskComposer(groceries, onAdded) {
     input.value = "";
     onAdded?.();
   };
-  return form;
+  if (!groceries) return form;
+  const field = node("div", null, "grocery-entry");
+  const suggestions = node("div", null, "grocery-suggestions");
+  suggestions.setAttribute("aria-label", "Grocery history suggestions");
+  field.append(form, suggestions);
+  function complete() {
+    const query = input.value.trim().toLowerCase();
+    suggestions.replaceChildren();
+    if (!query) return;
+    const matches = (snapshot.groceryHistory ?? []).filter(name => {
+      const normalized = name.toLowerCase();
+      return normalized !== query && normalized.includes(query);
+    });
+    const ranked = [...matches.filter(name => name.toLowerCase().startsWith(query)),
+      ...matches.filter(name => !name.toLowerCase().startsWith(query))];
+    for (const name of ranked.slice(0, 5)) {
+      suggestions.append(button(name, () => {
+        input.value = name;
+        complete();
+        input.focus();
+      }, "button ghost"));
+    }
+  }
+  input.addEventListener("input", complete);
+  return field;
 }
 
 function groceryPlace(taskId, sectionId, beforeTaskId = null) {

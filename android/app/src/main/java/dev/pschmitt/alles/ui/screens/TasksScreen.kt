@@ -37,9 +37,13 @@ import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.EventBusy
 import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Today
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -75,7 +79,9 @@ import androidx.compose.ui.unit.sp
 import dev.pschmitt.alles.data.AppState
 import dev.pschmitt.alles.data.Kinds
 import dev.pschmitt.alles.net.AllesApi
+import dev.pschmitt.alles.net.ProfileUpdate
 import dev.pschmitt.alles.net.Task
+import dev.pschmitt.alles.net.TaskSectionPreference
 import dev.pschmitt.alles.net.readOnlyText
 import dev.pschmitt.alles.ui.components.Divider
 import dev.pschmitt.alles.ui.components.ItemMenu
@@ -308,7 +314,48 @@ fun TasksScreen(
     }
     val today = LocalDate.now().toString()
     val (overdue, due) = tasks.partition { (it.due?.date?.take(10) ?: today) < today }
-    val done = tasks.count { it.id in state.pendingTaskIds }
+    val availableSections =
+        taskSectionLabels.keys.filter {
+            if (it == "groceries") groceries != null else !groceriesOnly
+        }
+    val taskLayout =
+        taskSectionLayout(state.snapshot?.settings?.taskSections).filter {
+            it.section in availableSections
+        }
+    val visibleSections = taskLayout.filter { it.visible }
+    val visibleTasks = visibleSections.flatMap {
+        when (it.section) {
+            "overdue" -> overdue
+            "today" -> due
+            else -> emptyList()
+        }
+    }
+    val done = visibleTasks.count { it.id in state.pendingTaskIds }
+    var editingSections by rememberSaveable { mutableStateOf(false) }
+    if (editingSections) {
+        val user = state.snapshot?.user?.username
+        TaskSectionEditor(
+            sections = taskLayout,
+            onDismiss = { editingSections = false },
+            onSave = { draft ->
+                checkNotNull(user)
+                val current = api.profile(user)
+                val otherSections =
+                    taskSectionLayout(current.settings.taskSections).filterNot {
+                        it.section in availableSections
+                    }
+                api.saveProfile(
+                    user,
+                    ProfileUpdate(
+                        current.version,
+                        settings = current.settings.copy(taskSections = draft + otherSections),
+                    ),
+                )
+                onChanged()
+                editingSections = false
+            },
+        )
+    }
     var adding by rememberSaveable { mutableStateOf(false) }
     var addGrocery by rememberSaveable { mutableStateOf(true) }
 
@@ -395,14 +442,19 @@ fun TasksScreen(
                     }
                     if (!groceriesOnly)
                         Text(
-                            "$done/${tasks.size}",
+                            "$done/${visibleTasks.size}",
                             style = MaterialTheme.typography.displayMedium,
                             color = Alles.Outline,
                         )
+                    if (
+                        state.snapshot?.user?.connectors?.todoist == true && taskLayout.isNotEmpty()
+                    ) {
+                        TextButton(onClick = { editingSections = true }) { Text("Edit") }
+                    }
                 }
                 Spacer(Modifier.height(18.dp))
                 if (!groceriesOnly)
-                    Progress(if (tasks.isEmpty()) 0f else done.toFloat() / tasks.size)
+                    Progress(if (visibleTasks.isEmpty()) 0f else done.toFloat() / visibleTasks.size)
             }
             if (readOnly) {
                 item {
@@ -424,89 +476,94 @@ fun TasksScreen(
                     )
                 }
             }
-            if (groceries != null) {
-                item {
-                    SectionLabel(
-                        "Groceries",
-                        modifier = Modifier.padding(top = 16.dp, bottom = 2.dp),
-                    )
-                }
-                for ((section, heading) in sectionNames) {
-                    val sectionItems = groceriesBySection[section].orEmpty()
-                    item(key = groceryHeaderKey(section)) {
-                        if (section != null) {
-                            SectionLabel(heading, modifier = Modifier.padding(top = 12.dp))
-                            if (sectionItems.isEmpty()) {
-                                Text(
-                                    "Empty section",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = Alles.Muted,
-                                )
-                            }
-                        }
-                    }
-                    items(sectionItems, key = { it.id }) { task ->
-                        val canMove = !readOnly && task.id in itemSections
-                        if (drop?.before == task.id) GroceryDropLine()
-                        TaskRow(
-                            task,
-                            task.id in state.pendingTaskIds,
-                            false,
-                            onComplete,
-                            onOpenTask,
-                            menuFor(task, grocery = true),
-                            dragging = draggingId == task.id,
-                            onMenu =
-                                if (canMove) {
-                                    { rowMenu = task.id }
-                                } else null,
-                            menuOpen = rowMenu == task.id,
-                            onMenuDismiss = { rowMenu = null },
+            for (entry in visibleSections) {
+                if (entry.section == "groceries" && groceries != null) {
+                    item {
+                        SectionLabel(
+                            "Groceries",
+                            modifier = Modifier.padding(top = 16.dp, bottom = 2.dp),
                         )
                     }
-                    item(key = groceryFooterKey(section)) {
-                        if (drop?.section == section && drop?.before == null && drop != null) {
-                            GroceryDropLine()
+                    for ((section, heading) in sectionNames) {
+                        val sectionItems = groceriesBySection[section].orEmpty()
+                        item(key = groceryHeaderKey(section)) {
+                            if (section != null) {
+                                SectionLabel(heading, modifier = Modifier.padding(top = 12.dp))
+                                if (sectionItems.isEmpty()) {
+                                    Text(
+                                        "Empty section",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = Alles.Muted,
+                                    )
+                                }
+                            }
                         }
-                        Spacer(Modifier.height(4.dp))
+                        items(sectionItems, key = { it.id }) { task ->
+                            val canMove = !readOnly && task.id in itemSections
+                            if (drop?.before == task.id) GroceryDropLine()
+                            TaskRow(
+                                task,
+                                task.id in state.pendingTaskIds,
+                                false,
+                                onComplete,
+                                onOpenTask,
+                                menuFor(task, grocery = true),
+                                dragging = draggingId == task.id,
+                                onMenu =
+                                    if (canMove) {
+                                        { rowMenu = task.id }
+                                    } else null,
+                                menuOpen = rowMenu == task.id,
+                                onMenuDismiss = { rowMenu = null },
+                            )
+                        }
+                        item(key = groceryFooterKey(section)) {
+                            if (drop?.section == section && drop?.before == null && drop != null) {
+                                GroceryDropLine()
+                            }
+                            Spacer(Modifier.height(4.dp))
+                        }
+                    }
+                    if (groceries.isEmpty()) {
+                        item { Text("No grocery items.", color = Alles.Muted) }
                     }
                 }
-                if (groceries.isEmpty()) {
-                    item { Text("No grocery items.", color = Alles.Muted) }
+                if (entry.section == "overdue" && overdue.isNotEmpty()) {
+                    item {
+                        SectionLabel(
+                            "Overdue",
+                            color = Alles.Coral,
+                            modifier = Modifier.padding(top = 16.dp, bottom = 2.dp),
+                        )
+                    }
+                    items(overdue, key = { it.id }) {
+                        TaskRow(
+                            it,
+                            it.id in state.pendingTaskIds,
+                            overdue = true,
+                            onComplete,
+                            onOpenTask,
+                            menuFor(it),
+                        )
+                    }
                 }
-            }
-            if (overdue.isNotEmpty()) {
-                item {
-                    SectionLabel(
-                        "Overdue",
-                        color = Alles.Coral,
-                        modifier = Modifier.padding(top = 16.dp, bottom = 2.dp),
-                    )
-                }
-                items(overdue, key = { it.id }) {
-                    TaskRow(
-                        it,
-                        it.id in state.pendingTaskIds,
-                        overdue = true,
-                        onComplete,
-                        onOpenTask,
-                        menuFor(it),
-                    )
-                }
-            }
-            if (due.isNotEmpty()) {
-                item {
-                    SectionLabel("Today", modifier = Modifier.padding(top = 16.dp, bottom = 2.dp))
-                }
-                items(due, key = { it.id }) {
-                    TaskRow(
-                        it,
-                        it.id in state.pendingTaskIds,
-                        overdue = false,
-                        onComplete,
-                        onOpenTask,
-                        menuFor(it),
-                    )
+                if (entry.section == "today" && due.isNotEmpty()) {
+                    item {
+                        SectionLabel(
+                            "Today",
+                            modifier = Modifier.padding(top = 16.dp, bottom = 2.dp),
+                        )
+                    }
+                    items(due, key = { it.id }) {
+                        TaskRow(
+                            it,
+                            it.id in state.pendingTaskIds,
+                            overdue = false,
+                            onComplete,
+                            onOpenTask,
+                            menuFor(it),
+                        )
+                    }
                 }
             }
             if (
@@ -561,6 +618,9 @@ fun TasksScreen(
                             if (addGrocery) "Add a grocery item"
                             else "Buy filters tomorrow 9am #Home",
                         maxLength = if (addGrocery) 500 else 2000,
+                        history =
+                            if (addGrocery) state.snapshot?.groceryHistory.orEmpty()
+                            else emptyList(),
                     )
                     LaunchedEffect(Unit) { focus.requestFocus() }
                 },
@@ -604,6 +664,93 @@ fun TasksScreen(
             }
         }
     }
+}
+
+private val taskSectionLabels =
+    linkedMapOf(
+        "groceries" to "Groceries",
+        "overdue" to "Overdue",
+        "today" to "Today",
+    )
+
+private fun taskSectionLayout(saved: List<TaskSectionPreference>?): List<TaskSectionPreference> =
+    (saved.orEmpty() + taskSectionLabels.keys.map { TaskSectionPreference(it) })
+        .filter { it.section in taskSectionLabels }
+        .distinctBy { it.section }
+
+@Composable
+private fun TaskSectionEditor(
+    sections: List<TaskSectionPreference>,
+    onDismiss: () -> Unit,
+    onSave: suspend (List<TaskSectionPreference>) -> Unit,
+) {
+    var draft by remember { mutableStateOf(sections) }
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    AlertDialog(
+        onDismissRequest = { if (!saving) onDismiss() },
+        title = { Text("Edit task sections") },
+        text = {
+            Column {
+                fun move(index: Int, next: Int) {
+                    draft = draft.toMutableList().apply { add(next, removeAt(index)) }
+                }
+                draft.forEachIndexed { index, entry ->
+                    val label = taskSectionLabels.getValue(entry.section)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = entry.visible,
+                            enabled = !saving,
+                            onCheckedChange = { visible ->
+                                draft = draft.map {
+                                    if (it.section == entry.section) it.copy(visible = visible)
+                                    else it
+                                }
+                            },
+                        )
+                        Text(label, modifier = Modifier.weight(1f))
+                        IconButton(
+                            enabled = !saving && index > 0,
+                            onClick = { move(index, index - 1) },
+                        ) {
+                            Icon(Icons.Rounded.KeyboardArrowUp, "Move $label up")
+                        }
+                        IconButton(
+                            enabled = !saving && index < draft.lastIndex,
+                            onClick = { move(index, index + 1) },
+                        ) {
+                            Icon(Icons.Rounded.KeyboardArrowDown, "Move $label down")
+                        }
+                    }
+                }
+                error?.let { Text(it, color = Alles.Coral) }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !saving,
+                onClick = {
+                    saving = true
+                    error = null
+                    scope.launch {
+                        try {
+                            onSave(draft)
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            error = failure.message ?: "Couldn't save task sections."
+                        } finally {
+                            saving = false
+                        }
+                    }
+                },
+            ) {
+                Text("Save")
+            }
+        },
+        dismissButton = { TextButton(enabled = !saving, onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable
@@ -756,6 +903,7 @@ private fun QuickAdd(
     modifier: Modifier = Modifier,
     placeholder: String = "Buy filters tomorrow 9am #Home",
     maxLength: Int = 2000,
+    history: List<String> = emptyList(),
 ) {
     var text by rememberSaveable { mutableStateOf("") }
     fun submit() {
@@ -763,26 +911,52 @@ private fun QuickAdd(
         onSubmit(text.trim())
         text = ""
     }
-    OutlinedTextField(
-        value = text,
-        onValueChange = { if (it.length <= maxLength) text = it },
-        placeholder = { Text(placeholder) },
-        trailingIcon = {
-            androidx.compose.material3.IconButton(onClick = ::submit, enabled = text.isNotBlank()) {
-                Icon(Icons.Rounded.Add, contentDescription = "Add")
+    val query = text.trim()
+    val matches =
+        if (query.isEmpty()) emptyList()
+        else
+            history
+                .asSequence()
+                .filter {
+                    !it.equals(query, ignoreCase = true) && it.contains(query, ignoreCase = true)
+                }
+                .sortedBy { !it.startsWith(query, ignoreCase = true) }
+                .take(5)
+                .toList()
+    Column {
+        OutlinedTextField(
+            value = text,
+            onValueChange = { if (it.length <= maxLength) text = it },
+            placeholder = { Text(placeholder) },
+            trailingIcon = {
+                androidx.compose.material3.IconButton(
+                    onClick = ::submit,
+                    enabled = text.isNotBlank(),
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = "Add")
+                }
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(28.dp),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { submit() }),
+            colors =
+                OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = Alles.Surface,
+                    unfocusedContainerColor = Alles.Surface,
+                    focusedBorderColor = Alles.Lime,
+                    unfocusedBorderColor = Alles.Outline,
+                ),
+            modifier = modifier.fillMaxWidth(),
+        )
+        for (name in matches) {
+            TextButton(onClick = { text = name }) {
+                Text(
+                    name,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
             }
-        },
-        singleLine = true,
-        shape = RoundedCornerShape(28.dp),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { submit() }),
-        colors =
-            OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = Alles.Surface,
-                unfocusedContainerColor = Alles.Surface,
-                focusedBorderColor = Alles.Lime,
-                unfocusedBorderColor = Alles.Outline,
-            ),
-        modifier = modifier.fillMaxWidth(),
-    )
+        }
+    }
 }

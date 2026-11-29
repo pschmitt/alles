@@ -272,6 +272,23 @@ pub struct Settings {
     /// Answer location requests automatically. Only the user can turn it on.
     #[serde(default)]
     pub location_sharing: bool,
+    /// Optional so older clients can save other settings without resetting the layout.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_sections: Option<Vec<TaskSectionPreference>>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "lowercase")]
+pub enum TaskSection {
+    Groceries,
+    Overdue,
+    Today,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TaskSectionPreference {
+    pub section: TaskSection,
+    pub visible: bool,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -537,7 +554,7 @@ pub async fn save(
         tabs.hidden.dedup();
         next.tabs = tabs;
     }
-    if let Some(settings) = update.settings {
+    if let Some(mut settings) = update.settings {
         // Location sharing is consent: nobody else may switch it on.
         if actor != target
             && settings.location_sharing
@@ -546,6 +563,12 @@ pub async fn save(
             return Err(ApiError::BadRequest(format!(
                 "Only {target} can turn on location sharing."
             )));
+        }
+        if let Some(sections) = &mut settings.task_sections {
+            let mut seen = std::collections::HashSet::new();
+            sections.retain(|entry| seen.insert(entry.section));
+        } else {
+            settings.task_sections = current.profile.settings.task_sections.clone();
         }
         next.settings = settings;
     }
@@ -916,6 +939,7 @@ mod tests {
             settings: Settings {
                 notification_mode: Some(NotificationMode::Unifiedpush),
                 location_sharing: true,
+                task_sections: None,
             },
             tabs: Default::default(),
         };

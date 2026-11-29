@@ -295,6 +295,8 @@ a.tile:active { transform: scale(.98); }
 }
 
 /* ---------- Tasks ---------- */
+.tasks-header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+.tasks-header .page-title { margin-bottom: 0; }
 .grocery-group { position: relative; margin-top: 1rem; }
 .tasks-fab.button {
   position: fixed; z-index: 20; right: var(--gutter); bottom: var(--gutter);
@@ -305,6 +307,9 @@ a.tile:active { transform: scale(.98); }
 #view:has(.tasks-fab) { padding-bottom: 4.75rem; }
 .grocery-section-empty { margin: .2rem 0 .4rem; font-size: .875rem; }
 .task-add-sheet { gap: .8rem; }
+.grocery-suggestions { display: flex; flex-wrap: wrap; gap: .25rem; }
+.grocery-suggestions:not(:empty) { margin-top: .5rem; }
+.grocery-suggestions button { max-width: 100%; overflow-wrap: anywhere; }
 .task-add-sheet > .button.ghost { justify-self: start; }
 [data-grocery-task], [data-grocery-task] .task-body { cursor: grab; user-select: none; }
 .grocery-drag-preview {

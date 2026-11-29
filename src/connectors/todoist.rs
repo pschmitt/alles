@@ -1,7 +1,7 @@
 //! Todoist (API v1): today's and overdue tasks, close/reopen, quick add, and
 //! one task's details (project, subtasks, comments) with edits and comments.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -83,6 +83,7 @@ struct RawDue {
 
 #[derive(Deserialize)]
 struct Page<T> {
+    #[serde(alias = "items")]
     results: Vec<T>,
     next_cursor: Option<String>,
 }
@@ -133,6 +134,18 @@ pub struct OpenTasks {
     pub grocery_sections: Vec<Section>,
 }
 
+#[derive(Deserialize)]
+struct CompletedGrocery {
+    content: String,
+    project_id: String,
+    completed_at: jiff::Timestamp,
+}
+
+struct GroceryHistory {
+    names: Vec<String>,
+    checked: Instant,
+}
+
 struct Cache {
     open: OpenTasks,
     fetched: Instant,
@@ -144,6 +157,7 @@ pub struct Todoist {
     http: reqwest::Client,
     cache: RwLock<Option<Cache>>,
     grocery_placement: Mutex<()>,
+    grocery_history: Mutex<Option<GroceryHistory>>,
     health: RwLock<Health>,
 }
 
@@ -158,6 +172,7 @@ impl Todoist {
             http: super::http_client(),
             cache: RwLock::default(),
             grocery_placement: Mutex::default(),
+            grocery_history: Mutex::default(),
             health: RwLock::new(Health::Down),
         })
     }
@@ -200,7 +215,7 @@ impl Todoist {
     /// Fetch now; returns the list and stores it.
     async fn refresh(&self) -> anyhow::Result<OpenTasks> {
         let mut tasks = self
-            .list::<RawTask>("tasks/filter", ("query", "today | overdue"))
+            .list::<RawTask>("tasks/filter", &[("query", "today | overdue")])
             .await?
             .into_iter()
             .map(Task::from)
@@ -244,7 +259,7 @@ impl Todoist {
 
     async fn grocery_tasks(&self, project: &str) -> anyhow::Result<Vec<RawTask>> {
         let mut tasks = self
-            .list::<RawTask>("tasks", ("project_id", project))
+            .list::<RawTask>("tasks", &[("project_id", project)])
             .await?;
         tasks.retain(|task| task.project_id == project);
         let mut groups: BTreeMap<_, Vec<RawTask>> = BTreeMap::new();
@@ -369,9 +384,65 @@ impl Todoist {
         Ok(())
     }
 
+    pub async fn grocery_history(&self) -> Vec<String> {
+        let Some(project) = self.groceries_project() else {
+            return Vec::new();
+        };
+        let mut cache = self.grocery_history.lock().await;
+        if let Some(history) = cache.as_ref()
+            && history.checked.elapsed() < Duration::from_secs(600)
+        {
+            return history.names.clone();
+        }
+        let until = jiff::Timestamp::now();
+        let since = until
+            .saturating_sub(Duration::from_secs(84 * 24 * 60 * 60))
+            .unwrap_or(jiff::Timestamp::MIN);
+        let items = self
+            .list::<CompletedGrocery>(
+                "tasks/completed/by_completion_date",
+                &[
+                    ("project_id", project),
+                    ("since", &since.to_string()),
+                    ("until", &until.to_string()),
+                ],
+            )
+            .await;
+        let names = match items {
+            Ok(mut items) => {
+                items.sort_by_key(|item| std::cmp::Reverse(item.completed_at));
+                let mut seen = HashSet::new();
+                items
+                    .iter()
+                    .filter(|item| item.project_id == project)
+                    .map(|item| item.content.trim())
+                    .filter(|name| {
+                        !name.is_empty()
+                            && name.chars().count() <= 500
+                            && seen.insert(name.to_lowercase())
+                    })
+                    .take(200)
+                    .map(str::to_owned)
+                    .collect()
+            }
+            Err(error) => {
+                tracing::debug!(%error, "Todoist grocery history refresh failed");
+                cache
+                    .take()
+                    .map(|history| history.names)
+                    .unwrap_or_default()
+            }
+        };
+        *cache = Some(GroceryHistory {
+            names: names.clone(),
+            checked: Instant::now(),
+        });
+        names
+    }
+
     pub async fn grocery_sections(&self, project: &str) -> anyhow::Result<Vec<Section>> {
         let mut sections = self
-            .list::<RawSection>("sections", ("project_id", project))
+            .list::<RawSection>("sections", &[("project_id", project)])
             .await?;
         sections.retain(|section| {
             section.project_id == project && !section.is_archived && !section.is_deleted
@@ -393,7 +464,7 @@ impl Todoist {
     async fn list<T: serde::de::DeserializeOwned>(
         &self,
         path: &str,
-        filter: (&str, &str),
+        filters: &[(&str, &str)],
     ) -> anyhow::Result<Vec<T>> {
         let mut results = Vec::new();
         let mut cursor: Option<String> = None;
@@ -402,7 +473,8 @@ impl Todoist {
                 .http
                 .get(format!("{API}/{path}"))
                 .bearer_auth(&self.token)
-                .query(&[filter, ("limit", "200")]);
+                .query(filters)
+                .query(&[("limit", "200")]);
             if let Some(cursor) = &cursor {
                 request = request.query(&[("cursor", cursor)]);
             }

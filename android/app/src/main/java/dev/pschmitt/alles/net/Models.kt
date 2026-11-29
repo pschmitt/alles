@@ -32,6 +32,7 @@ data class Snapshot(
     val tasks: List<Task> = emptyList(),
     val groceries: List<Task>? = null,
     val grocerySections: List<GrocerySection> = emptyList(),
+    val groceryHistory: List<String> = emptyList(),
     val groceriesOnly: Boolean = false,
     val health: HealthView = HealthView(),
     /** From the user's profile on the server; every device applies them. */
@@ -91,7 +92,10 @@ data class ProfileSettings(
     /** `direct` or `unifiedpush`; null until a device reports one. */
     val notificationMode: String? = null,
     val locationSharing: Boolean = false,
+    val taskSections: List<TaskSectionPreference>? = null,
 )
+
+@Serializable data class TaskSectionPreference(val section: String, val visible: Boolean = true)
 
 /** A Home tile as stored in the profile. */
 @Serializable

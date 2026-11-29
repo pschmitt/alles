@@ -28,7 +28,7 @@ when the network returns.
 - **Bookmarks**: open websites and Android apps from Home, with the same
   bookmarks and order across devices. [Web and admin](docs/web.md#bookmarks)
 - **Tasks**: today's and overdue Todoist tasks, plus a shared Groceries
-  checklist with sortable Todoist sections and optional grocery-only access. [Server](docs/server.md#shared-groceries)
+  checklist with sortable Todoist sections, suggestions from grocery history, and optional grocery-only access. The Tasks view lets you reorder and hide its sections. [Server](docs/server.md#shared-groceries)
 - **Chat with Hermes**: attach pictures and documents on web and Android.
   Replies stream live and can finish with a notification after you leave.
   [Chat uploads](docs/web.md#chat-uploads)

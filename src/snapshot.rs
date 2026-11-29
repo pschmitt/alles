@@ -37,6 +37,7 @@ pub struct Snapshot {
     pub tasks: Vec<Task>,
     pub groceries: Option<Vec<Task>>,
     pub grocery_sections: Vec<Section>,
+    pub grocery_history: Vec<String>,
     pub groceries_only: bool,
     pub health: HealthView,
     /// Settings from the user's profile, applied by every device.
@@ -124,9 +125,15 @@ pub async fn build(state: &AppState, username: &str) -> ApiResult<Snapshot> {
     let home_assistant = state.home_assistant_for(username);
     let home_on = level(state, username, tabs, Tab::Home) != Access::Off;
     let groceries_only = state.groceries_only(username);
-    let (groceries, tasks, grocery_sections) = match todoist {
+    let (groceries, tasks, grocery_sections, grocery_history) = match todoist {
         Some(client) => {
-            let open = client.open_tasks().await;
+            let (open, history) = tokio::join!(client.open_tasks(), async {
+                if level(state, username, tabs, Tab::Tasks) == Access::Write {
+                    client.grocery_history().await
+                } else {
+                    Vec::new()
+                }
+            });
             let (groceries, tasks) = open
                 .tasks
                 .into_iter()
@@ -135,9 +142,10 @@ pub async fn build(state: &AppState, username: &str) -> ApiResult<Snapshot> {
                 client.groceries_project().map(|_| groceries),
                 if groceries_only { Vec::new() } else { tasks },
                 open.grocery_sections,
+                history,
             )
         }
-        None => (None, Vec::new(), Vec::new()),
+        None => (None, Vec::new(), Vec::new(), Vec::new()),
     };
     let briefing = crate::briefing::build(state, username, &tasks).await;
     let visible_tabs = crate::access::visible(state, username, tabs);
@@ -188,6 +196,7 @@ pub async fn build(state: &AppState, username: &str) -> ApiResult<Snapshot> {
         tasks,
         groceries,
         grocery_sections,
+        grocery_history,
         groceries_only,
         dashboard: profile.profile.dashboard,
         today_dashboard: profile.profile.today_dashboard,
