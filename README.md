@@ -59,8 +59,8 @@ when the network returns.
 - **Tabs and access**: an admin decides per user which tabs they get and
   whether they are read only; users can hide the tabs they don't use.
   [Server](docs/server.md#tabs-and-access)
-- **Rich notifications**: send to individual devices or device types, add
-  action buttons, and set delivery or display options. [Push](docs/push.md#notifications-from-automations)
+- **Rich notifications**: pick a device or device type from an icon-led menu,
+  add action buttons, and set delivery or display options. [Push](docs/push.md#notifications-from-automations)
 - **Admin tools**: send a push to selected users and request their approximate
   location from Android devices with automatic sharing enabled, then view the
   result on a map, in the web Admin page or the Android Admin tab.
@@ -109,7 +109,7 @@ Then install the app, sign in, and pick a UnifiedPush distributor when asked.
 | [Server](docs/server.md) | Configuration, NixOS module, OIDC client, shared groceries, deployment |
 | [API](docs/api.md) | The `/api/v1` endpoints the app uses |
 | [Sync](docs/sync.md) | Snapshot, outbox and how offline works |
-| [Push](docs/push.md) | Live events, push delivery, rich notifications, and device targeting |
+| [Push](docs/push.md) | Live events, push delivery, rich notifications, and the Admin device picker |
 | [Web and admin](docs/web.md) | Browser app, Home dashboard, bookmarks, admin access, and location requests |
 | [TV](docs/tv.md) | Playback, file downloads, details dialogs, and request and torrent controls |
 | [Android app](docs/android.md) | Building, signing, releases, F-Droid |

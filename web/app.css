@@ -381,6 +381,40 @@ a.tile:active { transform: scale(.98); }
 .notification-options summary { margin-bottom: .85rem; font-weight: 650; cursor: pointer; }
 .notification-options select { width: 100%; min-height: 2.9rem; padding: .5rem .75rem; border: 1px solid var(--outline); border-radius: var(--radius-s); background: var(--ink); color: var(--text); }
 .notification-options fieldset { min-width: 0; margin: .75rem 0; padding: .75rem; border: 1px solid var(--outline); border-radius: var(--radius-s); }
+.device-trigger, .device-choice {
+  display: flex; align-items: center; gap: .65rem; width: 100%;
+  min-width: 0; padding: .45rem .65rem; text-align: left; color: var(--text);
+}
+.device-trigger { border: 1px solid var(--outline); border-radius: var(--radius-s); background: var(--ink); }
+.device-trigger:hover { border-color: var(--faint); }
+.device-trigger > .icon { flex: none; margin-left: auto; color: var(--muted); }
+.notification-target .device-trigger .device-title { color: var(--text); font-size: .925rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.device-menu {
+  position: fixed; inset: auto; margin: 0; padding: .35rem; box-sizing: border-box;
+  border: 1px solid var(--outline); border-radius: var(--radius-m); color: var(--text);
+  background: var(--surface-high); box-shadow: 0 16px 44px rgb(0 0 0 / .45); overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.device-choice { padding-block: .35rem; border: 0; border-radius: .6rem; background: transparent; }
+.device-choice:hover, .device-choice:focus-visible { background: var(--surface-top); }
+.device-choice[aria-checked="true"] { background: color-mix(in srgb, var(--lime) 8%, transparent); }
+.device-choice > .icon { flex: none; margin-left: auto; color: var(--lime); }
+.device-label { display: grid; gap: .12rem; min-width: 0; }
+.device-label strong { font-size: .875rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.device-label small { color: var(--muted); font-size: .75rem; font-weight: 450; }
+.device-group { margin: .35rem .4rem 0; padding: .6rem .25rem .25rem; border-top: 1px solid var(--outline); color: var(--muted); font-size: .75rem; }
+.device-mark {
+  --device-color: var(--sky);
+  display: grid; flex: none; place-items: center; width: 2rem; height: 2rem;
+  border-radius: .6rem; color: var(--device-color);
+  background: color-mix(in srgb, var(--device-color) 14%, transparent);
+}
+.device-mark[data-brand="android"] { --device-color: var(--lime); }
+.device-mark[data-brand="firefox"] { --device-color: var(--coral); }
+.device-mark[data-brand="chrome"] { --device-color: var(--sun); }
+.device-mark:is([data-brand="opera"], [data-brand="vivaldi"]) { --device-color: #ff6785; }
+.device-mark svg { width: 1.05rem; height: 1.05rem; color: var(--device-color); }
+.device-mark svg:not(.icon) { fill: currentColor; }
 .field textarea { min-height: 6rem; }
 .field input:focus, .field textarea:focus { border-color: var(--lime); box-shadow: 0 0 0 4px rgb(200 240 49 / .12); }
 .requests { display: grid; gap: .75rem; margin-top: 1.25rem; }

@@ -117,6 +117,8 @@ pub struct NotificationDevice {
     pub last_seen_at: i64,
     #[serde(rename = "type")]
     pub device_type: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub browser: Option<String>,
 }
 
 impl DeviceType {
@@ -132,7 +134,7 @@ pub async fn registered_devices(
     state: &crate::state::AppState,
 ) -> crate::error::ApiResult<Vec<NotificationDevice>> {
     let mut devices: Vec<NotificationDevice> = sqlx::query_as(
-        "SELECT notification_device_id AS id, username, device_name AS name, last_seen_at,
+        "SELECT notification_device_id AS id, username, device_name AS name, last_seen_at, browser,
                 CASE WHEN device_name = 'Alles Web' THEN 'web' ELSE 'android' END AS device_type
          FROM sessions ORDER BY last_seen_at DESC, id",
     )

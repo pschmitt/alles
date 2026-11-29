@@ -212,6 +212,7 @@ data class NotificationDevice(
     val name: String,
     val type: String,
     val lastSeenAt: Long,
+    val browser: String? = null,
 )
 
 @Serializable

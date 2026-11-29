@@ -38,7 +38,6 @@ import androidx.compose.material.icons.rounded.GroupWork
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Place
-import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -66,7 +65,6 @@ import dev.pschmitt.alles.net.AdminNotify
 import dev.pschmitt.alles.net.AllesApi
 import dev.pschmitt.alles.net.NotificationDevice
 import dev.pschmitt.alles.net.Profile
-import dev.pschmitt.alles.net.PushAction
 import dev.pschmitt.alles.net.Recipient
 import dev.pschmitt.alles.net.SentLocation
 import dev.pschmitt.alles.ui.components.AccessCard
@@ -75,7 +73,6 @@ import dev.pschmitt.alles.ui.components.AvatarEditor
 import dev.pschmitt.alles.ui.components.HomeEditor
 import dev.pschmitt.alles.ui.components.ManagedSettingsCard
 import dev.pschmitt.alles.ui.components.SectionLabel
-import dev.pschmitt.alles.ui.components.SwitchRow
 import dev.pschmitt.alles.ui.components.allesFieldColors
 import dev.pschmitt.alles.ui.components.pressable
 import dev.pschmitt.alles.ui.theme.Alles
@@ -118,7 +115,6 @@ fun AdminScreen(
     var title by rememberSaveable { mutableStateOf("") }
     var body by rememberSaveable { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
-    var withUpdate by rememberSaveable { mutableStateOf(false) }
     var draft by remember { mutableStateOf(NotificationDraft()) }
     var devices by remember { mutableStateOf<List<NotificationDevice>>(emptyList()) }
 
@@ -200,18 +196,9 @@ fun AdminScreen(
                         colors = allesFieldColors(),
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    SwitchRow(
-                        "Add an Update now button",
-                        "Updates Alles for Android through Shizuku, or reloads the web app.",
-                        withUpdate,
-                        enabled = true,
-                    ) {
-                        withUpdate = it
-                    }
                     NotificationComposer(
                         draft,
                         devices.filter { it.username == selected },
-                        withUpdate,
                     ) {
                         scope.launch {
                             try {
@@ -233,20 +220,10 @@ fun AdminScreen(
                         scope.launch {
                             try {
                                 api.adminNotify(
-                                    draft.apply(
-                                        AdminNotify(
-                                            listOf(to),
-                                            title.trim(),
-                                            body.trim(),
-                                            actions =
-                                                if (withUpdate) listOf(updateAction)
-                                                else emptyList(),
-                                        )
-                                    )
+                                    draft.apply(AdminNotify(listOf(to), title.trim(), body.trim()))
                                 )
                                 title = ""
                                 body = ""
-                                withUpdate = false
                                 draft = NotificationDraft()
                                 onMessage("Notification sent to ${nameOf(to)}")
                             } catch (e: CancellationException) {
@@ -255,23 +232,6 @@ fun AdminScreen(
                                 onMessage("Couldn't send: ${e.message}")
                             } finally {
                                 sending = false
-                            }
-                        }
-                    }
-                    SecondaryButton(
-                        Icons.Rounded.SystemUpdate,
-                        "Ask to update the app",
-                        selected != null,
-                    ) {
-                        val to = selected ?: return@SecondaryButton
-                        scope.launch {
-                            try {
-                                api.adminNotify(updateRequest(to))
-                                onMessage("Asked ${nameOf(to)} to update")
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                onMessage("Couldn't send: ${e.message}")
                             }
                         }
                     }
@@ -475,49 +435,6 @@ private fun ManageScreen(
                 )
             }
         }
-    }
-}
-
-/** The Update now button, the same on web and Android (see web/app.js `updateAction`). */
-private val updateAction = PushAction(id = "update", title = "Update now", command = "update_app")
-
-/** "Ask to update the app": a notification whose button updates Alles. */
-private fun updateRequest(user: String) =
-    AdminNotify(
-        users = listOf(user),
-        title = "Update Alles",
-        body = "A new version of Alles is ready. Tap Update now to install it.",
-        tag = "alles-update",
-        actions = listOf(updateAction),
-    )
-
-@Composable
-private fun SecondaryButton(
-    icon: ImageVector,
-    label: String,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier =
-            Modifier.clip(RoundedCornerShape(28.dp))
-                .border(BorderStroke(1.dp, Alles.Outline), RoundedCornerShape(28.dp))
-                .pressable(onClick = onClick, label = label, enabled = enabled)
-                .padding(horizontal = 18.dp, vertical = 12.dp),
-    ) {
-        Icon(
-            icon,
-            null,
-            tint = if (enabled) Alles.Text else Alles.Faint,
-            modifier = Modifier.size(20.dp),
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            label,
-            color = if (enabled) Alles.Text else Alles.Faint,
-            style = MaterialTheme.typography.labelLarge,
-        )
     }
 }
 

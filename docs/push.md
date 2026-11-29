@@ -57,7 +57,8 @@ Use an HTTPS URL or an `alles://` link.
 - `deviceTypes` accepts `["android"]`, `["web"]`, or both.
 - `deviceIds` accepts the opaque IDs returned by `GET /api/v1/notify/devices`
   with the same service token. Each entry has `id`, `username`, `name`,
-  `type`, and `lastSeenAt` (Unix milliseconds). IDs identify signed-in Alles
+  `type`, `lastSeenAt` (Unix milliseconds), and a `browser` family when known.
+  IDs identify signed-in Alles
   sessions and change when the device signs out and signs back in.
 - Selectors intersect. The server rejects unknown device IDs, IDs outside the
   other selectors, empty selector arrays, and requests that match no devices.
@@ -67,6 +68,9 @@ Use an HTTPS URL or an `alles://` link.
 Admins can use `GET /api/v1/admin/notify/devices` and
 `POST /api/v1/admin/notify` with their session token. **Notification options**
 in Admin on Android and web offers the device selector and URL buttons.
+The picker shows browser logos for recognized web sessions and a last-seen
+time and short ID for each device. Existing web sessions acquire a browser
+family when they next use the API.
 The Admin endpoint requires a user selection or at least one device ID.
 
 ### Delivery and display options
@@ -119,9 +123,8 @@ rejects unknown commands and missing arguments, and the apps only run these:
  "actions": [{"id": "update", "title": "Update now", "command": "update_app"}]}
 ```
 
-While the app is open, the same buttons appear on the in-app message. In the
-Admin tab or page, **Ask to update the app** sends exactly this notification,
-and **Add an Update now button** adds the button to any notification.
+While the app is open, the same buttons appear on the in-app message.
+Automations can send the `update_app` command through the API.
 
 ## Direct delivery on Android
 

@@ -117,6 +117,28 @@ impl HandoffStore {
     }
 }
 
+/// Identify the browser family without storing its version or User-Agent.
+fn browser_family(user_agent: &str) -> Option<&'static str> {
+    let user_agent = user_agent.to_ascii_lowercase();
+    [
+        ("edg/", "edge"),
+        ("edga/", "edge"),
+        ("edgios/", "edge"),
+        ("opr/", "opera"),
+        ("opios/", "opera"),
+        ("samsungbrowser/", "samsung"),
+        ("vivaldi/", "vivaldi"),
+        ("firefox/", "firefox"),
+        ("fxios/", "firefox"),
+        ("chromium/", "chromium"),
+        ("chrome/", "chrome"),
+        ("crios/", "chrome"),
+        ("safari/", "safari"),
+    ]
+    .into_iter()
+    .find_map(|(marker, family)| user_agent.contains(marker).then_some(family))
+}
+
 /// The authenticated caller of an `/api/v1` route.
 #[derive(Debug, Clone)]
 pub struct CurrentUser {
@@ -146,12 +168,22 @@ impl FromRequestParts<AppState> for CurrentUser {
             return Err(ApiError::Forbidden);
         }
         let now = now_ms();
-        sqlx::query("UPDATE sessions SET last_seen_at = ? WHERE id = ? AND last_seen_at < ?")
-            .bind(now)
-            .bind(session_id)
-            .bind(now - 5 * 60 * 1000)
-            .execute(&state.db)
-            .await?;
+        let browser = parts
+            .headers
+            .get(axum::http::header::USER_AGENT)
+            .and_then(|value| value.to_str().ok())
+            .and_then(browser_family);
+        sqlx::query(
+            "UPDATE sessions SET last_seen_at = ?, browser = coalesce(browser, CASE WHEN device_name = 'Alles Web' THEN ? END)
+             WHERE id = ? AND (last_seen_at < ? OR (device_name = 'Alles Web' AND browser IS NULL AND ? IS NOT NULL))",
+        )
+        .bind(now)
+        .bind(browser)
+        .bind(session_id)
+        .bind(now - 5 * 60 * 1000)
+        .bind(browser)
+        .execute(&state.db)
+        .await?;
         Ok(Self {
             username,
             session_id,
@@ -220,6 +252,34 @@ pub async fn prune_sessions(db: SqlitePool) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn identifies_browsers_with_overlapping_user_agent_tokens() {
+        use super::browser_family;
+
+        assert_eq!(browser_family("Mozilla Firefox/142.0"), Some("firefox"));
+        assert_eq!(
+            browser_family("Mozilla FxiOS/142.0 Safari/605.1"),
+            Some("firefox")
+        );
+        assert_eq!(
+            browser_family("Mozilla Chrome/149.0 Safari/537.36 Edg/149.0"),
+            Some("edge")
+        );
+        assert_eq!(
+            browser_family("Mozilla Chrome/149.0 Safari/537.36 OPR/130.0"),
+            Some("opera")
+        );
+        assert_eq!(
+            browser_family("Mozilla Chrome/149.0 Safari/537.36"),
+            Some("chrome")
+        );
+        assert_eq!(
+            browser_family("Mozilla Version/18.0 Safari/605.1"),
+            Some("safari")
+        );
+        assert_eq!(browser_family("okhttp/5.3.0"), None);
+    }
+
     use super::*;
 
     #[test]
