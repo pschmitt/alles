@@ -360,7 +360,12 @@ private fun PrivateTabSettings(showStash: Boolean, onMessage: (String) -> Unit) 
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Lock ${section.label}", Modifier.weight(1f))
+                Text(
+                    "Lock ${section.label}",
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Alles.Text,
+                )
                 Switch(
                     checked = section in required,
                     enabled = !busy,
@@ -382,7 +387,11 @@ private fun PrivateTabSettings(showStash: Boolean, onMessage: (String) -> Unit) 
             }
         }
         Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp)) {
-            Text("Use biometrics or your Alles PIN to unlock protected tabs.")
+            Text(
+                "Use biometrics or your Alles PIN to unlock protected tabs.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Alles.Muted,
+            )
             TextButton(onClick = { action = PrivacyAction.EditPin }, enabled = !busy) {
                 Text(if (hasPin) "Change Alles PIN" else "Set Alles PIN")
             }
