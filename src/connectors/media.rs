@@ -146,6 +146,7 @@ pub struct RequestView {
     pub status: &'static str,
     /// The media: `available`, `partial`, `processing`, `pending` or `unknown`.
     pub availability: &'static str,
+    pub can_remove: bool,
     pub requested_at: Option<i64>,
     pub url: String,
 }
@@ -847,7 +848,7 @@ impl Media {
         let raw = self
             .seerr_call(reqwest::Method::GET, &path, Some(owner), None)
             .await?;
-        if raw["requestedBy"]["id"].as_i64() != Some(owner) || raw["status"].as_i64() != Some(1) {
+        if raw["requestedBy"]["id"].as_i64() != Some(owner) || !can_remove_request(&raw) {
             return Ok(false);
         }
         self.seerr_call(reqwest::Method::DELETE, &path, Some(owner), None)
@@ -878,6 +879,7 @@ impl Media {
             poster: title.poster,
             status: request_status(raw["status"].as_i64()),
             availability: availability(media["status"].as_i64()).unwrap_or("unknown"),
+            can_remove: can_remove_request(raw),
             requested_at: raw["createdAt"]
                 .as_str()
                 .and_then(|t| t.parse::<jiff::Timestamp>().ok())
@@ -1255,6 +1257,18 @@ fn download(raw: &Value) -> Option<Download> {
     })
 }
 
+fn can_remove_request(raw: &Value) -> bool {
+    // Seerr lets owners remove pending requests. Other statuses require
+    // ADMIN or MANAGE_REQUESTS, even when acting as the owner.
+    const ADMIN_OR_MANAGE_REQUESTS: i64 = (1 << 1) | (1 << 4);
+    raw["status"].as_i64() == Some(1)
+        || raw["requestedBy"]["permissions"]
+            .as_i64()
+            .unwrap_or_default()
+            & ADMIN_OR_MANAGE_REQUESTS
+            != 0
+}
+
 fn request_status(status: Option<i64>) -> &'static str {
     match status {
         Some(1) => "pending",
@@ -1331,6 +1345,22 @@ fn encode(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn seerr_owners_need_request_management_permission_after_approval() {
+        for (status, permissions, expected) in [
+            (1, 32, true),
+            (2, 128 | 32, false),
+            (2, 16, true),
+            (2, 2, true),
+        ] {
+            let request = serde_json::json!({
+                "status": status,
+                "requestedBy": { "permissions": permissions }
+            });
+            assert_eq!(can_remove_request(&request), expected);
+        }
+    }
 
     fn media() -> Media {
         Media {

@@ -3594,7 +3594,7 @@ let tvTimer;
 let tvDetailsDialog;
 let tvSearch = {query: "", results: null};
 const tvServices = {jellyfin: "Jellyfin", seerr: "Seerr", transmission: "Transmission", upcoming: "Sonarr/Radarr"};
-const availabilityLabels = {available: "Available", partial: "Partly available", processing: "Downloading", pending: "Requested", unknown: "Requested"};
+const availabilityLabels = {available: "Available", partial: "Partly available", processing: "Requested", pending: "Requested", unknown: "Requested"};
 const requestLabels = {pending: "Waiting for approval", approved: "Approved", declined: "Declined", failed: "Failed", completed: "Done"};
 const downloadLabels = {stopped: "Paused", queued: "Queued", checking: "Checking", downloading: "Downloading", seeding: "Seeding"};
 
@@ -3988,6 +3988,9 @@ function drawTv(body, data) {
       const badge = node("span", item.status === "approved" || item.status === "completed" ? availabilityLabels[item.availability] : requestLabels[item.status], "badge");
       badge.dataset.status = item.availability === "available" ? "shared" : ["declined", "failed"].includes(item.status) ? item.status : "pending";
       row.append(text, badge);
+      if (item.canRemove && canWrite("tv")) {
+        row.append(iconButton("trash", `Remove request for ${item.title}`, () => run(() => removeTvRequest(item))));
+      }
       text.replaceChild(tvDetailLink("requests", item.id, item.title), text.firstChild);
       attachMenu(row, () => [{label: "Open in Seerr", icon: "external", run: () => openExternal(item.url)}], item.title);
       list.append(row);
@@ -4100,6 +4103,18 @@ function tvAction(label, image, action, primary = false) {
   button.append(icon(image), document.createTextNode(label));
   button.onclick = action;
   return button;
+}
+
+async function removeTvRequest(item, dialog) {
+  if (!await confirmDialog("Remove this request?", item.title, "Remove request")) return;
+  await api(`/tv/requests/${item.id}`, {method: "DELETE"});
+  if (dialog?.open) {
+    if (dialog.dataset.route === location.pathname) setRoute("/tv", true);
+    dialog.close();
+  }
+  await loadTv().catch(() => {});
+  render();
+  toast("Request removed");
 }
 
 async function downloadOriginal(item) {
@@ -4222,15 +4237,7 @@ function openTvDetails(section, id, {parent, route} = {}) {
         const {request: item, overview, seasons} = data;
         body.append(tvDetailHeading(item.title, item.poster));
         actions.append(tvAction("Open in Seerr", "external", () => openExternal(item.url)));
-        if (item.status === "pending" && canWrite("tv")) actions.append(tvAction("Cancel request", "trash", () => run(async () => {
-          if (!await confirmDialog("Cancel this request?", item.title, "Cancel request")) return;
-          await api(`/tv/requests/${item.id}`, {method: "DELETE"});
-          await loadTv().catch(() => {});
-          if (dialog.dataset.route === location.pathname) setRoute("/tv", true);
-          dialog.close();
-          render();
-          toast("Request cancelled");
-        })));
+        if (item.canRemove && canWrite("tv")) actions.append(tvAction("Remove request", "trash", () => run(() => removeTvRequest(item, dialog))));
         fact("Kind", item.mediaType === "tv" ? "Show" : "Movie");
         fact("Year", item.year);
         fact("Request status", requestLabels[item.status] ?? item.status);

@@ -656,6 +656,7 @@ data class TvRequest(
     val poster: String? = null,
     val status: String = "pending",
     val availability: String = "unknown",
+    val canRemove: Boolean = false,
     val requestedAt: Long? = null,
     val url: String = "",
 )

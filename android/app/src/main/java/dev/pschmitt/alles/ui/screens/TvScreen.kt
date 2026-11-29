@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -116,7 +117,7 @@ private val availabilityLabels =
     mapOf(
         "available" to "Available",
         "partial" to "Partly available",
-        "processing" to "Downloading",
+        "processing" to "Requested",
         "pending" to "Requested",
         "unknown" to "Requested",
     )
@@ -354,6 +355,8 @@ fun TvScreen(
         )
     }
 
+    var requestToRemove by remember { mutableStateOf<TvRequest?>(null) }
+    var removingRequest by remember { mutableStateOf(false) }
     selectedDetail?.let { path ->
         fun closeDetails() {
             selectedDetail = null
@@ -398,18 +401,56 @@ fun TvScreen(
                         libraryKey = libraryKey,
                         online = state.online,
                         write = write,
-                        onClose = ::closeDetails,
                         onOpenItem = {
                             parentDetail = selectedDetail
                             selectedDetail = "items/$it"
                         },
                         onToggle = { control(it, if (it.status == "stopped") "start" else "stop") },
                         onRemove = { item, files -> confirming = item to files },
+                        onRemoveRequest = { requestToRemove = it },
+                        removingRequest = removingRequest,
                         onMessage = onMessage,
                     )
                 }
             }
         }
+    }
+
+    requestToRemove?.let { request ->
+        AlertDialog(
+            onDismissRequest = { requestToRemove = null },
+            title = { Text("Remove this request?") },
+            text = { Text(request.title) },
+            dismissButton = {
+                TextButton(onClick = { requestToRemove = null }) { Text("Keep request") }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = state.online,
+                    onClick = {
+                        requestToRemove = null
+                        removingRequest = true
+                        scope.launch {
+                            try {
+                                repository.api.tvCancelRequest(request.id)
+                                if (selectedDetail == "requests/${request.id}") selectedDetail = null
+                                repository.refreshTv()
+                                onMessage("Request removed")
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                failure(e, "Couldn't remove the request.")
+                            } finally {
+                                removingRequest = false
+                            }
+                        }
+                    },
+                ) {
+                    Text("Remove request", color = Alles.Coral)
+                }
+            },
+            containerColor = Alles.SurfaceHigh,
+        )
     }
 
     val data = tv
@@ -597,7 +638,12 @@ fun TvScreen(
         if (requests.isNotEmpty()) {
             item { Heading("Your requests", requests.size) }
             items(requests, key = { "request-${it.id}" }) { item ->
-                RequestRow(item) { selectedDetail = "requests/${item.id}" }
+                RequestRow(
+                    item = item,
+                    onDetails = { selectedDetail = "requests/${item.id}" },
+                    onRemove = if (write && item.canRemove) ({ requestToRemove = item }) else null,
+                    removeEnabled = state.online && !removingRequest,
+                )
             }
         }
 
@@ -659,10 +705,11 @@ private fun TvDetailsScreen(
     libraryKey: MediaDownloads.Library?,
     online: Boolean,
     write: Boolean,
-    onClose: () -> Unit,
     onOpenItem: (String) -> Unit,
     onToggle: (TvDownload) -> Unit,
     onRemove: (TvDownload, Boolean) -> Unit,
+    onRemoveRequest: (TvRequest) -> Unit,
+    removingRequest: Boolean,
     onMessage: (String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -670,7 +717,6 @@ private fun TvDetailsScreen(
     var details by remember(path) { mutableStateOf<TvDetailsContent?>(null) }
     var error by remember(path) { mutableStateOf<String?>(null) }
     var retry by remember(path) { mutableStateOf(0) }
-    var cancelRequest by remember(path) { mutableStateOf<TvRequest?>(null) }
     val section = path.substringBefore('/')
     val id = path.substringAfter('/')
     val downloads = AllesApplication.from(context).mediaDownloads
@@ -711,43 +757,6 @@ private fun TvDetailsScreen(
             }
             if (section == "downloads") delay(15_000)
         } while (section == "downloads")
-    }
-
-    cancelRequest?.let { request ->
-        AlertDialog(
-            onDismissRequest = { cancelRequest = null },
-            title = { Text("Cancel this request?") },
-            text = { Text(request.title) },
-            dismissButton = {
-                TextButton(onClick = { cancelRequest = null }) { Text("Keep request") }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        cancelRequest = null
-                        scope.launch {
-                            try {
-                                repository.api.tvCancelRequest(request.id)
-                                repository.refreshTv()
-                                onMessage("Request cancelled")
-                                onClose()
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                onMessage(
-                                    (e as? ApiException)?.readable
-                                        ?: e.message
-                                        ?: "Couldn't cancel the request."
-                                )
-                            }
-                        }
-                    }
-                ) {
-                    Text("Cancel request", color = Alles.Coral)
-                }
-            },
-            containerColor = Alles.SurfaceHigh,
-        )
     }
 
     LazyColumn(
@@ -919,9 +928,12 @@ private fun TvDetailsScreen(
                         OutlinedButton(onClick = { openUrl(context, item.url) }) {
                             Text("Open in Seerr")
                         }
-                        if (write && item.status == "pending") {
-                            OutlinedButton(onClick = { cancelRequest = item }, enabled = online) {
-                                Text("Cancel request", color = Alles.Coral)
+                        if (write && item.canRemove) {
+                            OutlinedButton(
+                                onClick = { onRemoveRequest(item) },
+                                enabled = online && !removingRequest,
+                            ) {
+                                Text("Remove request", color = Alles.Coral)
                             }
                         }
                     }
@@ -1386,7 +1398,12 @@ private fun MediaRow(
 }
 
 @Composable
-private fun RequestRow(item: TvRequest, onDetails: () -> Unit) {
+private fun RequestRow(
+    item: TvRequest,
+    onDetails: () -> Unit,
+    onRemove: (() -> Unit)?,
+    removeEnabled: Boolean,
+) {
     val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
     ItemMenu(
@@ -1418,7 +1435,17 @@ private fun RequestRow(item: TvRequest, onDetails: () -> Unit) {
                 item.requestedAt?.let { "requested ${shortDate(it)}" },
             )
             .joinToString(" · "),
-        { StatusBadge(label, tone) },
+        {
+            StatusBadge(label, tone)
+            if (onRemove != null) {
+                IconButton(onClick = onRemove, enabled = removeEnabled) {
+                    Icon(
+                        Icons.Rounded.Delete,
+                        contentDescription = "Remove request for ${item.title}",
+                    )
+                }
+            }
+        },
         Modifier.pressable(
             onClick = onDetails,
             label = item.title,

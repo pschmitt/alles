@@ -59,8 +59,8 @@ when the network returns.
   between web and Android. On Android 12+ a phone can follow its Material You
   colors instead. [Appearance](docs/web.md#appearance)
 - **TV**: play and download Jellyfin movies and episodes, open details dialogs for
-  media, Transmission downloads, and Seerr requests, and see what Sonarr and
-  Radarr expect next. Android keeps originals in app storage for offline playback.
+  media and Transmission downloads, remove eligible Seerr requests, and see
+  what Sonarr and Radarr expect next. Android keeps originals in app storage for offline playback.
   [TV](docs/tv.md)
 - **Private Stash library**. Search, preview, play, and download scenes in a separate tab.
   Android can require biometrics for Stash and Admin. [Stash](docs/stash.md)

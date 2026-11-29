@@ -177,7 +177,7 @@ async fn cancel_request(
         })?;
     if !cancelled {
         return Err(ApiError::Denied(
-            "Only your own pending requests can be cancelled.".into(),
+            "Seerr does not allow you to remove this request.".into(),
         ));
     }
     state.snapshot_changed(&user.username, "tv").await;
