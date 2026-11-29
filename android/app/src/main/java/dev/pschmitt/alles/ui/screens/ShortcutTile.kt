@@ -1,14 +1,22 @@
 package dev.pschmitt.alles.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -20,10 +28,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.pschmitt.alles.net.Highlight
+import dev.pschmitt.alles.net.Person
 import dev.pschmitt.alles.net.Shortcut
+import dev.pschmitt.alles.ui.components.Avatar
 import dev.pschmitt.alles.ui.components.ItemMenu
 import dev.pschmitt.alles.ui.components.MenuEntry
 import dev.pschmitt.alles.ui.components.iconFor
@@ -38,6 +51,7 @@ internal fun ShortcutTile(
     menu: List<MenuEntry>,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
+    compact: Boolean = false,
 ) {
     // A toggle that is on lights up in lime, whatever its configured colour.
     val slot = if (shortcut.isOn) "lime" else shortcut.color
@@ -56,6 +70,7 @@ internal fun ShortcutTile(
         menu,
         onClick,
         onLongClick,
+        compact,
     )
 }
 
@@ -69,11 +84,59 @@ internal fun DashboardTile(
     menu: List<MenuEntry>,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
+    compact: Boolean = false,
+    leading: (@Composable () -> Unit)? = null,
 ) {
     var showMenu by remember { mutableStateOf(false) }
     ItemMenu(showMenu, { showMenu = false }, title, menu)
     val background = Alles.slot(slot)
     val content = Alles.onSlot(slot)
+    if (compact) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier =
+                Modifier.fillMaxWidth()
+                    .height(72.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(background)
+                    .pressable(
+                        onClick = onClick,
+                        label = title,
+                        onLongClick =
+                            onLongClick ?: if (menu.isNotEmpty()) ({ showMenu = true }) else null,
+                    )
+                    .padding(horizontal = 12.dp),
+        ) {
+            if (leading != null) leading()
+            else
+                Icon(
+                    glyph,
+                    contentDescription = null,
+                    tint = content,
+                    modifier = Modifier.size(24.dp),
+                )
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = content,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                subtitle?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = content.copy(alpha = 0.7f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        return
+    }
     Column(
         verticalArrangement = Arrangement.SpaceBetween,
         modifier =
@@ -89,12 +152,14 @@ internal fun DashboardTile(
                 )
                 .padding(if (wide) 20.dp else 18.dp),
     ) {
-        Icon(
-            glyph,
-            contentDescription = null,
-            tint = content,
-            modifier = Modifier.size(30.dp),
-        )
+        if (leading != null) leading()
+        else
+            Icon(
+                glyph,
+                contentDescription = null,
+                tint = content,
+                modifier = Modifier.size(30.dp),
+            )
         if (wide) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
@@ -129,6 +194,61 @@ internal fun DashboardTile(
             }
         }
     }
+}
+
+/** Who is home: a person from the briefing as a Home tile. */
+@Composable
+internal fun PersonTile(person: Person, compact: Boolean, menu: List<MenuEntry>) {
+    DashboardTile(
+        title = person.name,
+        subtitle = if (person.home) "Home" else "Away",
+        glyph = Icons.Rounded.Person,
+        slot = "surface",
+        wide = false,
+        menu = menu,
+        onClick = {},
+        onLongClick = null,
+        compact = compact,
+        leading = {
+            Avatar(
+                person.name,
+                person.avatar,
+                if (compact) 40.dp else 48.dp,
+                modifier =
+                    Modifier.border(
+                            BorderStroke(2.dp, if (person.home) Alles.Lime else Alles.Faint),
+                            CircleShape,
+                        )
+                        .graphicsLayer { alpha = if (person.home) 1f else 0.6f },
+            )
+        },
+    )
+}
+
+/** A briefing highlight, such as the power draw, as a Home tile. */
+@Composable
+internal fun HighlightTile(highlight: Highlight, compact: Boolean) {
+    DashboardTile(
+        title = highlight.value,
+        subtitle = highlight.label,
+        glyph = iconFor(highlight.icon ?: "bolt"),
+        slot = "surface",
+        wide = false,
+        menu = emptyList(),
+        onClick = {},
+        compact = compact,
+        leading = {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier =
+                    Modifier.size(if (compact) 40.dp else 48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Alles.Sun.copy(alpha = .16f)),
+            ) {
+                Icon(iconFor(highlight.icon ?: "bolt"), null, tint = Alles.Sun)
+            }
+        },
+    )
 }
 
 private fun describe(shortcut: Shortcut): String {

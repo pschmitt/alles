@@ -36,14 +36,17 @@ choose **Done** when you are finished.
   just drag it; on a touch screen, hold it for a moment until it lifts. Drag a
   section by the handle next to its name.
 - **Rename**: tap a section's name and type. An empty name keeps the default.
+- **Size**: the grid button switches a section between large and small
+  tiles. Quick actions and Around the house start with small tiles.
 - **Hide**: the eye button hides a section and keeps its place. Hidden
   sections and tiles stay visible, dimmed, while editing.
 - **Remove**: the minus badge takes a tile off Home; it stays available under
   **Add tile**. The trash button removes a section you added.
 - **Change**: tap a bookmark or Home Assistant tile to edit or delete it.
 - **Add**: **Add tile** at the end of a section places an available card
-  (bookmarks, Home Assistant tiles, and the Weather, Tasks, or People at home
-  cards) or creates a new bookmark or Home Assistant tile there. **Add
+  (bookmarks, Home Assistant tiles, people, highlights such as the power
+  draw, and the Weather, Tasks, or People at home cards) or creates a new
+  bookmark or Home Assistant tile there. **Add
   section** adds a section at the end.
 
 With a keyboard, focus a tile and use the arrow keys: left and right move it

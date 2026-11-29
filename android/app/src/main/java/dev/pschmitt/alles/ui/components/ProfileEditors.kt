@@ -352,7 +352,7 @@ fun allesSwitchColors() =
 /** The tile editor: what the tile does, which entity, how it looks. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun TileEditorSheet(
+internal fun TileEditorSheet(
     user: String,
     tile: Tile?,
     admin: Boolean,
@@ -586,7 +586,14 @@ private fun TileEditorSheet(
                     )
                 }
             }
-            SwitchRow("Show in Quick actions on Home", null, pinned, true) { pinned = it }
+            SwitchRow(
+                "Pin",
+                "Comes first in app shortcuts and the Quick Settings tile.",
+                pinned,
+                true,
+            ) {
+                pinned = it
+            }
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,

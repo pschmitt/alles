@@ -178,7 +178,24 @@ struct HomeLayoutSection {
     kind: HomeSectionKind,
     title: String,
     visible: bool,
+    /// How big the section's tiles are.
+    #[serde(default, skip_serializing_if = "TileSize::is_regular")]
+    size: TileSize,
     cards: Vec<HomeLayoutCard>,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+enum TileSize {
+    #[default]
+    Regular,
+    Compact,
+}
+
+impl TileSize {
+    fn is_regular(&self) -> bool {
+        *self == Self::Regular
+    }
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
@@ -205,6 +222,10 @@ enum HomeCardKind {
     Bookmark,
     Shortcut,
     Overview,
+    /// A `person.*` entity from the briefing: who is home.
+    Person,
+    /// A highlight entity from the briefing, such as the power draw.
+    Highlight,
 }
 
 impl HomeLayoutCard {
@@ -215,8 +236,25 @@ impl HomeLayoutCard {
             HomeCardKind::Overview => {
                 matches!(self.id.as_str(), "weather" | "tasks" | "peopleAtHome")
             }
+            // People and highlights come from the server config, which can
+            // change: keep any well-formed entity, clients skip missing ones.
+            HomeCardKind::Person => {
+                self.id.starts_with("person.") && is_entity_id(&self.id)
+            }
+            HomeCardKind::Highlight => is_entity_id(&self.id),
         }
     }
+}
+
+fn is_entity_id(id: &str) -> bool {
+    id.len() <= 255
+        && id.split_once('.').is_some_and(|(domain, object)| {
+            !domain.is_empty()
+                && !object.is_empty()
+                && id
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_' || byte == b'.')
+        })
 }
 
 impl HomeLayout {
@@ -1137,6 +1175,28 @@ mod tests {
         let duplicate = layout.0[0].cards[0].clone();
         layout.0[1].cards.push(duplicate);
         assert!(layout.validate(&bookmarks, &shortcuts).is_err());
+    }
+
+    #[test]
+    fn home_layout_keeps_people_highlights_and_compact_sections() {
+        let mut layout: HomeLayout = serde_json::from_value(serde_json::json!([
+            {"id":"house","kind":"cards","title":"","visible":true,"size":"compact","cards":[
+                {"kind":"person","id":"person.alice","visible":true},
+                {"kind":"highlight","id":"sensor.power","visible":true}
+            ]},
+            {"id":"tiles","kind":"cards","title":"","visible":true,"cards":[]}
+        ]))
+        .unwrap();
+        assert!(layout.validate(&[], &[]).is_ok());
+        let json = serde_json::to_value(&layout).unwrap();
+        assert_eq!(json[0]["size"], "compact");
+        assert!(json[1].get("size").is_none());
+        layout.0[1].cards.push(HomeLayoutCard {
+            kind: HomeCardKind::Person,
+            id: "sensor.power".into(),
+            visible: true,
+        });
+        assert!(layout.validate(&[], &[]).is_err());
     }
 
     #[test]

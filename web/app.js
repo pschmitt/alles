@@ -77,6 +77,8 @@ const icons = {
   "eye-off": "M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.2M6.6 6.6C3.9 8.3 2 12 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2",
   minus: "M5 12h14",
   stop: "M7 7h10v10H7z",
+  "tiles-small": "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
+  "tiles-large": "M4 4h16v7H4zM4 13h16v7H4z",
   blank: "",
 };
 const iconAliases = {light: "bulb", heating: "thermometer", ac: "snow", temperature: "thermometer"};
@@ -158,6 +160,12 @@ function toast(message, tone = "success", actions = [], options = {}) {
   const region = $("#toasts");
   const item = node("div", null, "toast");
   item.dataset.tone = tone;
+  if (options.key) {
+    item.dataset.key = options.key;
+    for (const old of region.querySelectorAll(".toast[data-key]")) {
+      if (old.dataset.key === options.key) old.remove();
+    }
+  }
   item.append(icon(tone === "error" ? "alert" : tone === "info" ? "bell" : "check"), node("span", message));
   for (const action of (actions ?? []).slice(0, 3)) {
     const choice = node("button", action.title, "toast-action");
@@ -557,7 +565,7 @@ async function flush() {
         if (result.status !== "done") failure = result.error || `Action ${result.status}.`;
       } catch (error) {
         if (!error.status || error.status === 429 || error.status >= 500) {
-          toast("Saved. It will sync when the connection returns.", "info");
+          toast("Saved. It will sync when the connection returns.", "info", [], {key: "outbox-queued"});
           break;
         }
         if (error.status === 401) { forgetAccount(); break; }
@@ -565,8 +573,11 @@ async function flush() {
       }
       write("outbox", outbox().filter(item => item.id !== action.id));
       updateSync();
-      if (failure) toast(failure, "error");
-      else toast(describe(action));
+      // One toast per tile or task: a repeated tap replaces it instead of stacking.
+      const subject = action.params?.shortcutId ?? action.params?.taskId;
+      const key = subject ? `${action.kind}:${subject}` : undefined;
+      if (failure) toast(failure, "error", [], {key});
+      else toast(describe(action), "success", [], {key});
       await refresh().catch(() => {});
     }
   } finally {
@@ -809,9 +820,9 @@ function renderToday(content) {
   }
   if (snapshot.homeLayout) {
     const queuedShortcuts = queuedShortcutIds();
-    for (const section of snapshot.homeLayout.filter(entry => entry.visible)) {
+    for (const section of normalizeHomeLayout(snapshot.homeLayout).filter(entry => entry.visible)) {
       const panel = sections[section.kind];
-      const grid = node("div", null, "home-layout-cards");
+      const grid = node("div", null, `home-layout-cards${section.size === "compact" ? " compact" : ""}`);
       for (const item of section.cards.filter(card => card.visible)) {
         const card = homeLayoutTile(item, queued, queuedShortcuts);
         if (card) grid.append(card);
@@ -872,6 +883,14 @@ function overviewTile(section, queued) {
 
 function homeLayoutTile(card, queued, queuedShortcuts) {
   if (card.kind === "overview") return overviewTile(card.id, queued);
+  if (card.kind === "person") {
+    const person = homePerson(card.id);
+    return person ? personTile(person) : null;
+  }
+  if (card.kind === "highlight") {
+    const item = homeHighlight(card.id);
+    return item ? highlightTile(item) : null;
+  }
   const item = dashboardItemData(card);
   if (!item) return null;
   if (card.kind === "shortcut") {
@@ -881,6 +900,31 @@ function homeLayoutTile(card, queued, queuedShortcuts) {
   }
   if (item.kind !== "website" || !/^https?:\/\//i.test(item.target)) return null;
   return bookmarkLink(item, true);
+}
+
+function personTile(person) {
+  const element = node("div", null, "shortcut person-tile");
+  element.dataset.slot = "lime";
+  element.dataset.on = String(person.home);
+  const glyph = face(node("span", null, "glyph"), person.name, person.avatar);
+  const text = node("span");
+  text.append(node("span", person.name, "title"), node("span", person.home ? "Home" : "Away", "subtitle"));
+  element.append(glyph, text);
+  element.setAttribute("aria-label", `${person.name}, ${person.home ? "home" : "away"}`);
+  attachMenu(element, () => personMenu(person), person.name);
+  return element;
+}
+
+function highlightTile(item) {
+  const element = node("div", null, "shortcut highlight-tile");
+  element.dataset.slot = "sun";
+  const glyph = node("span", null, "glyph");
+  glyph.append(icon(item.icon || "bolt"));
+  const text = node("span");
+  text.append(node("span", item.value, "title"), node("span", item.label, "subtitle"));
+  element.append(glyph, text);
+  element.setAttribute("aria-label", `${item.label}: ${item.value}`);
+  return element;
 }
 
 const onStates = new Set(["on", "open", "playing", "home", "unlocked", "heat", "cool", "auto"]);
@@ -1015,20 +1059,52 @@ function dashboardSections() {
 }
 
 function effectiveHomeLayout() {
-  if (snapshot.homeLayout) return structuredClone(snapshot.homeLayout);
+  if (snapshot.homeLayout) return normalizeHomeLayout(structuredClone(snapshot.homeLayout));
   const itemOrder = dashboardItems();
-  return dashboardSections().map(({section, visible, title}) => {
+  return normalizeHomeLayout(dashboardSections().map(({section, visible, title}) => {
     const kind = ["overview", "bookmarks", "shortcuts"].includes(section) ? "cards" : section;
     let cards = itemOrder.filter(item => item.group === section).map(({kind, id}) => ({kind, id, visible: true}));
     if (section === "overview") {
       cards = overviewCards().map(({section, visible}) => ({kind: "overview", id: section, visible}));
     }
     return {id: section, kind, title: title ?? "", visible, cards};
+  }));
+}
+
+/**
+ * Quick actions and Around the house used to be fixed panels. They are tile
+ * sections now: Quick actions holds the pinned Home Assistant tiles (moved
+ * there from other sections), Around the house a tile per person and
+ * highlight, both with compact tiles. Saving the layout stores the result.
+ */
+function normalizeHomeLayout(sections) {
+  if (!sections.some(section => section.kind === "quickActions" || section.kind === "aroundTheHouse")) return sections;
+  const {briefing, shortcuts} = snapshot;
+  const pinned = shortcuts.filter(item => item.pinned);
+  const quick = sections.some(section => section.kind === "quickActions")
+    ? (pinned.length ? pinned : shortcuts.slice(0, 4)).map(item => ({kind: "shortcut", id: item.id, visible: true}))
+    : [];
+  const house = sections.some(section => section.kind === "aroundTheHouse") ? [
+    ...briefing.people.filter(person => person.entityId).map(person => ({kind: "person", id: person.entityId, visible: true})),
+    ...briefing.highlights.filter(item => item.entityId).map(item => ({kind: "highlight", id: item.entityId, visible: true})),
+  ] : [];
+  const moved = new Set([...quick, ...house].map(homeCardKey));
+  return sections.map(section => {
+    const cards = section.cards.filter(card => !moved.has(homeCardKey(card)));
+    if (section.kind === "quickActions") return {...section, kind: "cards", size: "compact", cards: [...quick, ...cards]};
+    if (section.kind === "aroundTheHouse") return {...section, kind: "cards", size: "compact", cards: [...house, ...cards]};
+    return {...section, cards};
   });
 }
 
+const homePerson = id => snapshot.briefing.people.find(person => person.entityId === id);
+const homeHighlight = id => snapshot.briefing.highlights.find(item => item.entityId === id);
+
 function homeCardTitle(card) {
-  return card.kind === "overview" ? overviewLabels[card.id] : dashboardItemData(card)?.title;
+  if (card.kind === "overview") return overviewLabels[card.id];
+  if (card.kind === "person") return homePerson(card.id)?.name;
+  if (card.kind === "highlight") return homeHighlight(card.id)?.label;
+  return dashboardItemData(card)?.title;
 }
 
 function homeDropHandle(item, lookup, place) {
@@ -1297,6 +1373,17 @@ function homeEditSection(section, panels, queued, queuedShortcuts) {
 
   bar.append(grip, title);
   if (!section.visible) bar.append(node("span", "Hidden", "home-edit-badge"));
+  if (section.kind === "cards") {
+    const compact = section.size === "compact";
+    const size = iconButton(compact ? "tiles-large" : "tiles-small", compact ? `Use large tiles in ${name}` : `Use small tiles in ${name}`, () => {
+      section.size = compact ? "regular" : "compact";
+      if (section.size === "regular") delete section.size;
+      scheduleHomeSave();
+      render();
+    }, "icon-button small");
+    size.title = compact ? "Large tiles" : "Small tiles";
+    bar.append(size);
+  }
   bar.append(iconButton(section.visible ? "eye" : "eye-off", section.visible ? `Hide ${name}` : `Show ${name}`, () => {
     section.visible = !section.visible;
     scheduleHomeSave();
@@ -1322,7 +1409,7 @@ function homeEditSection(section, panels, queued, queuedShortcuts) {
     box.append(preview);
   }
 
-  const grid = node("div", null, "home-edit-cards");
+  const grid = node("div", null, `home-edit-cards${section.size === "compact" ? " compact" : ""}`);
   grid.dataset.sectionId = section.id;
   for (const card of section.cards) grid.append(homeEditCard(card, section, queued, queuedShortcuts));
   if (section.kind === "cards") grid.append(homeEditAddTile(section));
@@ -1455,6 +1542,8 @@ function homeAddSheet(section) {
   const placed = new Set(edit.draft.flatMap(entry => entry.cards.map(homeCardKey)));
   const available = [
     ...Object.keys(overviewLabels).map(id => ({kind: "overview", id})),
+    ...snapshot.briefing.people.filter(person => person.entityId).map(person => ({kind: "person", id: person.entityId})),
+    ...snapshot.briefing.highlights.filter(item => item.entityId).map(item => ({kind: "highlight", id: item.entityId})),
     ...dashboardItems().map(({kind, id}) => ({kind, id})),
   ].filter(card => !placed.has(homeCardKey(card)) && homeCardTitle(card));
   const dialog = node("dialog", null, "sheet home-add-sheet");
@@ -1470,16 +1559,18 @@ function homeAddSheet(section) {
     scheduleHomeSave();
     render();
   };
-  const kindLabel = {overview: "Overview", bookmark: "Bookmark", shortcut: "Home Assistant"};
+  const kindLabel = {overview: "Overview", bookmark: "Bookmark", shortcut: "Home Assistant", person: "Person", highlight: "Highlight"};
   const kindIcon = card => card.kind === "overview" ? {weather: "sun", tasks: "tasks", peopleAtHome: "home"}[card.id]
-    : card.kind === "bookmark" ? "external" : dashboardItemData(card)?.icon ?? "bulb";
+    : card.kind === "bookmark" ? "external" : card.kind === "person" ? "users"
+    : card.kind === "highlight" ? homeHighlight(card.id)?.icon || "bolt" : dashboardItemData(card)?.icon ?? "bulb";
   if (available.length) {
     const list = node("div", null, "home-add-list");
     for (const card of available) {
       const row = node("button", null, "home-add-row");
       row.type = "button";
       const glyph = node("span", null, "glyph");
-      glyph.dataset.slot = card.kind === "shortcut" ? dashboardItemData(card)?.color ?? "lime" : card.kind === "bookmark" ? "sky" : "sun";
+      glyph.dataset.slot = card.kind === "shortcut" ? dashboardItemData(card)?.color ?? "lime"
+        : card.kind === "bookmark" ? "sky" : card.kind === "person" ? "lime" : "sun";
       glyph.append(icon(kindIcon(card)));
       const text = node("span");
       text.append(node("strong", homeCardTitle(card)), node("small", kindLabel[card.kind]));
@@ -5107,7 +5198,9 @@ function editTile({user, tile, admin, onSave, onDelete}) {
   pin.type = "checkbox";
   pin.className = "switch";
   pin.checked = draft.pinned;
-  pinned.append(node("span", "Show in Quick actions on Home"), pin);
+  const pinText = node("span");
+  pinText.append(node("strong", "Pin"), node("small", "Comes first in app shortcuts and Android's Quick Settings tile."));
+  pinned.append(pinText, pin);
 
   const actions = node("div", null, "sheet-actions");
   if (onDelete) {
@@ -5979,7 +6072,7 @@ function tileMenu(shortcut) {
     {label: "Edit tile…", icon: "bulb", disabled: !connected, run: () => editTile({user: username, tile: bareTile(shortcut), admin: snapshot.user.admin,
       onSave: tile => saveOwnTiles(list => list.map(item => item.id === tile.id ? tile : item), "Tile saved"),
       onDelete: () => saveOwnTiles(list => list.filter(item => item.id !== shortcut.id), "Tile removed")})},
-    {label: shortcut.pinned ? "Unpin from Quick actions" : "Pin to Quick actions", icon: "sun", disabled: !connected,
+    {label: shortcut.pinned ? "Unpin" : "Pin", icon: "sun", disabled: !connected,
       run: () => saveOwnTiles(list => list.map(item => item.id === shortcut.id ? {...item, pinned: !item.pinned} : item))},
     "-",
     {label: "Remove from Home", icon: "trash", danger: true, disabled: !connected, run: async () => {

@@ -73,8 +73,14 @@ person for their menu; the chat row ends with **Archived**.
 ## Home and Admin
 
 Tap a task to see and edit its details, subtasks and comments, as in the web
-app (`alles://tasks/<id>` opens one). Choose **Edit** on Home to add, change,
-reorder or remove tiles, with the same editor as the web app. Admins get an
+app (`alles://tasks/<id>` opens one). Choose **Edit** on Home to arrange it in
+place, as in the web app: hold a tile until it lifts and drag it within or
+between sections, drag a section by its handle, tap a section's name to rename
+it, and use the minus badge, the eye and grid buttons, **Add tile** and **Add
+section**. Tapping a bookmark or Home Assistant tile edits it. Changes save on
+their own; **Done** leaves edit mode. Press and hold a light or cover tile for
+its controls sheet, with an on/off switch, sliders, color presets and cover
+buttons. Admins get an
 **Admin** tab (`alles://admin`) to send notifications, request locations and
 see them on an OpenStreetMap map, and manage anyone's Home tiles and phone
 settings.

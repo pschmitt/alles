@@ -155,27 +155,7 @@ internal fun Bookmarks(
                             bookmark = bookmark,
                             modifier = Modifier.weight(1f),
                             mixed = mixedItems != null,
-                            onOpen = {
-                                val intent =
-                                    when (bookmark.kind) {
-                                        BookmarkKind.Website ->
-                                            Intent(Intent.ACTION_VIEW, Uri.parse(bookmark.target))
-                                                .addCategory(Intent.CATEGORY_BROWSABLE)
-                                        BookmarkKind.AndroidApp ->
-                                            context.packageManager.getLaunchIntentForPackage(
-                                                bookmark.target
-                                            )
-                                    }
-                                try {
-                                    if (intent == null)
-                                        onMessage("This app isn't installed on this device")
-                                    else context.startActivity(intent)
-                                } catch (_: ActivityNotFoundException) {
-                                    onMessage("Couldn't open this bookmark")
-                                } catch (_: SecurityException) {
-                                    onMessage("Couldn't open this bookmark")
-                                }
-                            },
+                            onOpen = { openBookmark(context, bookmark, onMessage) },
                             entries =
                                 if (!canEdit) emptyList()
                                 else
@@ -274,6 +254,30 @@ internal fun Bookmarks(
         }
 }
 
+/** Opens a website in the browser or launches an app bookmark. */
+internal fun openBookmark(
+    context: android.content.Context,
+    bookmark: Bookmark,
+    onMessage: (String) -> Unit,
+) {
+    val intent =
+        when (bookmark.kind) {
+            BookmarkKind.Website ->
+                Intent(Intent.ACTION_VIEW, Uri.parse(bookmark.target))
+                    .addCategory(Intent.CATEGORY_BROWSABLE)
+            BookmarkKind.AndroidApp ->
+                context.packageManager.getLaunchIntentForPackage(bookmark.target)
+        }
+    try {
+        if (intent == null) onMessage("This app isn't installed on this device")
+        else context.startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+        onMessage("Couldn't open this bookmark")
+    } catch (_: SecurityException) {
+        onMessage("Couldn't open this bookmark")
+    }
+}
+
 @Composable
 private fun BookmarkTile(
     bookmark: Bookmark,
@@ -341,13 +345,14 @@ private fun BookmarkTile(
 }
 
 @Composable
-private fun BookmarkEditor(
+internal fun BookmarkEditor(
     bookmark: Bookmark,
     existing: Boolean,
     canEdit: Boolean,
     saving: Boolean,
     onDismiss: () -> Unit,
     onSave: (Bookmark) -> Unit,
+    onDelete: (() -> Unit)? = null,
 ) {
     var name by rememberSaveable(bookmark.id) { mutableStateOf(bookmark.title) }
     var url by
@@ -426,7 +431,14 @@ private fun BookmarkEditor(
             }
         },
         dismissButton = {
-            TextButton(enabled = !saving, onClick = onDismiss) { Text("Cancel") }
+            Row {
+                if (existing && onDelete != null) {
+                    TextButton(enabled = canEdit && !saving, onClick = onDelete) {
+                        Text("Delete", color = Alles.Coral)
+                    }
+                }
+                TextButton(enabled = !saving, onClick = onDismiss) { Text("Cancel") }
+            }
         },
     )
 }

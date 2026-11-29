@@ -1026,7 +1026,7 @@ video::cue { font: 500 clamp(1rem, 2.6vw, 1.6rem)/1.35 var(--body); color: #fff;
 .home-edit-status[data-state="saved"] .icon { color: var(--lime); }
 .home-edit-status[data-state="error"] { color: var(--coral); }
 .home-edit-hint { margin: .5rem 0 1rem; color: var(--muted); font-size: .9rem; }
-.home-edit-sections { display: grid; gap: 1rem; }
+.home-edit-sections { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
 .home-edit-section {
   padding: .5rem .75rem .85rem; border: 1.5px dashed var(--outline); border-radius: var(--radius-l);
   background: color-mix(in srgb, var(--surface) 45%, transparent);
@@ -1042,7 +1042,7 @@ video::cue { font: 500 clamp(1rem, 2.6vw, 1.6rem)/1.35 var(--body); color: #fff;
 .home-edit-grip:hover { color: var(--lime); background: var(--surface-high); }
 .home-edit-grip:active { cursor: grabbing; }
 .home-edit-title {
-  flex: 1; min-width: 0; padding: .3rem .4rem; border: 0; border-radius: .6rem; background: transparent;
+  flex: 1; width: 0; min-width: 0; padding: .3rem .4rem; border: 0; border-radius: .6rem; background: transparent;
   font: 700 1.3rem/1.2 var(--display); letter-spacing: -.02em; color: var(--text); text-overflow: ellipsis;
 }
 .home-edit-title::placeholder { color: var(--text); opacity: 1; }
@@ -1222,4 +1222,36 @@ video::cue { font: 500 clamp(1rem, 2.6vw, 1.6rem)/1.35 var(--body); color: #fff;
   /* A bottom sheet on phones, within reach of the thumb. */
   .tile-controls { width: 100%; max-width: none; margin: auto 0 0; border-radius: var(--radius-l) var(--radius-l) 0 0; border-bottom: 0; }
   .tile-controls .sheet-body { padding-bottom: max(1.25rem, env(safe-area-inset-bottom)); }
+}
+
+/* ---------- Compact tile sections, person and highlight tiles ---------- */
+.home-layout-cards.compact, .home-edit-cards.compact { grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); gap: .6rem; }
+:is(.home-layout-cards, .home-edit-cards).compact .shortcut,
+:is(.home-layout-cards, .home-edit-cards).compact .tile {
+  flex-direction: row; align-items: center; justify-content: flex-start; gap: .75rem;
+  min-height: 4.5rem; padding: .7rem .9rem; border-radius: var(--radius-m);
+}
+:is(.home-layout-cards, .home-edit-cards).compact .shortcut .glyph { width: 2.5rem; height: 2.5rem; flex: none; border-radius: .85rem; }
+:is(.home-layout-cards, .home-edit-cards).compact .shortcut .glyph svg.icon { width: 1.2rem; height: 1.2rem; }
+:is(.home-layout-cards, .home-edit-cards).compact .shortcut > span:not(.glyph):not(.state):not(.spinner) { min-width: 0; flex: 1; }
+:is(.home-layout-cards, .home-edit-cards).compact .shortcut .title { font-size: 1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:is(.home-layout-cards, .home-edit-cards).compact .shortcut .subtitle { margin-top: 0; font-size: .8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The filled icon shows "on"; the pill would crowd out the title. */
+:is(.home-layout-cards, .home-edit-cards).compact .shortcut .state { display: none; }
+:is(.home-layout-cards, .home-edit-cards).compact .shortcut .spinner { position: static; flex: none; }
+:is(.home-layout-cards, .home-edit-cards).compact .tile .tile-value { font-size: 1.35rem; }
+:is(.home-layout-cards, .home-edit-cards).compact .tile .tile-label { margin-top: 0; font-size: .8rem; }
+.home-edit-cards.compact .home-edit-card > :first-child, .home-edit-cards.compact .home-edit-add { min-height: 4.5rem; border-radius: var(--radius-m); }
+.home-edit-cards.compact .home-edit-add { flex-direction: row; padding: .7rem; }
+.home-edit-cards.compact .home-edit-add .glyph { width: 2.25rem; height: 2.25rem; border-radius: .8rem; }
+.home-edit-cards.compact .home-edit-card-note { inset: auto .4rem .3rem; font-size: .7rem; }
+.person-tile .glyph { overflow: hidden; border-radius: 50%; background: var(--surface-top); color: var(--muted); font: 700 1rem/1 var(--display); }
+.person-tile .glyph img { width: 100%; height: 100%; object-fit: cover; }
+.person-tile[data-on="true"] .glyph { box-shadow: 0 0 0 2px var(--lime); }
+.person-tile[data-on="false"] .glyph img { filter: grayscale(.7); opacity: .75; }
+.person-tile[data-on="true"] .subtitle { color: var(--lime); }
+.home-layout-cards .person-tile, .home-layout-cards .highlight-tile { cursor: default; }
+.highlight-tile .glyph { background: color-mix(in srgb, var(--sun) 16%, transparent); color: var(--sun); }
+@media (max-width: 860px) {
+  .home-layout-cards.compact, .home-edit-cards.compact { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
 }

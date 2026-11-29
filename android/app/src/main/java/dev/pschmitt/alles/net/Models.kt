@@ -227,6 +227,14 @@ enum class HomeCardKind {
     @SerialName("bookmark") Bookmark,
     @SerialName("shortcut") Shortcut,
     @SerialName("overview") Overview,
+    @SerialName("person") Person,
+    @SerialName("highlight") Highlight,
+}
+
+@Serializable
+enum class TileSize {
+    @SerialName("regular") Regular,
+    @SerialName("compact") Compact,
 }
 
 @Serializable
@@ -239,6 +247,8 @@ data class HomeLayoutSection(
     val title: String,
     val visible: Boolean,
     val cards: List<HomeLayoutCard>,
+    /** How big the section's tiles are. */
+    val size: TileSize = TileSize.Regular,
 )
 
 @Serializable
@@ -359,7 +369,14 @@ data class Weather(val condition: String, val temperature: Double? = null, val u
 
 @Serializable data class NextTask(val id: String, val content: String, val time: String? = null)
 
-@Serializable data class Person(val name: String, val home: Boolean, val avatar: String? = null)
+@Serializable
+data class Person(
+    val name: String,
+    val home: Boolean,
+    val avatar: String? = null,
+    /** The `person.*` entity, which a Home person tile refers to. */
+    val entityId: String? = null,
+)
 
 @Serializable
 data class Highlight(

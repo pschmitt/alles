@@ -25,9 +25,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.DropdownMenu
@@ -50,10 +53,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.pschmitt.alles.data.AppState
 import dev.pschmitt.alles.net.AllesApi
+import dev.pschmitt.alles.net.BookmarkKind
 import dev.pschmitt.alles.net.DashboardItemKind
 import dev.pschmitt.alles.net.HomeCardKind
 import dev.pschmitt.alles.net.HomeLayoutCard
@@ -62,17 +67,20 @@ import dev.pschmitt.alles.net.HomeSection
 import dev.pschmitt.alles.net.HomeSectionKind
 import dev.pschmitt.alles.net.OverviewCard
 import dev.pschmitt.alles.net.Profile
+import dev.pschmitt.alles.net.ProfileUpdate
 import dev.pschmitt.alles.net.Snapshot
+import dev.pschmitt.alles.net.Tile
+import dev.pschmitt.alles.net.TileSize
 import dev.pschmitt.alles.net.TodaySection
 import dev.pschmitt.alles.net.canWrite
 import dev.pschmitt.alles.net.dashboardItemOrder
 import dev.pschmitt.alles.net.tabInfo
 import dev.pschmitt.alles.ui.components.Avatar
-import dev.pschmitt.alles.ui.components.HomeEditor
 import dev.pschmitt.alles.ui.components.ItemMenu
 import dev.pschmitt.alles.ui.components.MenuEntry
 import dev.pschmitt.alles.ui.components.SectionLabel
 import dev.pschmitt.alles.ui.components.SyncPill
+import dev.pschmitt.alles.ui.components.TileEditorSheet
 import dev.pschmitt.alles.ui.components.iconFor
 import dev.pschmitt.alles.ui.components.pressable
 import dev.pschmitt.alles.ui.theme.Alles
@@ -101,11 +109,13 @@ fun TodayScreen(
     personMenu: (dev.pschmitt.alles.net.Person) -> List<MenuEntry>,
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var refreshing by remember { mutableStateOf(false) }
     val snapshot = state.snapshot
     val canManageHome = snapshot.canWrite("home")
     val username = snapshot?.user?.username
     var controlTarget by remember(username) { mutableStateOf<Pair<String, String>?>(null) }
+    var tileEditing by remember(username) { mutableStateOf<Pair<Profile, Tile>?>(null) }
     val controlTile =
         snapshot?.shortcuts?.firstOrNull { (it.id to it.controlEntity) == controlTarget }
     val controlEntity = controlTile?.controlEntity
@@ -115,53 +125,190 @@ fun TodayScreen(
             controlEntity != null &&
             controlTile.controls.isNotEmpty()
     ) {
-        TileControlsDialog(controlTile, { controlTarget = null }) { control, value ->
+        TileControlsDialog(
+            controlTile,
+            onDismiss = { controlTarget = null },
+            onToggle =
+                if (controlTile.action?.get("kind")?.toString()?.trim('"') == "toggle") {
+                    { onShortcut(controlTile.id) }
+                } else null,
+            onEdit =
+                if (state.online && username != null) {
+                    {
+                        controlTarget = null
+                        scope.launch {
+                            try {
+                                val profile = api.profile(username)
+                                profile.shortcuts
+                                    .find { it.id == controlTile.id }
+                                    ?.let { tileEditing = profile to it }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                onMessage(e.message ?: "Couldn't load the tile.")
+                            }
+                        }
+                    }
+                } else null,
+        ) { control, value ->
             onTileControl(controlTile.id, controlEntity, control, value)
         }
+    }
+    tileEditing?.let { (profile, tile) ->
+        TileEditorSheet(
+            user = profile.username,
+            tile = tile,
+            admin = snapshot?.user?.admin == true,
+            api = api,
+            onDismiss = { tileEditing = null },
+            onSave = { next ->
+                scope.launch {
+                    try {
+                        api.saveProfile(
+                            profile.username,
+                            ProfileUpdate(
+                                profile.version,
+                                shortcuts =
+                                    profile.shortcuts.map { if (it.id == next.id) next else it },
+                            ),
+                        )
+                        tileEditing = null
+                        onMessage("Tile saved")
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        onMessage(e.message ?: "Couldn't save the tile.")
+                    } finally {
+                        onRefresh()
+                    }
+                }
+            },
+            onDelete = null,
+        )
     }
     val openControls: (String) -> Unit = { id ->
         controlTarget =
             snapshot?.shortcuts?.firstOrNull { it.id == id }?.controlEntity?.let { id to it }
     }
     var editing by rememberSaveable(username) { mutableStateOf(false) }
-    var editingTiles by rememberSaveable(username) { mutableStateOf(false) }
-    var editingBookmarks by rememberSaveable(username) { mutableStateOf(false) }
-    var tileProfile by remember(username) { mutableStateOf<Profile?>(null) }
+    var saved by remember(username) { mutableStateOf<Profile?>(null) }
     LaunchedEffect(editTileRequest) {
         if (editTileRequest > 0) {
-            if (canManageHome) {
-                editing = true
-                editingTiles = true
-            }
+            if (state.online) editing = true
             onEditTileRequestHandled()
         }
     }
-    LaunchedEffect(editingTiles, username, canManageHome) {
-        tileProfile = null
-        if (editingTiles && canManageHome && username != null) {
-            try {
-                tileProfile = api.profile(username)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                editingTiles = false
-                onMessage(e.message ?: "Couldn't load the tiles.")
-            }
-        } else if (!canManageHome) {
-            editingTiles = false
+    val layout = dashboardLayout(snapshot, saved)
+    val hasTiles = snapshot?.tabInfo("home") != null && snapshot.user.connectors.homeAssistant
+    val next = snapshot?.briefing?.nextTask?.takeUnless { it.id in state.pendingTaskIds }
+    fun cardAvailable(card: HomeLayoutCard): Boolean {
+        val snap = snapshot ?: return false
+        return when (card.kind) {
+            HomeCardKind.Bookmark -> snap.bookmarks.any { it.id == card.id }
+            HomeCardKind.Shortcut -> hasTiles && snap.shortcuts.any { it.id == card.id }
+            HomeCardKind.Overview ->
+                when (OverviewCard.entries.firstOrNull { it.id == card.id }) {
+                    OverviewCard.Weather -> snap.briefing.weather != null
+                    OverviewCard.Tasks -> snap.user.connectors.todoist
+                    OverviewCard.PeopleAtHome -> snap.briefing.people.isNotEmpty()
+                    null -> false
+                }
+            HomeCardKind.Person -> snap.briefing.people.any { it.entityId == card.id }
+            HomeCardKind.Highlight -> snap.briefing.highlights.any { it.entityId == card.id }
         }
     }
-    val layout =
-        dashboardLayout(
-            snapshot,
+    // A Home tile; [live] tiles act on taps, the editor's are only pictures.
+    @Composable
+    fun HomeCard(card: HomeLayoutCard, compact: Boolean, live: Boolean) {
+        val snap = snapshot ?: return
+        when (card.kind) {
+            HomeCardKind.Overview ->
+                OverviewCard.entries
+                    .firstOrNull { it.id == card.id }
+                    ?.let {
+                        Tiles(snap, state, listOf(it), if (live) onOpenTasks else ({}), compact)
+                    }
+            HomeCardKind.Shortcut ->
+                snap.shortcuts
+                    .find { it.id == card.id }
+                    ?.let {
+                        if (live)
+                            TodayShortcut(
+                                it,
+                                state,
+                                wide = false,
+                                onShortcut,
+                                openControls,
+                                compact,
+                            )
+                        else
+                            ShortcutTile(
+                                it,
+                                queued = false,
+                                wide = false,
+                                menu = emptyList(),
+                                onClick = {},
+                                compact = compact,
+                            )
+                    }
+            HomeCardKind.Bookmark ->
+                snap.bookmarks
+                    .find { it.id == card.id }
+                    ?.let { bookmark ->
+                        DashboardTile(
+                            title = bookmark.title,
+                            subtitle = null,
+                            glyph =
+                                if (bookmark.kind == BookmarkKind.AndroidApp) Icons.Rounded.Apps
+                                else Icons.AutoMirrored.Rounded.OpenInNew,
+                            slot = "sky",
+                            wide = false,
+                            menu = emptyList(),
+                            onClick = {
+                                if (live) openBookmark(context, bookmark, onMessage)
+                            },
+                            compact = compact,
+                        )
+                    }
+            HomeCardKind.Person ->
+                snap.briefing.people
+                    .find { it.entityId == card.id }
+                    ?.let { PersonTile(it, compact, if (live) personMenu(it) else emptyList()) }
+            HomeCardKind.Highlight ->
+                snap.briefing.highlights
+                    .find { it.entityId == card.id }
+                    ?.let { HighlightTile(it, compact) }
+        }
+    }
+    if (editing && snapshot != null) {
+        HomeEditMode(
+            snapshot = snapshot,
             api = api,
             online = state.online,
-            allowed = editing,
-            onClosed = { editing = false },
-            onChanged = { scope.launch { onRefresh() } },
+            onDone = { profile ->
+                editing = false
+                if (profile != null) saved = profile
+                scope.launch { onRefresh() }
+            },
+            onMessage = onMessage,
+            cardAvailable = ::cardAvailable,
+            card = { card, compact -> HomeCard(card, compact, live = false) },
+            panel = { kind ->
+                when (kind) {
+                    HomeSectionKind.Briefing -> Briefing(snapshot, null)
+                    HomeSectionKind.NextUp ->
+                        if (next != null)
+                            NextUp(
+                                title = TodaySection.NextUp.label(),
+                                time = next.time,
+                                content = next.content,
+                                onDone = {},
+                            )
+                        else Text("Nothing to show right now.", color = Alles.Muted)
+                    else -> Unit
+                }
+            },
         )
-    layout.editor?.let { editor ->
-        editor()
         return
     }
     PullToRefreshBox(
@@ -223,82 +370,16 @@ fun TodayScreen(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     SectionLabel(snapshot.briefing.dateLabel, modifier = Modifier.weight(1f))
-                    if (state.online || editing) {
-                        TextButton(
-                            onClick = {
-                                when {
-                                    editingTiles -> editingTiles = false
-                                    editingBookmarks -> editingBookmarks = false
-                                    else -> editing = !editing
-                                }
-                            }
-                        ) {
-                            Text(if (editing) "Done" else "Edit")
+                    if (state.online) {
+                        TextButton(onClick = { editing = true }) {
+                            Icon(Icons.Rounded.Edit, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Edit")
                         }
                     }
                 }
             }
-            if (editingTiles && canManageHome) {
-                item {
-                    val current = tileProfile
-                    if (current == null) Loading()
-                    else
-                        HomeEditor(
-                            profile = current,
-                            admin = snapshot.user.admin,
-                            api = api,
-                            onProfile = {
-                                tileProfile = it
-                                scope.launch { onRefresh() }
-                            },
-                            onMessage = onMessage,
-                        )
-                }
-                return@LazyColumn
-            }
-            if (editingBookmarks && canManageHome) {
-                item {
-                    Bookmarks(
-                        title = "Bookmarks",
-                        snapshot = snapshot,
-                        api = api,
-                        editable = state.online,
-                        readOnly = false,
-                        onMessage = onMessage,
-                        onProfileChanged = { scope.launch { onRefresh() } },
-                    )
-                }
-                return@LazyColumn
-            }
-            if (editing) {
-                item {
-                    Row(
-                        Modifier.fillMaxWidth().padding(top = 8.dp),
-                        horizontalArrangement = Arrangement.End,
-                    ) {
-                        TextButton(onClick = layout.open, enabled = state.online) {
-                            Text("Edit dashboard")
-                        }
-                    }
-                }
-            }
-            if (editing && canManageHome && layout.custom != null) {
-                item {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        TextButton(onClick = { editingBookmarks = true }, enabled = state.online) {
-                            Text("Add bookmark")
-                        }
-                        if (snapshot.user.connectors.homeAssistant) {
-                            TextButton(onClick = { editingTiles = true }, enabled = state.online) {
-                                Text("Edit tiles")
-                            }
-                        }
-                    }
-                }
-            }
-            val manageContent = editing && canManageHome
-            val hasTiles =
-                snapshot.tabInfo("home") != null && snapshot.user.connectors.homeAssistant
+            val manageContent = false
             val mixed = layout.placedItems.isNotEmpty()
             val mixedGroups =
                 if (mixed)
@@ -314,7 +395,6 @@ fun TodayScreen(
                         }
                         .groupBy { it.group }
                 else emptyMap()
-            val next = snapshot.briefing.nextTask?.takeUnless { it.id in state.pendingTaskIds }
             val quick =
                 snapshot.shortcuts.filter { it.pinned }.ifEmpty { snapshot.shortcuts.take(3) }
             fun overviewAvailable(card: OverviewCard): Boolean =
@@ -349,23 +429,11 @@ fun TodayScreen(
                 }
             val filtered =
                 layout.custom
+                    ?.let(snapshot::normalizeHomeLayout)
                     ?.filter { it.visible }
                     ?.mapNotNull { group ->
                         val panel = group.kind.panel?.takeIf(::panelAvailable)
-                        val visibleCards =
-                            group.cards.filter { card ->
-                                card.visible &&
-                                    when (card.kind) {
-                                        HomeCardKind.Bookmark ->
-                                            snapshot.bookmarks.any { it.id == card.id }
-                                        HomeCardKind.Shortcut ->
-                                            hasTiles && snapshot.shortcuts.any { it.id == card.id }
-                                        HomeCardKind.Overview ->
-                                            OverviewCard.entries.any {
-                                                it.id == card.id && overviewAvailable(it)
-                                            }
-                                    }
-                            }
+                        val visibleCards = group.cards.filter { it.visible && cardAvailable(it) }
                         if (panel == null && visibleCards.isEmpty()) null
                         else
                             DisplaySection(
@@ -412,10 +480,6 @@ fun TodayScreen(
                             onProfileChanged = { scope.launch { onRefresh() } },
                             mixedItems = mixedGroups[group].orEmpty().map { it.toLayoutCard() },
                             showAddBookmark = group == HomeSection.Bookmarks,
-                            onEditTiles =
-                                if (group == HomeSection.Shortcuts && hasTiles) {
-                                    { editingTiles = true }
-                                } else null,
                             renderCard = { card ->
                                 snapshot.shortcuts
                                     .find { it.id == card.id }
@@ -483,14 +547,6 @@ fun TodayScreen(
                                     Modifier.weight(1f),
                                     style = MaterialTheme.typography.titleLarge,
                                 )
-                                if (manageContent) {
-                                    TextButton(
-                                        onClick = { editingTiles = true },
-                                        enabled = state.online,
-                                    ) {
-                                        Text("Edit tiles")
-                                    }
-                                }
                             }
                         }
                         val pinned = snapshot.shortcuts.firstOrNull { it.pinned }
@@ -563,40 +619,16 @@ fun TodayScreen(
                 }
                 if (placedCards.isNotEmpty()) {
                     item(key = "cards:$key") {
-                        Bookmarks(
-                            title = title,
-                            snapshot = snapshot,
-                            api = api,
-                            editable = manageContent && state.online,
-                            readOnly = !manageContent,
-                            onMessage = onMessage,
-                            onProfileChanged = { scope.launch { onRefresh() } },
-                            mixedItems = placedCards,
-                            showAddBookmark = false,
-                            showHeading = section == null,
-                            renderCard = { card ->
-                                when (card.kind) {
-                                    HomeCardKind.Overview -> {
-                                        val overview =
-                                            OverviewCard.entries.first { it.id == card.id }
-                                        Tiles(snapshot, state, listOf(overview), onOpenTasks)
-                                    }
-                                    HomeCardKind.Shortcut ->
-                                        snapshot.shortcuts
-                                            .find { it.id == card.id }
-                                            ?.let {
-                                                TodayShortcut(
-                                                    it,
-                                                    state,
-                                                    wide = false,
-                                                    onShortcut,
-                                                    openControls,
-                                                )
-                                            }
-                                    HomeCardKind.Bookmark -> Unit
-                                }
-                            },
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (section == null) {
+                                Text(title, style = MaterialTheme.typography.titleLarge)
+                            }
+                            HomeTileGrid(placedCards, group?.size == TileSize.Compact) {
+                                card,
+                                compact ->
+                                HomeCard(card, compact, live = true)
+                            }
+                        }
                     }
                 }
             }
@@ -640,6 +672,7 @@ private fun TodayShortcut(
     wide: Boolean,
     onShortcut: (String) -> Unit,
     openControls: (String) -> Unit,
+    compact: Boolean = false,
 ) {
     val run = { onShortcut(shortcut.id) }
     ShortcutTile(
@@ -652,6 +685,7 @@ private fun TodayShortcut(
             if (state.snapshot.canWrite("home") && shortcut.controls.isNotEmpty()) {
                 { openControls(shortcut.id) }
             } else null,
+        compact = compact,
     )
 }
 
@@ -709,6 +743,7 @@ private fun Tiles(
     state: AppState,
     cards: List<OverviewCard>,
     onOpenTasks: () -> Unit,
+    compact: Boolean = false,
 ) {
     val briefing = snapshot.briefing
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -717,6 +752,7 @@ private fun Tiles(
                 OverviewCard.Weather ->
                     briefing.weather?.let { weather ->
                         StatTile(
+                            compact = compact,
                             icon = { Icon(Icons.Rounded.Cloud, null, tint = Alles.Sun) },
                             big =
                                 weather.temperature?.let {
@@ -729,6 +765,7 @@ private fun Tiles(
                 OverviewCard.Tasks -> {
                     val open = snapshot.tasks.count { it.id !in state.pendingTaskIds }
                     StatTile(
+                        compact = compact,
                         icon = { Icon(Icons.Rounded.CheckBox, null, tint = Alles.Sky) },
                         big = open.toString(),
                         small =
@@ -742,6 +779,7 @@ private fun Tiles(
                 OverviewCard.PeopleAtHome -> {
                     val home = briefing.people.count { it.home }
                     StatTile(
+                        compact = compact,
                         icon = { Icon(Icons.Rounded.Home, null, tint = Alles.Coral) },
                         big = "$home/${briefing.people.size}",
                         small = "people at home",
@@ -829,7 +867,37 @@ private fun StatTile(
     big: String,
     small: String,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
+    if (compact) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier =
+                modifier
+                    .height(72.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(Alles.Surface)
+                    .padding(horizontal = 12.dp),
+        ) {
+            icon()
+            Spacer(Modifier.width(10.dp))
+            Column {
+                Text(
+                    big,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Alles.Text,
+                    maxLines = 1,
+                )
+                Text(
+                    small,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Alles.Muted,
+                    maxLines = 1,
+                )
+            }
+        }
+        return
+    }
     Column(
         verticalArrangement = Arrangement.SpaceBetween,
         modifier =

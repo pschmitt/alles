@@ -69,13 +69,24 @@ Each existing item may appear once. Unlisted items follow the placed items
 in their original group.
 
 An explicitly saved `homeLayout` is an ordered list of
-`{id, kind, title, visible, cards}` sections. The section kind is `briefing`,
-`nextUp`, `quickActions`, `aroundTheHouse`, or `cards`. Each card is a
-`{kind, id, visible}` object. Card kinds are `bookmark`, `shortcut`, and
-`overview`. For an overview card, the ID is `weather`, `tasks`, or
-`peopleAtHome`. Section IDs are unique, and a card can be placed once.
-The snapshot includes the layout after the first save. Clients use the
-previous dashboard preferences until then.
+`{id, kind, title, visible, size?, cards}` sections. The section kind is
+`briefing`, `nextUp`, `quickActions`, `aroundTheHouse`, or `cards`. `size` is
+`compact` for small tiles; it is left out for regular ones. Each card is a
+`{kind, id, visible}` object. Card kinds are `bookmark`, `shortcut`,
+`overview`, `person`, and `highlight`. For an overview card, the ID is
+`weather`, `tasks`, or `peopleAtHome`; for a person, a `person.*` entity; for
+a highlight, the entity of one of the user's highlights (the briefing's
+`people[].entityId` and `highlights[].entityId`). Person and highlight cards
+whose entity is no longer configured stay in the layout and are not shown.
+Section IDs are unique, and a card can be placed once. The snapshot includes
+the layout after the first save. Clients use the previous dashboard
+preferences until then.
+
+The `quickActions` and `aroundTheHouse` panels are from before everything on
+Home was a tile. Clients show them as compact tile sections: Quick actions
+with the pinned Home Assistant tiles (taken out of other sections), Around the
+house with a tile per person and highlight. The next save stores them as
+`cards` sections.
 
 A profile’s `bookmarks` is an ordered list of `{id, title, kind, target}`.
 `website` targets are HTTP or HTTPS URLs. `androidApp` targets are Android

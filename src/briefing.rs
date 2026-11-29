@@ -49,6 +49,8 @@ pub struct NextTask {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Person {
+    /// The `person.*` entity, which a Home person tile refers to.
+    pub entity_id: String,
     pub name: String,
     pub home: bool,
     /// The picture of the Alles user behind this person entity, if any.
@@ -212,6 +214,7 @@ pub async fn build(state: &AppState, username: &str, tasks: &[Task]) -> Briefing
                     None => None,
                 };
                 people.push(Person {
+                    entity_id: person.clone(),
                     name,
                     home: p.state == "home",
                     avatar,
@@ -404,11 +407,13 @@ mod tests {
     fn facts_read_naturally() {
         let people = vec![
             Person {
+                entity_id: "person.alice".into(),
                 name: "Alice".into(),
                 home: true,
                 avatar: None,
             },
             Person {
+                entity_id: "person.bob".into(),
                 name: "Bob".into(),
                 home: false,
                 avatar: None,
