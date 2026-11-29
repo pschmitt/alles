@@ -128,7 +128,7 @@ fun TodayScreen(
         dashboardLayout(
             snapshot,
             snapshot?.dashboardSections().orEmpty(),
-            view = "Today",
+            view = "Home",
             labelFor = TodaySection::label,
             api = api,
             online = state.online,
@@ -265,7 +265,7 @@ fun TodayScreen(
                 item {
                     Text(
                         if (state.online)
-                            "No sections to show. Choose Edit to show sections on Today."
+                            "No sections to show. Choose Edit to show sections on Home."
                         else "No sections to show.",
                         color = Alles.Muted,
                     )

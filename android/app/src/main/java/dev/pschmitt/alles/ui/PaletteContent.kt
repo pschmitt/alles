@@ -13,7 +13,6 @@ import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tv
-import androidx.compose.material.icons.rounded.WbSunny
 import dev.pschmitt.alles.data.AppState
 import dev.pschmitt.alles.data.db.ConversationEntity
 import dev.pschmitt.alles.net.Recipient
@@ -188,7 +187,7 @@ fun paletteItems(
     // Only the tabs the user has: a tab they hid still opens from here.
     fun has(tab: Tab) = snapshot == null || snapshot.tabInfo(tab.route) != null
     val pages = buildList {
-        add(Triple(Tab.Today, Icons.Rounded.WbSunny, "Today"))
+        add(Triple(Tab.Today, Tab.Today.icon, Tab.Today.label))
         if (has(Tab.Tasks)) add(Triple(Tab.Tasks, Icons.Rounded.CheckBox, "Tasks"))
         if (has(Tab.Chat)) add(Triple(Tab.Chat, Icons.Rounded.ChatBubble, "Chat"))
         if (has(Tab.Tv)) add(Triple(Tab.Tv, Icons.Rounded.Tv, "TV"))

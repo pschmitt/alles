@@ -5,15 +5,14 @@ OIDC client and account allow list as Android. It shows your briefing, Home
 Assistant shortcuts, Todoist tasks, and Hermes conversations. The browser
 keeps the last dashboard and chat history locally and replays queued shortcuts
 and task actions when connected. Signing out clears those caches and the
-stored session. Today, Tasks, Chat, TV, individual conversations, and Admin
+stored session. Home, Tasks, Chat, TV, individual conversations, and Admin
 have bookmarkable URLs. The TV tab is described in [tv.md](tv.md); in
 Settings, **Tabs** hides the tabs you don't use.
 
-## Today dashboard
+## Home dashboard
 
-Today brings together your briefing, tasks overview, Quick actions, Around
-the house, bookmarks, and Home Assistant tiles. Existing Home links open
-Today.
+Home brings together your briefing, tasks overview, Quick actions, Around
+the house, bookmarks, and Home Assistant tiles. Existing `/home` links open the same dashboard.
 
 Choose **Edit**, then **Edit dashboard** to show, hide, or reorder sections.
 Use the arrows to move a section. When you choose **Save**, the layout syncs
@@ -26,7 +25,7 @@ scene. Admins can also add tiles that call any service.
 
 ## Bookmarks
 
-On **Today**, choose **Edit**, then **Add bookmark** to save a named website
+On **Home**, choose **Edit**, then **Add bookmark** to save a named website
 shortcut. A website link can also open its associated app when the device supports it. On Android,
 **Choose app** adds a shortcut to an installed app by name. App-only shortcuts
 appear on Android, and tapping one requires that app to be installed.
@@ -39,7 +38,7 @@ shortcuts while offline and make changes when connected.
 
 Alles is an installable web app: choose **Install Alles** in Settings (or your
 browser's Install or Add to Home Screen item) to get its own window, icon and
-shortcuts to Today, Tasks and Chat. It stays signed in until you sign out and
+shortcuts to Home, Tasks and Chat. It stays signed in until you sign out and
 works offline: the app shell, fonts, icons and avatars are cached, the last
 dashboard, tasks and chats are kept on the device, and taps on tiles and tasks
 are queued until the connection returns. Pages that need the server, such as

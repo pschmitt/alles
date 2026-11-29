@@ -79,7 +79,7 @@ fun iconFor(name: String?): ImageVector =
     }
 
 enum class Tab(val route: String, val label: String, val icon: ImageVector) {
-    Today("today", "Today", Icons.Rounded.WbSunny),
+    Today("today", "Home", Icons.Rounded.Home),
     Home("home", "Home", Icons.Rounded.Home), // Restored from older saved navigation state.
     Chat("chat", "Chat", Icons.Rounded.ChatBubble),
     Tasks("tasks", "Tasks", Icons.Rounded.CheckBox),

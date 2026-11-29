@@ -65,7 +65,7 @@ on location sharing; an admin can turn it off.
 
 ## Tabs and access
 
-Today is always there. Its bookmarks and Home Assistant tiles use the
+Home is always there. Its bookmarks and Home Assistant tiles use the
 **Home controls** access level, stored under the existing `home` ID.
 Tasks, Chat and TV need Todoist, Hermes and a media stack respectively.
 The profile's `tabs` section holds:

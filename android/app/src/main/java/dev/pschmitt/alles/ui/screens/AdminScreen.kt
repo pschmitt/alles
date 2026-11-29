@@ -129,7 +129,7 @@ fun AdminScreen(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                onMessage("Couldn't load the users. Pull down on Today and try again.")
+                onMessage("Couldn't load the users. Pull down on Home and try again.")
                 emptyList()
             }
         if (recipients.orEmpty().none { it.username == selected }) {

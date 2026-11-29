@@ -40,7 +40,7 @@ icons; [`assets/icon.svg`](../assets/icon.svg) is the same artwork as SVG.
 
 ## Settings
 
-Tap your avatar on Today and choose **Settings**. **Set photo** picks your
+Tap your avatar on Home and choose **Settings**. **Set photo** picks your
 picture (otherwise Alles uses your Gravatar, then your Home Assistant picture,
 then your initial). Settings also holds notification delivery, location
 sharing, app updates, sign-out and the version. The `alles://settings` and
@@ -49,7 +49,7 @@ are stored in your profile on the server: the web Settings page shows them
 too, an admin can change them, and the phone applies changes at its next sync.
 A change made on the phone while offline is sent when it is back online.
 A server that is restarting or down counts as offline: the app keeps showing
-its saved copy, the pill on Today says **Reconnecting**, and it catches up on
+its saved copy, the pill on Home says **Reconnecting**, and it catches up on
 its own.
 
 ## Player
@@ -62,7 +62,7 @@ when you leave the app, and Up next at the end of an episode. See
 
 ## Palette and menus
 
-Flick up on the tab bar, or tap the search button on Today, for the same
+Flick up on the tab bar, or tap the search button on Home, for the same
 command palette as the web app. Long-press a Home tile, a task, a chat or a
 person for their menu; the chat row ends with **Archived**.
 

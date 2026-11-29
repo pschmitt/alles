@@ -51,7 +51,7 @@ All `/api/v1` routes except `/auth/token` need `Authorization: Bearer
 | `GET` | `/api/v1/notify/devices` | Service token. Lists signed-in devices and their routing IDs. |
 | `GET` | `/healthz` | `ok` |
 
-The Today dashboard uses `mergedDashboard`, an ordered list of
+The Home dashboard uses `mergedDashboard`, an ordered list of
 `{section, visible}` with one entry each for `briefing`, `nextUp`,
 `overview`, `quickActions`, `aroundTheHouse`, `bookmarks`, and `shortcuts`.
 The snapshot always includes the effective layout. Until the first save,

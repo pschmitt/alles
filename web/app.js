@@ -707,7 +707,7 @@ function renderToday(content) {
     }
   }
   if (!rest.children.length) rest.append(empty("sun", "No sections to show.",
-    online() ? "Choose Edit to show sections on Today." : ""));
+    online() ? "Choose Edit to show sections on Home." : ""));
   content.append(rest);
 }
 
@@ -873,7 +873,7 @@ function editDashboard() {
   save.type = "submit";
   actions.append(node("span", null, "spacer"), cancel, save);
   form.append(node("h2", "Edit dashboard", "sheet-head"),
-    node("p", "Choose which sections appear on Today and in what order.", "muted"), rows, errors, actions);
+    node("p", "Choose which sections appear on Home and in what order.", "muted"), rows, errors, actions);
   dialog.append(form);
   let saving = false;
   let stale = false;
@@ -3172,7 +3172,7 @@ function editTile({user, tile, admin, onSave, onDelete}) {
   pin.type = "checkbox";
   pin.className = "switch";
   pin.checked = draft.pinned;
-  pinned.append(node("span", "Show in Quick actions on Today"), pin);
+  pinned.append(node("span", "Show in Quick actions on Home"), pin);
 
   const actions = node("div", null, "sheet-actions");
   if (onDelete) {
@@ -3381,7 +3381,7 @@ function tabsPanel({stored, onSaved}) {
       });
       body.append(row);
     }
-    if (!body.childElementCount) body.append(node("p", "Nothing to choose: you only have Today.", "muted small"));
+    if (!body.childElementCount) body.append(node("p", "Nothing to choose: you only have Home.", "muted small"));
   };
   draw();
   return card;
@@ -3400,7 +3400,7 @@ function accessPanel({user, name, stored, self, onSaved}) {
     body.replaceChildren();
     const tabs = current.tabs ?? {access: {}, hidden: []};
     const available = current.availableTabs ?? [];
-    if (!available.length) { body.append(node("p", `${self ? "You have" : `${name} has`} no services set up besides Today.`, "muted small")); return; }
+    if (!available.length) { body.append(node("p", `${self ? "You have" : `${name} has`} no services set up besides Home.`, "muted small")); return; }
     for (const id of available) {
       const level = tabs.access?.[id] ?? "write";
       const row = node("div", null, "access-row");
@@ -3614,7 +3614,7 @@ function paletteItems(query) {
   if (user?.admin) add("action", {icon: "repeat", title: "Ask someone to update the app", sub: "Admin: pick a person below", kw: "upgrade", run: () => { setRoute("/admin"); void run(renderRoute); }});
   add("action", {icon: "logout", title: "Sign out", sub: user ? `@${user.username}` : "", kw: "log out logout", run: () => run(signOut)});
 
-  const pages = [["/", "sun", "Today"], ...tabIds.filter(id => tabInfo(id)).map(id => [`/${id}`, tabIcons[id], tabLabels[id]]), ["/settings", "sun", "Settings"]];
+  const pages = [["/", "home", "Home"], ...tabIds.filter(id => tabInfo(id)).map(id => [`/${id}`, tabIcons[id], tabLabels[id]]), ["/settings", "sun", "Settings"]];
   if (user?.admin) pages.push(["/admin", "shield", "Admin"]);
   for (const [path, iconName, title] of pages) {
     add("page", {icon: iconName, title, sub: path === "/settings" ? "Account, notifications, phones" : `Go to ${title}`,
@@ -4024,7 +4024,7 @@ function tileMenu(shortcut) {
     {label: "Move later", icon: "repeat", disabled: !connected || index >= tiles.length - 1, run: () => move(1)},
     "-",
     {label: "Remove from Home", icon: "trash", danger: true, disabled: !connected, run: async () => {
-      if (!await confirmDialog(`Remove ${shortcut.title}?`, "The tile disappears from Home on all your devices. On Today, choose Edit, then Edit tiles, to add it again.", "Remove")) return;
+      if (!await confirmDialog(`Remove ${shortcut.title}?`, "The tile disappears from Home on all your devices. On Home, choose Edit, then Edit tiles, to add it again.", "Remove")) return;
       await saveOwnTiles(list => list.filter(item => item.id !== shortcut.id), "Tile removed");
     }},
   ];

@@ -581,7 +581,7 @@ private fun TileEditorSheet(
                     )
                 }
             }
-            SwitchRow("Show in Quick actions on Today", null, pinned, true) { pinned = it }
+            SwitchRow("Show in Quick actions on Home", null, pinned, true) { pinned = it }
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,

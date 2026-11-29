@@ -77,7 +77,7 @@ fun TabsCard(
             profile.availableTabs.filter { it != "home" && profile.tabs.access[it] != "off" }
         if (shown.isEmpty()) {
             Text(
-                "Nothing to choose: you only have Today.",
+                "Nothing to choose: you only have Home.",
                 color = Alles.Muted,
                 style = MaterialTheme.typography.bodyMedium,
             )
@@ -138,7 +138,7 @@ fun AccessCard(
         )
         if (profile.availableTabs.isEmpty()) {
             Text(
-                "${if (self) "You have" else "$name has"} no services set up besides Today.",
+                "${if (self) "You have" else "$name has"} no services set up besides Home.",
                 color = Alles.Muted,
                 style = MaterialTheme.typography.bodyMedium,
             )
