@@ -466,7 +466,7 @@ class Repository(
         _failedMessages.update { it - messageId }
         _drafts.update { it + (conversationId to "") }
         try {
-            api.sendMessage(SendMessage(messageId, conversationId, text, attachments)).collect {
+            api.sendMessage(SendMessage(messageId, conversationId, text), attachments).collect {
                 event ->
                 if (uploaded && !accepted) {
                     db.chat()

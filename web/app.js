@@ -355,11 +355,12 @@ const outbox = () => read(key("outbox"), []);
 
 async function api(path, {method = "GET", body, signal} = {}) {
   const headers = token ? {Authorization: `Bearer ${token}`} : {};
-  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const multipart = body instanceof FormData;
+  if (body !== undefined && !multipart) headers["Content-Type"] = "application/json";
   let response;
   try {
     response = await fetch(`/api/v1${path}`, {
-      method, headers, signal, cache: "no-store", body: body === undefined ? undefined : JSON.stringify(body)
+      method, headers, signal, cache: "no-store", body: body === undefined || multipart ? body : JSON.stringify(body)
     });
   } catch (error) {
     if (error.name !== "AbortError" && navigator.onLine) setServerDown(true);
@@ -2262,8 +2263,7 @@ function drawChat({active, conversations, items}) {
   if (panel.dataset.pane === "thread" && matchMedia("(min-width: 861px)").matches) thread.querySelector("textarea")?.focus({preventScroll: true});
 }
 
-const chatFileTypes = ".png,.jpg,.jpeg,.gif,.webp,.pdf,.txt,.md,.csv,.tsv,.json,.log";
-const chatUploadLimit = 5 * 1024 * 1024;
+const chatUploadLimit = 100 * 1024 * 1024;
 let chatUploadDraft;
 
 function chatComposer(messages, active) {
@@ -2277,14 +2277,13 @@ function chatComposer(messages, active) {
   const picker = node("input");
   picker.type = "file";
   picker.multiple = true;
-  picker.accept = chatFileTypes;
   picker.hidden = true;
   const attach = iconButton("clip", "Attach files", () => picker.click());
   picker.onchange = () => {
     const files = [...draft.files, ...picker.files];
     picker.value = "";
     if (files.length > 4 || files.reduce((size, file) => size + file.size, 0) > chatUploadLimit) {
-      void run(() => { throw new Error("Attach up to 4 files totaling 5 MiB or less."); });
+      void run(() => { throw new Error("Attach up to 4 files totaling 100 MiB or less."); });
       return;
     }
     draft.files = files;
@@ -2359,15 +2358,14 @@ function chatComposer(messages, active) {
       showFiles();
       resize();
       try {
-        const attachments = await Promise.all(files.map(async file => {
-          const bytes = new Uint8Array(await file.arrayBuffer());
-          let binary = "";
-          for (let start = 0; start < bytes.length; start += 8192) {
-            binary += String.fromCharCode(...bytes.subarray(start, start + 8192));
-          }
-          return {name: file.name, data: btoa(binary)};
-        }));
-        const response = await api("/chat/messages", {method: "POST", body: {id: messageId, conversationId: current, content, attachments}});
+        const message = {id: messageId, conversationId: current, content};
+        let body = message;
+        if (files.length) {
+          body = new FormData();
+          body.append("message", JSON.stringify(message));
+          for (const file of files) body.append("attachments", file);
+        }
+        const response = await api("/chat/messages", {method: "POST", body});
         draft.files = [];
         draft.text = input.value = "";
         delete draft.messageId;

@@ -5,12 +5,22 @@ It listens on loopback; put a TLS reverse proxy in front of it.
 
 ## Chat uploads
 
-Picture uploads require a Hermes gateway with inline image support and a
-vision-capable model. The Nix package provides Poppler's `pdftotext` for
-searchable PDF uploads. For a standalone Cargo build, install
-`pdftotext` on the server's `PATH`. Set a custom proxy's request-body limit
-to at least 7 MiB for the chat messages endpoint. The NixOS module sets this
-limit for its nginx proxy.
+Set `attachment_directory` on a Hermes connector to enable byte-for-byte
+uploads up to 100 MiB. Use an absolute directory visible to both Alles and
+the Hermes agent. Alles must be able to create files there. Hermes needs
+traverse access to the shared directory and read access to the uploaded files.
+Configure a file-reading tool for the profiles that need to inspect uploads.
+
+The NixOS option `services.alles.hermesUploadReader` prepares
+`/var/lib/alles-hermes-uploads` and grants the specified local account
+read access by path. It also expires the originals after seven days.
+Set custom proxies to allow at least 101 MiB at `/api/v1/chat/messages`.
+The NixOS module configures its nginx location for streaming requests.
+
+A connector without an attachment directory retains the 5 MiB inline mode.
+It passes supported pictures to Hermes as images and extracts text from
+searchable PDFs using Poppler's `pdftotext`. The Nix package includes it.
+For a standalone Cargo build, install `pdftotext` on the server's `PATH`.
 
 ## Configuration
 

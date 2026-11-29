@@ -7,7 +7,7 @@ use std::convert::Infallible;
 use std::time::Duration;
 
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Request, State};
 use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use futures_util::{Stream, StreamExt};
 use serde::{Deserialize, Serialize};
@@ -15,7 +15,7 @@ use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 
 use crate::auth::CurrentUser;
-use crate::chat_attachments::{Upload, prepare};
+use crate::chat_attachments::{Upload, prepare, receive};
 use crate::connectors::hermes::ChatMessage;
 use crate::error::{ApiError, ApiResult};
 use crate::events::Event;
@@ -116,10 +116,31 @@ pub async fn delete_conversation(
 ) -> ApiResult<axum::http::StatusCode> {
     crate::access::require(&state, &user.username, Tab::Chat, Access::Write).await?;
     owned(&state, &user.username, &id.to_string()).await?;
+    let mut transaction = state.db.begin().await?;
+    let directories = sqlx::query_scalar::<_, String>(
+        "SELECT attachment_directory FROM messages
+         WHERE conversation_id = ? AND attachment_directory IS NOT NULL",
+    )
+    .bind(id.to_string())
+    .fetch_all(&mut *transaction)
+    .await?;
     sqlx::query("DELETE FROM conversations WHERE id = ?")
         .bind(id.to_string())
-        .execute(&state.db)
+        .execute(&mut *transaction)
         .await?;
+    transaction.commit().await?;
+    if let Some(root) = state
+        .hermes_for(&user.username)
+        .and_then(|hermes| hermes.attachment_directory.as_ref())
+    {
+        for name in directories {
+            if let Err(error) = tokio::fs::remove_dir_all(root.join(name)).await
+                && error.kind() != std::io::ErrorKind::NotFound
+            {
+                tracing::warn!(%error, "could not delete original chat attachments");
+            }
+        }
+    }
     Ok(axum::http::StatusCode::NO_CONTENT)
 }
 
@@ -143,7 +164,7 @@ pub struct SendRequest {
     pub conversation_id: uuid::Uuid,
     pub content: String,
     #[serde(default)]
-    attachments: Vec<Upload>,
+    pub(crate) attachments: Vec<Upload>,
 }
 
 #[derive(Serialize)]
@@ -159,15 +180,18 @@ enum StreamEvent {
 pub async fn send(
     State(state): State<AppState>,
     user: CurrentUser,
-    Json(req): Json<SendRequest>,
+    request: Request,
 ) -> ApiResult<Sse<impl Stream<Item = Result<SseEvent, Infallible>>>> {
     crate::access::require(&state, &user.username, Tab::Chat, Access::Write).await?;
     let hermes = state
         .hermes_for(&user.username)
         .cloned()
         .ok_or(ApiError::NotConfigured("hermes"))?;
+    let (req, batch) = receive(request, hermes.attachment_directory.as_deref()).await?;
     let text = req.content.trim();
-    if (text.is_empty() && req.attachments.is_empty()) || text.len() > MAX_MESSAGE {
+    if (text.is_empty() && req.attachments.is_empty() && batch.is_none())
+        || text.len() > MAX_MESSAGE
+    {
         return Err(ApiError::BadRequest(
             "Add a message of up to 8000 bytes or attach a file.".into(),
         ));
@@ -184,7 +208,11 @@ pub async fn send(
     if exists.as_ref().is_some_and(|owner| owner != &user.username) {
         return Err(ApiError::Forbidden);
     }
-    let (content, attachment_prompt) = prepare(text, req.attachments).await?;
+    let (content, attachment_prompt) = match &batch {
+        Some(batch) if hermes.attachment_directory.is_some() => batch.prompt(text).await?,
+        Some(batch) => prepare(text, batch.legacy_uploads().await?).await?,
+        None => prepare(text, req.attachments).await?,
+    };
     match exists {
         Some(_) => {}
         None => {
@@ -202,18 +230,30 @@ pub async fn send(
         }
     }
 
+    let directory = hermes
+        .attachment_directory
+        .as_ref()
+        .and_then(|_| batch.as_ref().map(|batch| batch.directory_name()));
     let inserted = sqlx::query(
-        "INSERT INTO messages (id, conversation_id, role, content, created_at, attachment_prompt)
-         VALUES (?, ?, 'user', ?, ?, ?) ON CONFLICT(id) DO NOTHING",
+        "INSERT INTO messages (id, conversation_id, role, content, created_at, attachment_prompt, attachment_directory)
+         VALUES (?, ?, 'user', ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING",
     )
     .bind(&message_id)
     .bind(&conversation_id)
     .bind(&content)
     .bind(now)
     .bind(attachment_prompt.map(|parts| parts.to_string()))
+    .bind(directory)
     .execute(&state.db)
     .await?
     .rows_affected();
+
+    if inserted != 0
+        && hermes.attachment_directory.is_some()
+        && let Some(batch) = batch
+    {
+        batch.keep();
+    }
 
     let (tx, rx) = mpsc::channel::<StreamEvent>(256);
     if inserted == 0 {

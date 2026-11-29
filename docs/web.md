@@ -12,16 +12,13 @@ Settings, **Tabs** hides the tabs you don't use.
 ## Chat uploads
 
 In **Chat** on web or Android, choose **Attach files** next to the message
-field. Select up to four files totaling 5 MiB per message. You can send files
-on their own or add a message about them. Choose **Remove** next to a file
-to take it out of the draft.
+field. On a connector with original-file uploads enabled, select up to four
+files totaling 100 MiB per message. You can send files on their own or add a
+message about them. Choose **Remove** next to a file to take it out of the draft.
 
-Hermes receives PNG, JPEG, GIF, and WebP as images. It receives the text
-from searchable PDFs and UTF-8 TXT, Markdown, CSV, TSV, JSON, and log files.
-Each document can contain up to 24,000 bytes of text. Scanned PDFs need OCR
-before upload. Conversation history displays the file names, and Hermes
-receives the most recent set of attachments in the active context for
-follow-up questions.
+Hermes gets the original files by path. What it can open depends on its
+available tools. The NixOS deployment expires originals after seven days of inactivity.
+Deleting the conversation removes its originals. History shows filenames.
 
 ## Home dashboard
 

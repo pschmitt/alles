@@ -3,7 +3,6 @@ package dev.pschmitt.alles.ui.screens
 import android.content.ContentResolver
 import android.net.Uri
 import android.provider.OpenableColumns
-import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -77,13 +76,16 @@ import dev.pschmitt.alles.ui.components.ItemMenu
 import dev.pschmitt.alles.ui.components.MenuEntry
 import dev.pschmitt.alles.ui.components.pressable
 import dev.pschmitt.alles.ui.theme.Alles
-import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody
+import okio.BufferedSink
+import okio.source
 
 @Composable
 fun ChatScreen(
@@ -367,12 +369,10 @@ private fun Typing() {
     }
 }
 
-private const val chatUploadLimit = 5 * 1024 * 1024
+private const val chatUploadLimit = 100L * 1024 * 1024
 private const val chatFileLimit = 4
-private val chatFileExtensions =
-    setOf("png", "jpg", "jpeg", "gif", "webp", "pdf", "txt", "md", "csv", "tsv", "json", "log")
 
-private data class ChatFile(val uri: Uri, val name: String)
+private data class ChatFile(val uri: Uri, val name: String, val size: Long?)
 
 @Composable
 private fun Composer(
@@ -395,19 +395,22 @@ private fun Composer(
             val selection = uris.distinct().filter { uri -> files.none { it.uri == uri } }
             if (selection.isNotEmpty()) {
                 if (files.size + selection.size > chatFileLimit) {
-                    onMessage("Attach up to 4 files totaling 5 MiB or less.")
+                    onMessage("Attach up to 4 files totaling 100 MiB or less.")
                 } else {
                     picking = true
                     scope.launch {
                         try {
                             val picked =
                                 withContext(Dispatchers.IO) {
-                                    selection.map { uri ->
-                                        ChatFile(uri, attachmentName(resolver, uri))
-                                    }
+                                    selection.map { uri -> attachmentInfo(resolver, uri) }
                                 }
-                            files = files + picked
-                            messageId = UUID.randomUUID().toString()
+                            val allFiles = files + picked
+                            if (allFiles.sumOf { it.size ?: 0L } > chatUploadLimit) {
+                                onMessage("Attach up to 4 files totaling 100 MiB or less.")
+                            } else {
+                                files = allFiles
+                                messageId = UUID.randomUUID().toString()
+                            }
                         } catch (error: CancellationException) {
                             throw error
                         } catch (error: Exception) {
@@ -426,7 +429,7 @@ private fun Composer(
             sending = true
             scope.launch {
                 try {
-                    val attachments = withContext(Dispatchers.IO) { readChatFiles(resolver, files) }
+                    val attachments = files.map { file -> file.toUpload(resolver) }
                     val caption = text.trim()
                     if (attachments.isEmpty()) text = ""
                     if (onSend(caption, messageId, attachments)) {
@@ -527,36 +530,42 @@ private fun Composer(
     }
 }
 
-private fun attachmentName(resolver: ContentResolver, uri: Uri): String {
-    val name =
-        resolver
-            .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-            ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
-            ?.trim() ?: throw IOException("Could not read the attachment name.")
-    if (name.substringAfterLast('.', "").lowercase() !in chatFileExtensions) {
-        throw IOException("Unsupported attachment: $name.")
-    }
-    return name
-}
+private fun attachmentInfo(resolver: ContentResolver, uri: Uri): ChatFile =
+    resolver
+        .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
+        ?.use { cursor ->
+            if (!cursor.moveToFirst()) throw IOException("Could not read the attachment name.")
+            val name =
+                cursor.getString(0)?.trim()?.takeIf(String::isNotEmpty)
+                    ?: throw IOException("Could not read the attachment name.")
+            val size = if (cursor.isNull(1)) null else cursor.getLong(1).takeIf { it >= 0 }
+            ChatFile(uri, name, size)
+        } ?: throw IOException("Could not open the attachment.")
 
-private fun readChatFiles(resolver: ContentResolver, files: List<ChatFile>): List<ChatUpload> {
-    var remaining = chatUploadLimit
-    return files.map { file ->
-        val bytes = ByteArrayOutputStream()
-        val buffer = ByteArray(8192)
-        val stream =
-            resolver.openInputStream(file.uri) ?: throw IOException("Could not open ${file.name}.")
-        stream.use {
-            while (true) {
-                val count = it.read(buffer)
-                if (count < 0) break
-                remaining -= count
-                if (remaining < 0) throw IOException("Attach up to 4 files totaling 5 MiB or less.")
-                bytes.write(buffer, 0, count)
+private fun ChatFile.toUpload(resolver: ContentResolver): ChatUpload {
+    val body =
+        object : RequestBody() {
+            override fun contentType() = "application/octet-stream".toMediaType()
+
+            override fun contentLength() = size ?: -1L
+
+            override fun writeTo(sink: BufferedSink) {
+                val stream =
+                    resolver.openInputStream(uri) ?: throw IOException("Could not open $name.")
+                stream.source().use { source ->
+                    var remaining = chatUploadLimit
+                    while (true) {
+                        val count = source.read(sink.buffer, minOf(remaining + 1, 8192))
+                        if (count < 0) break
+                        remaining -= count
+                        if (remaining < 0)
+                            throw IOException("Attachments must total 100 MiB or less.")
+                        sink.emitCompleteSegments()
+                    }
+                }
             }
         }
-        ChatUpload(file.name, Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP))
-    }
+    return ChatUpload(name, body)
 }
 
 /** Archived conversations, fetched on demand; open one or bring it back. */

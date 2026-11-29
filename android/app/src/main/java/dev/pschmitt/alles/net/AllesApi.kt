@@ -19,13 +19,17 @@ import kotlinx.serialization.json.put
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.sse.EventSource
 import okhttp3.sse.EventSourceListener
 import okhttp3.sse.EventSources
+
+data class ChatUpload(val name: String, val body: RequestBody)
 
 class ApiException(val code: Int, message: String) : IOException(message) {
     val unauthorized: Boolean
@@ -81,7 +85,12 @@ class AllesApi(private val session: SessionStore) {
             .build()
 
     /** No read timeout: live events and chat replies stay open for a long time. */
-    private val streamingClient = client.newBuilder().readTimeout(0, TimeUnit.SECONDS).build()
+    private val streamingClient =
+        client
+            .newBuilder()
+            .readTimeout(0, TimeUnit.SECONDS)
+            .writeTimeout(60, TimeUnit.SECONDS)
+            .build()
 
     private val jsonType = "application/json".toMediaType()
 
@@ -375,15 +384,24 @@ class AllesApi(private val session: SessionStore) {
     }
 
     /** Send a chat message; emits the reply stream until `done` or `error`. */
-    fun sendMessage(message: SendMessage): Flow<StreamEvent> =
-        sse(
-            Request.Builder()
-                .url(url("/api/v1/chat/messages"))
-                .post(json.encodeToString(message).toRequestBody(jsonType))
-                .build()
-        ) { _, data ->
+    fun sendMessage(message: SendMessage, attachments: List<ChatUpload>): Flow<StreamEvent> {
+        val metadata = json.encodeToString(message)
+        val body =
+            if (attachments.isEmpty()) metadata.toRequestBody(jsonType)
+            else {
+                MultipartBody.Builder()
+                    .setType(MultipartBody.FORM)
+                    .addFormDataPart("message", metadata)
+                    .apply {
+                        attachments.forEach { addFormDataPart("attachments", it.name, it.body) }
+                    }
+                    .build()
+            }
+        return sse(Request.Builder().url(url("/api/v1/chat/messages")).post(body).build()) { _, data
+            ->
             json.decodeFromString<StreamEvent>(data)
         }
+    }
 
     suspend fun notifications(after: Long): List<InboxEntry> =
         get("/api/v1/notifications?after=$after")

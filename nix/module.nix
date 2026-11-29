@@ -9,6 +9,18 @@ let
   cfg = config.services.alles;
   settingsFormat = pkgs.formats.toml { };
   configFile = settingsFormat.generate "alles.toml" cfg.settings;
+  uploadDirectory = "/var/lib/alles-hermes-uploads";
+  uploadGroup = "alles-hermes-uploads";
+  proxy = {
+    proxyPass = "http://${cfg.settings.listen}";
+    recommendedProxySettings = true;
+    extraConfig = ''
+      # Server-sent events (live updates, chat replies): no buffering.
+      proxy_buffering off;
+      proxy_read_timeout 1h;
+      error_page 502 503 504 /_alles/unavailable.html;
+    '';
+  };
 in
 {
   options.services.alles = {
@@ -30,6 +42,15 @@ in
       '';
     };
 
+    hermesUploadReader = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = ''
+        Local Unix account allowed to read original chat uploads at a given path.
+        Configure the connector's attachment_directory as ${uploadDirectory}.
+      '';
+    };
+
     nginx = {
       enable = lib.mkEnableOption "an nginx virtual host proxying to alles-server";
       hostName = lib.mkOption {
@@ -46,11 +67,21 @@ in
       database = lib.mkDefault "/var/lib/alles/alles.sqlite3";
     };
 
-    users.users.alles = {
-      isSystemUser = true;
-      group = "alles";
+    users = {
+      users.alles = {
+        isSystemUser = true;
+        group = "alles";
+      };
+      groups = {
+        alles = { };
+        ${uploadGroup} = lib.mkIf (cfg.hermesUploadReader != null) {
+          members = [ cfg.hermesUploadReader ];
+        };
+      };
     };
-    users.groups.alles = { };
+    systemd.tmpfiles.rules = lib.mkIf (cfg.hermesUploadReader != null) [
+      "d ${uploadDirectory} 2710 alles ${uploadGroup} 7d -"
+    ];
 
     systemd.services.alles = {
       description = "alles server";
@@ -70,6 +101,7 @@ in
         Group = "alles";
         StateDirectory = "alles";
         StateDirectoryMode = "0700";
+        ReadWritePaths = lib.optional (cfg.hermesUploadReader != null) uploadDirectory;
         Restart = "on-failure";
         RestartSec = 5;
         # Hardening
@@ -108,27 +140,24 @@ in
     services.nginx.virtualHosts = lib.mkIf cfg.nginx.enable {
       ${cfg.nginx.hostName} = {
         forceSSL = lib.mkDefault true;
-        locations."/" = {
-          proxyPass = "http://${cfg.settings.listen}";
-          recommendedProxySettings = true;
-          extraConfig = ''
-            # Chat uploads include base64 overhead for up to 5 MiB of files.
-            client_max_body_size 7m;
-            # Server-sent events (live updates, chat replies): no buffering.
-            proxy_buffering off;
-            proxy_read_timeout 1h;
-            # While alles-server restarts or is down, nginx's own 502 page
-            # would show; serve a page that waits and reloads instead.
-            error_page 502 503 504 /_alles/unavailable.html;
-          '';
-        };
-        locations."= /_alles/unavailable.html" = {
-          alias = "${./unavailable.html}";
-          extraConfig = ''
-            internal;
-            default_type text/html;
-            add_header Cache-Control "no-store" always;
-          '';
+        locations = {
+          "/" = proxy // {
+            extraConfig = proxy.extraConfig + "client_max_body_size 7m;";
+          };
+          "= /api/v1/chat/messages" = proxy // {
+            extraConfig = proxy.extraConfig + ''
+              client_max_body_size 101m;
+              proxy_request_buffering off;
+            '';
+          };
+          "= /_alles/unavailable.html" = {
+            alias = "${./unavailable.html}";
+            extraConfig = ''
+              internal;
+              default_type text/html;
+              add_header Cache-Control "no-store" always;
+            '';
+          };
         };
       };
     };

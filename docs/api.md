@@ -106,7 +106,11 @@ last processed id as the next cursor. Entries expire after six hours by default.
 
 ## Chat attachments
 
-Each optional item in `attachments` is `{"name":"notes.txt","data":"…"}`,
-where `data` is standard padded base64. An attachment-only message uses an
-empty `content` string. The [chat upload limits](web.md#chat-uploads) apply.
-History responses include the filenames in the message text.
+Send uploads as `multipart/form-data`. The first part is a text field named
+`message` containing `{id, conversationId, content}` as JSON. Follow it with
+one `attachments` file part per file. Use an empty `content` string for an
+attachment-only message. The [chat upload limits](web.md#chat-uploads) apply.
+
+The endpoint still accepts JSON from older clients. Its optional
+`attachments` items are `{"name":"notes.txt","data":"…"}`, where `data` is
+standard padded base64. History responses show filenames in the message text.

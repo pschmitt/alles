@@ -196,6 +196,8 @@ pub struct Highlight {
 pub struct HermesConfig {
     /// OpenAI-compatible base URL, e.g. `http://127.0.0.1:8642/v1`.
     pub base_url: url::Url,
+    /// Absolute directory shared with the Hermes agent for original chat uploads.
+    pub attachment_directory: Option<PathBuf>,
     pub api_key_file: PathBuf,
     #[serde(default = "default_hermes_model")]
     pub model: String,
@@ -323,6 +325,14 @@ impl Config {
     }
 
     pub fn validate(&self) -> anyhow::Result<()> {
+        for connector in self.hermes.values() {
+            if let Some(root) = &connector.attachment_directory
+                && (!root.is_absolute() || root.to_str().is_none())
+            {
+                bail!("Hermes attachment_directory must be an absolute UTF-8 path");
+            }
+        }
+
         for (name, account) in &self.todoist {
             if account.groceries_project_id.is_some() && account.groceries_project_id_file.is_some()
             {

@@ -43,7 +43,9 @@ pub fn router(state: AppState) -> Router {
         )
         .route(
             "/chat/messages",
-            post(crate::chat::send).layer(axum::extract::DefaultBodyLimit::max(7 * 1024 * 1024)),
+            post(crate::chat::send).layer(axum::extract::DefaultBodyLimit::max(
+                crate::chat_attachments::BODY_LIMIT,
+            )),
         )
         .route("/notifications", get(crate::push::inbox))
         .route("/push/vapid", get(vapid))

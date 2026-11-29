@@ -19,6 +19,7 @@ pub struct Hermes {
     model: String,
     http: reqwest::Client,
     pub briefing: bool,
+    pub attachment_directory: Option<std::path::PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -70,6 +71,7 @@ impl Hermes {
                     .timeout(std::time::Duration::from_secs(600))
             }),
             briefing: config.briefing,
+            attachment_directory: config.attachment_directory.clone(),
         })
     }
 
