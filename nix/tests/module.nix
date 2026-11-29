@@ -48,10 +48,11 @@ pkgs.testers.runNixOSTest {
     machine.succeed("curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:7781/api/v1/snapshot | grep 401")
     machine.wait_for_unit("nginx.service")
     machine.succeed("curl -sf http://alles.example.org/healthz | grep ok")
+    # The proxy accepts over 1 MiB and the server rejects the invalid JSON.
     machine.succeed(
-        "head -c 2M /dev/zero | curl -s -o /dev/null -w '%{http_code}' "
+        "head -c 1536K /dev/zero | curl -s -o /dev/null -w '%{http_code}' "
         "-H 'Content-Type: application/json' --data-binary @- "
-        "http://alles.example.org/api/v1/chat/messages | grep 401"
+        "http://alles.example.org/api/v1/auth/token | grep 400"
     )
     machine.systemctl("stop alles.service")
     machine.succeed("curl -s -o /dev/null -w '%{http_code}' http://alles.example.org/admin | grep 502")
