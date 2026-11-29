@@ -15,8 +15,8 @@ All `/api/v1` routes except `/auth/token` need `Authorization: Bearer
 | `GET` | `/api/v1/tasks/{id}` | The caller's Todoist task with `projectName`, `url`, open `subtasks` and `comments` |
 | `PATCH` | `/api/v1/tasks/{id}` | Edit it: `{content?, description?, dueString?, priority?, labels?}`; `dueString` takes natural language, `"no date"` clears it |
 | `POST` | `/api/v1/tasks/{id}/comments` | `{content}`: comment on the task |
-| `GET` | `/api/v1/users/{username}/profile` | That user or an admin: `{username, version, updatedAt, updatedBy, shortcuts, bookmarks, settings, tabs, availableTabs}` |
-| `PUT` | `/api/v1/users/{username}/profile` | That user or an admin: `{version, shortcuts?, bookmarks?, settings?, tabs?}` replaces the given sections; only admins may change `tabs.access`; a stale `version` answers 409 |
+| `GET` | `/api/v1/users/{username}/profile` | That user or an admin: `{username, version, updatedAt, updatedBy, shortcuts, bookmarks, dashboard, settings, tabs, availableTabs}` |
+| `PUT` | `/api/v1/users/{username}/profile` | That user or an admin: `{version, shortcuts?, bookmarks?, dashboard?, settings?, tabs?}` replaces the given sections; only admins may change `tabs.access`; a stale `version` answers 409 |
 | `GET` | `/api/v1/users/{username}/avatar` | That user or an admin: `{url, uploaded}` |
 | `PUT` | `/api/v1/users/{username}/avatar` | That user or an admin: the photo as the body (PNG, JPEG, WebP or GIF, up to 512 KB) |
 | `DELETE` | `/api/v1/users/{username}/avatar` | That user or an admin: drop the photo; Gravatar or Home Assistant take over |
@@ -43,6 +43,10 @@ All `/api/v1` routes except `/auth/token` need `Authorization: Bearer
 | `DELETE` | `/api/v1/push/subscriptions` | Drop this device's subscription |
 | `POST` | `/api/v1/notify` | Service token: `{users?, title, body, tag?, url?, actions?}`; buttons in [push.md](push.md#notification-buttons) |
 | `GET` | `/healthz` | `ok` |
+
+A profile's `dashboard` is an ordered list of `{section, visible}` with one
+entry each for `bookmarks` and `shortcuts`. The snapshot includes the same
+layout. Profiles without a saved layout show both sections in that order.
 
 A profile’s `bookmarks` is an ordered list of `{id, title, kind, target}`.
 `website` targets are HTTP or HTTPS URLs. `androidApp` targets are Android

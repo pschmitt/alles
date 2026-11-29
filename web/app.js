@@ -32,6 +32,8 @@ const icons = {
   check: "M5 12.5 10 17.5 19 7",
   pin: "M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21zM9.5 9.5a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0",
   back: "M15 18l-6-6 6-6",
+  up: "M6 15l6-6 6 6",
+  down: "M6 9l6 6 6-6",
   crosshair: "M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0M12 2v4M12 18v4M2 12h4M18 12h4",
   cloud: "M7 18a4.5 4.5 0 0 1-.5-9A6 6 0 0 1 18 8.5a4.75 4.75 0 0 1-.5 9.5z",
   users: "M16 20v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 18.5V20M6.5 8a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0M20 20v-1.5a3.5 3.5 0 0 0-2.5-3.35M15.5 4.6a3.5 3.5 0 0 1 0 6.8",
@@ -660,8 +662,8 @@ function bookmarkSection() {
   const visible = bookmarks.filter(bookmark => bookmark.kind === "website" && /^https?:\/\//i.test(bookmark.target));
   const editable = canWrite("home") && online();
   if (!visible.length && !canWrite("home")) return null;
-  const section = node("section", null, "bookmark-section");
-  const head = node("div", null, "bookmark-head");
+  const section = node("section", null, "home-section");
+  const head = node("div", null, "home-section-head");
   head.append(sectionTitle("Bookmarks"));
   if (canWrite("home")) {
     const add = button("Add bookmark", () => editBookmark(), "button", "plus");
@@ -775,16 +777,99 @@ function editBookmark(bookmark) {
   dialog.showModal();
 }
 
+const dashboardLabels = {bookmarks: "Bookmarks", shortcuts: "Home Assistant tiles"};
+const defaultDashboard = Object.keys(dashboardLabels).map(section => ({section, visible: true}));
+
+function editDashboard() {
+  const user = username;
+  const version = snapshot.profileVersion;
+  const draft = (snapshot.dashboard ?? defaultDashboard).map(entry => ({...entry}));
+  const dialog = node("dialog", null, "sheet");
+  dialog.setAttribute("aria-label", "Edit dashboard");
+  const form = node("form", null, "sheet-body");
+  const rows = node("div");
+  const errors = node("p", null, "dashboard-error");
+  errors.setAttribute("role", "alert");
+  errors.hidden = true;
+  const actions = node("div", null, "sheet-actions");
+  const cancel = button("Cancel", () => dialog.close());
+  const save = node("button", "Save", "button primary");
+  save.type = "submit";
+  actions.append(node("span", null, "spacer"), cancel, save);
+  form.append(node("h2", "Edit dashboard", "sheet-head"),
+    node("p", "Choose which sections appear on Home and in what order.", "muted"), rows, errors, actions);
+  dialog.append(form);
+  let saving = false;
+  let stale = false;
+
+  function draw() {
+    rows.replaceChildren();
+    draft.forEach((entry, index) => {
+      const title = dashboardLabels[entry.section];
+      const row = node("div", null, "dashboard-row");
+      const label = node("label");
+      const checkbox = node("input");
+      checkbox.type = "checkbox";
+      checkbox.checked = entry.visible;
+      checkbox.onchange = () => { entry.visible = checkbox.checked; };
+      label.append(checkbox, document.createTextNode(title));
+      const move = (delta) => {
+        const next = index + delta;
+        draft.splice(next, 0, ...draft.splice(index, 1));
+        draw();
+        rows.children[next].querySelector("button:not(:disabled)")?.focus();
+      };
+      const up = iconButton("up", `Move ${title} up`, () => move(-1));
+      const down = iconButton("down", `Move ${title} down`, () => move(1));
+      up.disabled = index === 0;
+      down.disabled = index === draft.length - 1;
+      row.append(label, up, down);
+      rows.append(row);
+    });
+  }
+  draw();
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (saving || stale) return;
+    saving = save.disabled = cancel.disabled = true;
+    rows.inert = true;
+    errors.hidden = true;
+    try {
+      const stored = await saveProfile(user, {dashboard: draft}, version);
+      if (username === user && snapshot?.profileVersion <= stored.version) {
+        snapshot = {...snapshot, dashboard: stored.dashboard, profileVersion: stored.version};
+        render();
+      }
+      dialog.close();
+      void refresh().catch(() => {});
+    } catch (error) {
+      stale = error.status === 409;
+      errors.textContent = stale ? "The profile changed. Reopen Edit dashboard to try again." : error.message;
+      errors.hidden = false;
+      if (stale) void refresh().catch(() => {});
+    } finally {
+      saving = cancel.disabled = rows.inert = false;
+      save.disabled = stale;
+    }
+  };
+  dialog.addEventListener("cancel", event => { if (saving) event.preventDefault(); });
+  dialog.addEventListener("close", () => dialog.remove(), {once: true});
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
 function renderHome(content) {
   const head = node("div", null, "page-head");
   head.append(node("h1", "Home", "page-title"));
   if (!canWrite("home")) editingHome = false;
-  if (snapshot.user.connectors.homeAssistant && canWrite("home") && (online() || editingHome)) {
-    head.append(button(editingHome ? "Done" : "Edit", () => {
-      editingHome = !editingHome;
-      if (!editingHome) void refresh().catch(() => {});
+  if (editingHome) {
+    head.append(button("Done", () => {
+      editingHome = false;
+      void refresh().catch(() => {});
       render();
-    }, editingHome ? "button primary" : "button", editingHome ? "check" : "bulb"));
+    }, "button primary", "check"));
+  } else if (canWrite("home") && online()) {
+    head.append(button("Edit dashboard", editDashboard, "button", "edit"));
   }
   content.append(head);
   if (!canWrite("home")) content.append(node("p", readOnlyText("home"), "muted"));
@@ -793,11 +878,33 @@ function renderHome(content) {
       homeEditor({user: username, tiles: snapshot.shortcuts, admin: snapshot.user.admin}));
     return;
   }
-  const bookmarks = bookmarkSection();
-  if (bookmarks) content.append(bookmarks);
-  if (!snapshot.user.connectors.homeAssistant) return;
+  const sections = (snapshot.dashboard ?? defaultDashboard).filter(entry => entry.visible);
+  let shown = false;
+  for (const {section} of sections) {
+    if (section === "bookmarks") {
+      const bookmarks = bookmarkSection();
+      if (bookmarks) { content.append(bookmarks); shown = true; }
+    } else if (section === "shortcuts" && snapshot.user.connectors.homeAssistant) {
+      renderHomeShortcuts(content);
+      shown = true;
+    }
+  }
+  if (!shown) content.append(empty("home", "No sections to show.",
+    canWrite("home") && online() ? "Choose Edit dashboard to show sections on Home." : ""));
+}
+
+function renderHomeShortcuts(content) {
+  const section = node("section", null, "home-section");
+  const head = node("div", null, "home-section-head");
+  head.append(sectionTitle(dashboardLabels.shortcuts));
+  if (canWrite("home") && online()) {
+    head.append(button("Edit tiles", () => { editingHome = true; render(); }, "button", "edit"));
+  }
+  section.append(head);
+  content.append(section);
   if (!snapshot.shortcuts.length) {
-    content.append(empty("home", "No tiles yet.", "Choose Edit to add lights, scripts and scenes from Home Assistant."));
+    section.append(empty("home", "No tiles yet.", canWrite("home") && online() ?
+      "Choose Edit tiles to add lights, scripts and scenes from Home Assistant." : ""));
     return;
   }
   const grid = node("div", null, "shortcuts");
@@ -838,7 +945,7 @@ function renderHome(content) {
     };
     grid.append(tileButton);
   }
-  content.append(grid);
+  section.append(grid);
 }
 
 function renderTasks(content) {
@@ -2419,10 +2526,10 @@ async function loadProfile(user) {
   profileVersions.set(user, stored.version);
   return stored;
 }
-async function saveProfile(user, changes) {
+async function saveProfile(user, changes, version = profileVersions.get(user)) {
   try {
-    const stored = await json(profilePath(user), {method: "PUT", body: {version: profileVersions.get(user), ...changes}});
-    profileVersions.set(user, stored.version);
+    const stored = await json(profilePath(user), {method: "PUT", body: {version, ...changes}});
+    profileVersions.set(user, Math.max(profileVersions.get(user) ?? 0, stored.version));
     return stored;
   } catch (error) {
     if (error.status === 409) error.message = "Someone changed this in the meantime. Reloaded the latest version.";

@@ -16,7 +16,7 @@ use crate::connectors::Health;
 use crate::connectors::home_assistant::EntityState;
 use crate::connectors::todoist::Task;
 use crate::error::ApiResult;
-use crate::profile::{Bookmark, Settings, Tile};
+use crate::profile::{Bookmark, Dashboard, Settings, Tile};
 use crate::state::AppState;
 
 #[derive(Serialize)]
@@ -26,6 +26,7 @@ pub struct Snapshot {
     pub briefing: Briefing,
     pub shortcuts: Vec<ShortcutView>,
     pub bookmarks: Vec<Bookmark>,
+    pub dashboard: Dashboard,
     pub tasks: Vec<Task>,
     pub health: HealthView,
     /// Settings from the user's profile, applied by every device.
@@ -162,6 +163,7 @@ pub async fn build(state: &AppState, username: &str) -> ApiResult<Snapshot> {
             Vec::new()
         },
         tasks,
+        dashboard: profile.profile.dashboard,
         health,
         settings: profile.profile.settings,
         tabs: visible_tabs,

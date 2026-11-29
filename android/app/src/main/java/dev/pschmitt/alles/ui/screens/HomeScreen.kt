@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,17 +46,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.pschmitt.alles.data.AppState
 import dev.pschmitt.alles.net.AllesApi
+import dev.pschmitt.alles.net.ApiException
+import dev.pschmitt.alles.net.DashboardSection
+import dev.pschmitt.alles.net.HomeSection
 import dev.pschmitt.alles.net.Profile
+import dev.pschmitt.alles.net.ProfileUpdate
 import dev.pschmitt.alles.net.Shortcut
 import dev.pschmitt.alles.net.readOnlyText
 import dev.pschmitt.alles.ui.components.Divider
 import dev.pschmitt.alles.ui.components.HomeEditor
 import dev.pschmitt.alles.ui.components.ItemMenu
 import dev.pschmitt.alles.ui.components.MenuEntry
-import dev.pschmitt.alles.ui.components.SectionLabel
 import dev.pschmitt.alles.ui.components.iconFor
 import dev.pschmitt.alles.ui.components.pressable
 import dev.pschmitt.alles.ui.theme.Alles
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /** Shortcut tiles: Home Assistant scripts, scenes, toggles, quick adds. */
@@ -75,6 +80,63 @@ fun HomeScreen(
     LaunchedEffect(editRequest) { if (editRequest > 0 && !readOnly) editing = true }
     val scope = rememberCoroutineScope()
     var removing by remember { mutableStateOf<Shortcut?>(null) }
+    val username = snapshot?.user?.username
+    var dashboardDraft by
+        remember(username) { mutableStateOf<Pair<Long, List<DashboardSection>>?>(null) }
+    var savedDashboard by remember(username) { mutableStateOf<Profile?>(null) }
+    var dashboardSaving by remember(username) { mutableStateOf(false) }
+    var dashboardError by remember(username) { mutableStateOf<String?>(null) }
+    var dashboardStale by remember(username) { mutableStateOf(false) }
+    val latestDashboard = savedDashboard?.takeIf { it.version > (snapshot?.profileVersion ?: 0) }
+    val dashboard = latestDashboard?.dashboard ?: snapshot?.dashboard.orEmpty()
+    val visibleSections = dashboard.filter {
+        it.visible &&
+            when (it.section) {
+                HomeSection.Bookmarks -> !readOnly || snapshot?.bookmarks.orEmpty().isNotEmpty()
+                HomeSection.Shortcuts -> snapshot?.user?.connectors?.homeAssistant == true
+            }
+    }
+    LaunchedEffect(readOnly) {
+        if (readOnly) {
+            editing = false
+            dashboardDraft = null
+        }
+    }
+    val draft = dashboardDraft
+    if (username != null && draft != null && !readOnly) {
+        DashboardEditor(
+            sections = draft.second,
+            canSave = state.online && !dashboardStale,
+            saving = dashboardSaving,
+            error = dashboardError,
+            onDismiss = { dashboardDraft = null },
+            onSave = { sections ->
+                dashboardSaving = true
+                dashboardError = null
+                scope.launch {
+                    try {
+                        savedDashboard =
+                            api.saveProfile(
+                                username,
+                                ProfileUpdate(draft.first, dashboard = sections),
+                            )
+                        dashboardDraft = null
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        dashboardStale = e is ApiException && e.code == 409
+                        dashboardError =
+                            if (dashboardStale)
+                                "The profile changed. Reopen Edit dashboard to try again."
+                            else e.message ?: "Couldn't save the dashboard."
+                    } finally {
+                        dashboardSaving = false
+                        onProfileChanged()
+                    }
+                }
+            },
+        )
+    }
     // Change the tiles from a long-press menu; the editor's rules apply on the server.
     fun saveTiles(
         change: (List<dev.pschmitt.alles.net.Tile>) -> List<dev.pschmitt.alles.net.Tile>,
@@ -147,7 +209,9 @@ fun HomeScreen(
             onDismissRequest = { removing = null },
             title = { Text("Remove ${shortcut.title}?") },
             text = {
-                Text("The tile disappears from Home on all your devices. Add it again with Edit.")
+                Text(
+                    "The tile disappears from Home on all your devices. Add it again with Edit tiles."
+                )
             },
             confirmButton = {
                 androidx.compose.material3.TextButton(
@@ -196,43 +260,50 @@ fun HomeScreen(
                 modifier = Modifier.padding(top = 40.dp, bottom = 8.dp),
             ) {
                 Column(Modifier.weight(1f)) {
-                    if (snapshot?.user?.connectors?.homeAssistant == true) {
-                        SectionLabel("Home Assistant")
-                        Spacer(Modifier.height(6.dp))
-                    }
                     Text(
                         "Home",
                         style = MaterialTheme.typography.displayMedium,
                         color = Alles.Text,
                     )
                 }
-                if (snapshot?.user?.connectors?.homeAssistant == true && !readOnly) {
+                if (editing && !readOnly) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier =
                             Modifier.clip(RoundedCornerShape(24.dp))
-                                .background(if (editing) Alles.Lime else Alles.SurfaceHigh)
+                                .background(Alles.Lime)
                                 .pressable(
                                     onClick = {
-                                        if (editing) onProfileChanged()
-                                        editing = !editing
+                                        onProfileChanged()
+                                        editing = false
                                     },
-                                    label = if (editing) "Done" else "Edit",
+                                    label = "Done",
                                 )
                                 .padding(horizontal = 16.dp, vertical = 10.dp),
                     ) {
                         Icon(
-                            if (editing) Icons.Rounded.Check else Icons.Rounded.Edit,
+                            Icons.Rounded.Check,
                             null,
-                            tint = if (editing) Alles.Ink else Alles.Text,
+                            tint = Alles.Ink,
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            if (editing) "Done" else "Edit",
-                            color = if (editing) Alles.Ink else Alles.Text,
+                            "Done",
+                            color = Alles.Ink,
                             style = MaterialTheme.typography.labelLarge,
                         )
+                    }
+                } else if (snapshot != null && !readOnly && state.online) {
+                    TextButton(
+                        onClick = {
+                            dashboardError = null
+                            dashboardStale = false
+                            dashboardDraft =
+                                (latestDashboard?.version ?: snapshot.profileVersion) to dashboard
+                        }
+                    ) {
+                        Text("Edit dashboard")
                     }
                 }
             }
@@ -269,50 +340,84 @@ fun HomeScreen(
             }
             return@LazyVerticalGrid
         }
-        if (snapshot != null && (!readOnly || snapshot.bookmarks.isNotEmpty())) {
-            item(span = { GridItemSpan(2) }) {
-                Bookmarks(
-                    snapshot = snapshot,
-                    api = api,
-                    editable = !readOnly && state.online,
-                    readOnly = readOnly,
-                    onMessage = onMessage,
-                    onProfileChanged = onProfileChanged,
-                )
-            }
-        }
-        if (snapshot?.user?.connectors?.homeAssistant != true) return@LazyVerticalGrid
-        if (shortcuts.isEmpty()) {
+        if (snapshot != null && visibleSections.isEmpty()) {
             item(span = { GridItemSpan(2) }) {
                 Text(
-                    if (readOnly) "No tiles yet."
-                    else
-                        "No tiles yet. Choose Edit to add lights, scripts and scenes from Home Assistant.",
+                    if (readOnly || !state.online) "No sections to show."
+                    else "No sections to show. Choose Edit dashboard to show sections on Home.",
                     style = MaterialTheme.typography.bodyLarge,
                     color = Alles.Muted,
                 )
             }
         }
-        shortcuts
-            .firstOrNull { it.pinned }
-            ?.let { hero ->
-                item(span = { GridItemSpan(2) }, key = hero.id) {
-                    Tile(hero, hero.id in state.pendingShortcutIds, wide = true, menuFor(hero)) {
-                        onShortcut(hero.id)
+        for (entry in visibleSections) {
+            when (entry.section) {
+                HomeSection.Bookmarks -> {
+                    if (snapshot != null) {
+                        item(span = { GridItemSpan(2) }, key = "section:bookmarks") {
+                            Bookmarks(
+                                snapshot = snapshot,
+                                api = api,
+                                editable = !readOnly && state.online,
+                                readOnly = readOnly,
+                                onMessage = onMessage,
+                                onProfileChanged = onProfileChanged,
+                            )
+                        }
                     }
                 }
-            }
-        items(
-            shortcuts.filterNot { it == shortcuts.firstOrNull { s -> s.pinned } },
-            key = { it.id },
-        ) { shortcut ->
-            Tile(
-                shortcut,
-                shortcut.id in state.pendingShortcutIds,
-                wide = false,
-                menuFor(shortcut),
-            ) {
-                onShortcut(shortcut.id)
+                HomeSection.Shortcuts -> {
+                    item(span = { GridItemSpan(2) }, key = "section:shortcuts") {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                HomeSection.Shortcuts.label(),
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.titleLarge,
+                            )
+                            if (!readOnly && state.online) {
+                                TextButton(onClick = { editing = true }) { Text("Edit tiles") }
+                            }
+                        }
+                    }
+                    if (shortcuts.isEmpty()) {
+                        item(span = { GridItemSpan(2) }) {
+                            Text(
+                                if (readOnly) "No tiles yet."
+                                else
+                                    "No tiles yet. Choose Edit tiles to add lights, scripts and scenes from Home Assistant.",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = Alles.Muted,
+                            )
+                        }
+                    }
+                    shortcuts
+                        .firstOrNull { it.pinned }
+                        ?.let { hero ->
+                            item(span = { GridItemSpan(2) }, key = hero.id) {
+                                Tile(
+                                    hero,
+                                    hero.id in state.pendingShortcutIds,
+                                    wide = true,
+                                    menuFor(hero),
+                                ) {
+                                    onShortcut(hero.id)
+                                }
+                            }
+                        }
+                    items(
+                        shortcuts.filterNot { it == shortcuts.firstOrNull { s -> s.pinned } },
+                        key = { it.id },
+                    ) { shortcut ->
+                        Tile(
+                            shortcut,
+                            shortcut.id in state.pendingShortcutIds,
+                            wide = false,
+                            menuFor(shortcut),
+                        ) {
+                            onShortcut(shortcut.id)
+                        }
+                    }
+                }
             }
         }
         if (state.pending.isNotEmpty()) {

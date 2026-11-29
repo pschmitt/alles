@@ -9,6 +9,17 @@ stored session. Home, Tasks, Chat, TV, individual conversations, and Admin
 have bookmarkable URLs. The TV tab is described in [tv.md](tv.md); in
 Settings, **Tabs** hides the tabs you don't use.
 
+## Home dashboard
+
+Choose **Edit dashboard** on Home to show, hide, or reorder **Bookmarks** and
+**Home Assistant tiles**. Use the arrows to move a section, then choose
+**Save** to apply the layout on web and Android. Hidden sections keep their
+items. Layout changes require a connection and write access to Home.
+
+Choose **Edit tiles** in the Home Assistant section to add, change, reorder,
+or remove tiles. A tile can toggle an entity, run a script, or activate a
+scene from Home Assistant. Admins can also add tiles that call any service.
+
 ## Bookmarks
 
 On **Home**, choose **Add bookmark** to save a named website shortcut. A website
@@ -61,10 +72,7 @@ add comments, or open it in Todoist. Each task has its own address
 (`/tasks/<id>`). Editing and comments need a connection; offline, the sheet
 shows the saved copy.
 
-Choose **Edit** on Home to add, change, reorder or remove tiles. A tile
-toggles an entity, runs a script or activates a scene that you pick from your
-Home Assistant; admins can also add tiles that call any service. **Settings**
-(in the menu behind your avatar) holds this browser's notifications and the
+**Settings** (in the menu behind your avatar) holds this browser's notifications and the
 compact sidebar, plus the settings your phones apply, such as notification
 delivery and location sharing. Changes are stored on the server and reach your
 other devices right away.

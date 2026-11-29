@@ -34,6 +34,7 @@ data class Snapshot(
     /** From the user's profile on the server; every device applies them. */
     val settings: ProfileSettings = ProfileSettings(),
     val profileVersion: Long = 0,
+    val dashboard: List<DashboardSection> = defaultDashboard(),
     /** The tabs the user has; null from servers that predate access levels. */
     val tabs: List<TabInfo>? = null,
     val bookmarks: List<Bookmark> = emptyList(),
@@ -118,6 +119,7 @@ data class Profile(
     /** The tabs whose services the user has (read only). */
     val availableTabs: List<String> = emptyList(),
     val bookmarks: List<Bookmark> = emptyList(),
+    val dashboard: List<DashboardSection> = defaultDashboard(),
 )
 
 /** `access`: tab to `off`, `read` or `write` (a missing entry means write); `hidden`: tab ids. */
@@ -134,7 +136,18 @@ data class ProfileUpdate(
     val settings: ProfileSettings? = null,
     val tabs: ProfileTabs? = null,
     val bookmarks: List<Bookmark>? = null,
+    val dashboard: List<DashboardSection>? = null,
 )
+
+@Serializable data class DashboardSection(val section: HomeSection, val visible: Boolean)
+
+@Serializable
+enum class HomeSection {
+    @SerialName("bookmarks") Bookmarks,
+    @SerialName("shortcuts") Shortcuts,
+}
+
+private fun defaultDashboard() = HomeSection.entries.map { DashboardSection(it, visible = true) }
 
 /** A user's picture: uploaded in Alles, else Gravatar, else Home Assistant. */
 @Serializable data class AvatarInfo(val url: String? = null, val uploaded: Boolean = false)

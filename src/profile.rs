@@ -33,10 +33,41 @@ pub struct Profile {
     #[serde(default)]
     pub bookmarks: Vec<Bookmark>,
     #[serde(default)]
+    pub dashboard: Dashboard,
+    #[serde(default)]
     pub settings: Settings,
     /// Which tabs the user gets and may change (see `access.rs`).
     #[serde(default)]
     pub tabs: crate::access::Tabs,
+}
+
+/// The order of Home sections and whether each appears on the dashboard.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(transparent)]
+pub struct Dashboard([DashboardSection; 2]);
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+struct DashboardSection {
+    section: HomeSection,
+    visible: bool,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+enum HomeSection {
+    Bookmarks,
+    Shortcuts,
+}
+
+impl Default for Dashboard {
+    fn default() -> Self {
+        Self(
+            [HomeSection::Bookmarks, HomeSection::Shortcuts].map(|section| DashboardSection {
+                section,
+                visible: true,
+            }),
+        )
+    }
 }
 
 /// A Home shortcut to a website or an installed Android app.
@@ -133,6 +164,8 @@ pub struct Update {
     #[serde(default)]
     pub bookmarks: Option<Vec<Bookmark>>,
     #[serde(default)]
+    pub dashboard: Option<Dashboard>,
+    #[serde(default)]
     pub settings: Option<Settings>,
     #[serde(default)]
     pub tabs: Option<crate::access::Tabs>,
@@ -176,6 +209,7 @@ pub async fn load(state: &AppState, username: &str) -> ApiResult<Stored> {
             .map(Tile::from)
             .collect(),
         bookmarks: Vec::new(),
+        dashboard: Dashboard::default(),
         settings: Settings::default(),
         tabs: Default::default(),
     };
@@ -252,6 +286,20 @@ pub async fn save(
         }
         validate_bookmarks(&mut bookmarks)?;
         next.bookmarks = bookmarks;
+    }
+    if let Some(dashboard) = update.dashboard {
+        if !admin && locked && dashboard != current.profile.dashboard {
+            return Err(ApiError::Denied(
+                "You can look at Home but not change anything.".into(),
+            ));
+        }
+        let [first, second] = dashboard.0;
+        if first.section == second.section {
+            return Err(ApiError::BadRequest(
+                "Include each Home section exactly once.".into(),
+            ));
+        }
+        next.dashboard = dashboard;
     }
     if let Some(mut tabs) = update.tabs {
         if !admin && tabs.access != current.profile.tabs.access {
@@ -583,9 +631,16 @@ mod tests {
     }
 
     #[test]
-    fn existing_profiles_default_to_empty_bookmarks() {
+    fn existing_profiles_get_the_default_dashboard() {
         let profile: Profile = serde_json::from_str(r#"{"shortcuts":[],"settings":{}}"#).unwrap();
         assert!(profile.bookmarks.is_empty());
+        assert_eq!(
+            serde_json::to_value(profile.dashboard).unwrap(),
+            serde_json::json!([
+                {"section": "bookmarks", "visible": true},
+                {"section": "shortcuts", "visible": true}
+            ]),
+        );
     }
 
     #[test]
@@ -595,6 +650,11 @@ mod tests {
                 entity_id: "light.kitchen".into(),
             })],
             bookmarks: Vec::new(),
+            dashboard: serde_json::from_value(serde_json::json!([
+                {"section": "shortcuts", "visible": false},
+                {"section": "bookmarks", "visible": true}
+            ]))
+            .unwrap(),
             settings: Settings {
                 notification_mode: Some(NotificationMode::Unifiedpush),
                 location_sharing: true,
