@@ -4292,8 +4292,10 @@ function openTvDetails(section, id, {parent, route} = {}) {
           const list = node("ul", null, "tv-detail-list");
           for (const episode of episodes) {
             const row = node("li");
-            row.append(tvDetailLink("items", episode.id, episode.subtitle ?? episode.title, null, item.id),
-              tvAction(episode.progress ? "Resume" : "Play", "play", () => run(() => playItem(episode))));
+            const details = tvDetailLink("items", episode.id, null, "tv-episode-link", item.id);
+            details.append(artwork(episode.thumb ?? episode.poster, "art tv-episode-thumb"),
+              node("span", episode.subtitle ?? episode.title));
+            row.append(details, tvAction(episode.progress ? "Resume" : "Play", "play", () => run(() => playItem(episode))));
             list.append(row);
           }
           body.append(list);

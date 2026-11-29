@@ -28,9 +28,8 @@ info page. When a local original is available, the player opens it first.
 
 
 Select a movie or show title to open its synopsis and metadata in a dialog.
-A show lists its
-episodes with individual play buttons and links to episode details. The
-poster on the TV tab starts playback.
+A show lists its episodes with thumbnails, individual play buttons, and links
+to episode details. The poster on the TV tab starts playback.
 
 **Download** on a movie or episode saves the original Jellyfin file when the
 user's Jellyfin policy permits it. The browser handles the file on web, and

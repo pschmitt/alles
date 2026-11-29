@@ -860,8 +860,16 @@ private fun TvDetailsScreen(
                             TextButton(
                                 onClick = { onOpenItem(episode.id) },
                                 modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(end = 8.dp),
                             ) {
-                                Text(episode.subtitle ?: episode.title)
+                                Artwork(
+                                    episode.thumb ?: episode.poster,
+                                    Modifier.width(64.dp)
+                                        .aspectRatio(16f / 9f)
+                                        .clip(RoundedCornerShape(6.dp)),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(episode.subtitle ?: episode.title, Modifier.weight(1f))
                             }
                             OutlinedButton(
                                 onClick = { playTvItem(context, episode, online, onMessage) },

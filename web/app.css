@@ -895,6 +895,9 @@ button.task-body:hover .task-content { color: var(--lime); }
 .tv-detail-list { list-style: none; margin: 0; padding: 0; }
 .tv-detail-list li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .65rem 0; border-bottom: 1px solid var(--outline); }
 .tv-detail-list small { color: var(--muted); white-space: nowrap; }
+.tv-episode-link { display: flex; flex: 1; min-width: 0; align-items: center; gap: .65rem; }
+.tv-episode-thumb { flex: 0 0 clamp(3rem, 15vw, 4.5rem); aspect-ratio: 16 / 9; border-radius: .375rem; }
+.tv-episode-link + .button { flex: none; }
 .progress { display: block; height: .25rem; border-radius: 999px; background: var(--surface-top); overflow: hidden; }
 .progress::after { content: ""; display: block; height: 100%; width: calc(var(--value, 0) * 100%); background: var(--lime); border-radius: inherit; transition: width .6s var(--ease-out); }
 .media-card .progress { margin-top: -.25rem; }
