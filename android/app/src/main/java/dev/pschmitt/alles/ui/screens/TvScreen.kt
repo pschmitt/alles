@@ -433,7 +433,8 @@ fun TvScreen(
                         scope.launch {
                             try {
                                 repository.api.tvCancelRequest(request.id)
-                                if (selectedDetail == "requests/${request.id}") selectedDetail = null
+                                if (selectedDetail == "requests/${request.id}")
+                                    selectedDetail = null
                                 repository.refreshTv()
                                 onMessage("Request removed")
                             } catch (e: CancellationException) {
