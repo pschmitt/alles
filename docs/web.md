@@ -27,9 +27,11 @@ blocks in a reply show their language and a **Copy** button, on web and
 Android.
 The pencil next to **Chats** starts a new conversation.
 
-The message field is one line tall and grows as you type. **+** inside it
-attaches a photo or file (and takes a photo on a phone). The round **Send**
-button appears beside the field once there is text or an attachment. On a
+The message field is one line tall and grows as you type. As in Signal, an
+empty field has a camera inside it (take a photo, or pick one on a computer)
+and a round **+** beside it for a photo, the camera or a file. Once there is
+text or an attachment, **+** moves into the field and the round button
+becomes **Send**. On a
 computer, Enter sends and Shift+Enter starts a new line; on a phone, Enter
 starts a new line.
 

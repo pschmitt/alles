@@ -3,6 +3,7 @@ package dev.pschmitt.alles.ui.screens
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -525,6 +526,7 @@ internal fun HomeEditMode(
     val cardBounds = remember { mutableStateMapOf<String, Rect>() }
     val badgeBounds = remember { mutableStateMapOf<String, Rect>() }
     var cardDrag by remember { mutableStateOf<CardDrag?>(null) }
+    var pressing by remember { mutableStateOf<String?>(null) }
     var sectionDrag by remember { mutableStateOf<SectionDrag?>(null) }
     var pointer by remember { mutableStateOf(Offset.Zero) }
     var settled by remember { mutableStateOf(0L) }
@@ -670,6 +672,8 @@ internal fun HomeEditMode(
                     else if (hit == null) return@awaitEachGesture
                     else {
                         // Hold a tile to lift it; a swipe still scrolls and a tap opens it.
+                        // While the hold counts down, the tile sinks in a little.
+                        pressing = hit
                         val outcome =
                             withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
                                 while (true) {
@@ -687,6 +691,7 @@ internal fun HomeEditMode(
                                 }
                                 @Suppress("UNREACHABLE_CODE") false
                             }
+                        pressing = null
                         when (outcome) {
                             null -> true
                             true -> {
@@ -801,6 +806,7 @@ internal fun HomeEditMode(
                                 collapsed = false,
                                 placeholder = sectionDrag?.id == section.id,
                                 cardDrag = cardDrag,
+                                pressingKey = pressing,
                                 focus = focusSection == section.id,
                                 onFocused = { focusSection = null },
                                 onTitle = { title ->
@@ -902,6 +908,13 @@ internal fun HomeEditMode(
 
             // The lifted tile or section bar follows the finger.
             cardDrag?.let { drag ->
+                val lift = remember(drag.card.key) { Animatable(0f) }
+                LaunchedEffect(drag.card.key) {
+                    lift.animateTo(
+                        1f,
+                        spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow),
+                    )
+                }
                 val size = with(density) { drag.size.width.toDp() to drag.size.height.toDp() }
                 Box(
                     Modifier.offset {
@@ -910,10 +923,12 @@ internal fun HomeEditMode(
                         .size(size.first, size.second)
                         .zIndex(10f)
                         .graphicsLayer {
-                            scaleX = 1.05f
-                            scaleY = 1.05f
-                            rotationZ = -1.5f
-                            shadowElevation = 22.dp.toPx()
+                            // Lifts with a spring: grows, tilts and casts its shadow.
+                            val raised = lift.value
+                            scaleX = 1f + 0.05f * raised
+                            scaleY = 1f + 0.05f * raised
+                            rotationZ = -1.5f * raised
+                            shadowElevation = 22.dp.toPx() * raised
                             shape = RoundedCornerShape(32.dp)
                             clip = true
                         }
@@ -1179,6 +1194,7 @@ private fun EditSection(
     collapsed: Boolean,
     placeholder: Boolean,
     cardDrag: CardDrag?,
+    pressingKey: String?,
     focus: Boolean,
     onFocused: () -> Unit,
     onTitle: (String) -> Unit,
@@ -1340,6 +1356,7 @@ private fun EditSection(
                             entry = entry,
                             modifier = Modifier.weight(1f),
                             lifted = cardDrag?.card?.key == entry.key,
+                            pressing = pressingKey == entry.key,
                             title = title(entry),
                             available = cardAvailable(entry),
                             compact = compact,
@@ -1407,6 +1424,7 @@ private fun EditCard(
     entry: HomeLayoutCard,
     modifier: Modifier,
     lifted: Boolean,
+    pressing: Boolean,
     title: String?,
     available: Boolean,
     compact: Boolean,
@@ -1417,9 +1435,19 @@ private fun EditCard(
 ) {
     val shape = RoundedCornerShape(if (compact) 22.dp else 32.dp)
     val name = title ?: "Unavailable tile"
+    val sink by
+        animateFloatAsState(
+            if (pressing) 0.95f else 1f,
+            spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+            label = "Hold",
+        )
     Box(
         modifier
             .animatePlacement()
+            .graphicsLayer {
+                scaleX = sink
+                scaleY = sink
+            }
             .onGloballyPositioned { onBounds(it.boundsInRoot()) }
             .semantics(mergeDescendants = true) {
                 contentDescription = if (entry.visible) name else "$name, hidden"

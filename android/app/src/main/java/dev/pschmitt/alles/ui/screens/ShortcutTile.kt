@@ -1,5 +1,7 @@
 package dev.pschmitt.alles.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -89,8 +91,9 @@ internal fun DashboardTile(
 ) {
     var showMenu by remember { mutableStateOf(false) }
     ItemMenu(showMenu, { showMenu = false }, title, menu)
-    val background = Alles.slot(slot)
-    val content = Alles.onSlot(slot)
+    // A tile turning on or off fades to its new color instead of jumping.
+    val background by animateColorAsState(Alles.slot(slot), tween(300), label = "Tile color")
+    val content by animateColorAsState(Alles.onSlot(slot), tween(300), label = "Tile content")
     if (compact) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -98,13 +101,14 @@ internal fun DashboardTile(
                 Modifier.fillMaxWidth()
                     .height(72.dp)
                     .clip(RoundedCornerShape(22.dp))
-                    .background(background)
                     .pressable(
                         onClick = onClick,
                         label = title,
                         onLongClick =
                             onLongClick ?: if (menu.isNotEmpty()) ({ showMenu = true }) else null,
                     )
+                    // After pressable, so the whole tile springs in on a press.
+                    .background(background, RoundedCornerShape(22.dp))
                     .padding(horizontal = 12.dp),
         ) {
             if (leading != null) leading()
@@ -143,13 +147,14 @@ internal fun DashboardTile(
             Modifier.fillMaxWidth()
                 .height(if (wide) 132.dp else 150.dp)
                 .clip(RoundedCornerShape(32.dp))
-                .background(background)
                 .pressable(
                     onClick = onClick,
                     label = title,
                     onLongClick =
                         onLongClick ?: if (menu.isNotEmpty()) ({ showMenu = true }) else null,
                 )
+                // After pressable, so the whole tile springs in on a press.
+                .background(background, RoundedCornerShape(32.dp))
                 .padding(if (wide) 20.dp else 18.dp),
     ) {
         if (leading != null) leading()

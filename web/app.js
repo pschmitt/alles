@@ -3322,15 +3322,24 @@ function chatComposer(messages, active) {
     else picker.removeAttribute("capture");
     picker.click();
   };
-  const attach = iconButton("plus", "Attach", () => {
-    const box = attach.getBoundingClientRect();
+  // As in Signal: camera inside the field and a round + beside it while the
+  // field is empty; once there is something to send, + moves inside and Send
+  // takes the round button's place.
+  const touch = matchMedia("(pointer: coarse)").matches;
+  const attachMenu = anchor => {
+    const box = anchor.getBoundingClientRect();
     contextMenu(box.right, box.top, [
       {label: "Photo", icon: "camera", run: () => pick("image/*")},
-      ...(matchMedia("(pointer: coarse)").matches ? [{label: "Camera", icon: "camera", run: () => pick("image/*", "environment")}] : []),
+      ...(touch ? [{label: "Camera", icon: "camera", run: () => pick("image/*", "environment")}] : []),
       {label: "File", icon: "file", run: () => pick("")},
     ], "Attach", {above: true});
-  }, "icon-button attach");
+  };
+  const camera = iconButton("camera", touch ? "Take a photo" : "Add a photo",
+    () => pick("image/*", touch ? "environment" : undefined), "icon-button camera");
+  const attach = iconButton("plus", "Attach", () => attachMenu(attach), "icon-button attach");
   attach.setAttribute("aria-haspopup", "menu");
+  const attachRound = iconButton("plus", "Attach", () => attachMenu(attachRound), "attach-round");
+  attachRound.setAttribute("aria-haspopup", "menu");
   picker.onchange = () => {
     const files = [...draft.files, ...picker.files];
     picker.value = "";
@@ -3380,7 +3389,7 @@ function chatComposer(messages, active) {
     const ready = !!input.value.trim() || draft.files.length > 0;
     bar.classList.toggle("ready", ready);
     send.disabled = !ready || chatActive;
-    attach.disabled = chatActive;
+    attach.disabled = attachRound.disabled = camera.disabled = chatActive;
     if (CSS.supports("field-sizing", "content")) return;
     input.style.height = "auto";
     input.style.height = `${Math.min(input.scrollHeight, 192)}px`;
@@ -3393,8 +3402,8 @@ function chatComposer(messages, active) {
       if (!send.disabled) form.requestSubmit();
     }
   });
-  controls.append(picker, input, attach);
-  bar.append(controls, send);
+  controls.append(picker, input, camera, attach);
+  bar.append(controls, attachRound, send);
   form.append(selected, bar);
   showFiles();
   resize();

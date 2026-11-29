@@ -416,7 +416,13 @@ a.tile:active { transform: scale(.98); }
 .send-bar .attach svg.icon { width: 1.3rem; height: 1.3rem; }
 .send-bar .send { display: grid; place-items: center; flex: none; width: 2.5rem; height: 2.5rem; padding: 0; border: 0; border-radius: 50%; background: var(--lime); color: var(--ink); cursor: pointer; animation: pop-in .2s var(--ease-spring); }
 .send-bar .send:disabled { opacity: .5; cursor: progress; }
-.send-bar:not(.ready) .send { display: none; }
+.send-bar .camera { width: 2.1rem; height: 2.1rem; color: var(--soft); }
+.send-bar .camera svg.icon { width: 1.25rem; height: 1.25rem; }
+.send-bar .attach-round { display: grid; place-items: center; flex: none; width: 2.5rem; height: 2.5rem; padding: 0; border: 0; border-radius: 50%; background: var(--surface-top); color: var(--lime); cursor: pointer; }
+.send-bar .attach-round svg.icon { width: 1.35rem; height: 1.35rem; }
+/* Empty: camera inside, + beside. With something to send: + inside, Send beside. */
+.send-bar:not(.ready) :is(.send, .attach) { display: none; }
+.send-bar.ready :is(.attach-round, .camera) { display: none; }
 @keyframes pop-in { from { opacity: 0; transform: scale(.6); } }
 .composer:focus-within { border-color: var(--lime); box-shadow: 0 0 0 4px color-mix(in srgb, var(--lime) 12%, transparent); }
 .composer textarea { flex: 1; min-width: 0; min-height: 2.75rem; max-height: 12rem; padding: .65rem 0; border: 0; background: transparent; outline: none; resize: none; line-height: 1.45; field-sizing: content; }
@@ -1307,3 +1313,11 @@ video::cue { font: 500 clamp(1rem, 2.6vw, 1.6rem)/1.35 var(--body); color: #fff;
 .accent-swatch:hover { transform: scale(1.08); }
 .accent-swatch[aria-checked="true"] { box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--swatch); }
 .accent-swatch:disabled { opacity: .5; cursor: default; }
+
+/* ---------- Tile motion ---------- */
+.shortcut, .tile { transition: transform .3s var(--ease-spring), background .3s, color .3s, box-shadow .3s; }
+.shortcut:active, a.tile:active { transform: scale(.95); transition-duration: .12s; }
+@media (hover: hover) and (pointer: fine) {
+  .shortcut:hover, a.tile:hover { transform: translateY(-2px); box-shadow: 0 10px 24px rgb(0 0 0 / .35); }
+  .shortcut:active, a.tile:active { transform: scale(.95); box-shadow: none; }
+}

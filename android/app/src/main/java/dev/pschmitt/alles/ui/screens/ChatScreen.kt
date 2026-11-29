@@ -13,11 +13,12 @@ import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -694,8 +695,15 @@ private fun Composer(
                 }
             }
         }
-        // Signal-style send bar: a slim field with + inside, Send beside it only when there is
-        // something to send. Enter makes a line break.
+        val hasContent = text.isNotBlank() || files.isNotEmpty()
+        fun attach(choice: AttachChoice) =
+            when (choice) {
+                AttachChoice.Photo -> picker.launch(arrayOf("image/*"))
+                AttachChoice.Camera -> takePhoto()
+                AttachChoice.File -> picker.launch(arrayOf("*/*"))
+            }
+        // Signal-style send bar: a slim field with the camera (or + while typing) inside, and a
+        // round + beside it that turns into Send. Enter makes a line break.
         Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.fillMaxWidth()) {
             Row(
                 verticalAlignment = Alignment.Bottom,
@@ -734,63 +742,49 @@ private fun Composer(
                         }
                     },
                 )
-                Box {
-                    var attachMenu by remember { mutableStateOf(false) }
+                // As in Signal: the camera sits in the field until there is something to
+                // send, then + takes its place.
+                if (hasContent) {
+                    AttachButton(ready, round = false, onPick = ::attach)
+                } else {
                     IconButton(
-                        onClick = { attachMenu = true },
+                        onClick = { takePhoto() },
                         enabled = ready,
                         modifier = Modifier.size(36.dp),
                     ) {
-                        Icon(Icons.Rounded.Add, contentDescription = "Attach", tint = Alles.Lime)
-                    }
-                    DropdownMenu(attachMenu, { attachMenu = false }) {
-                        DropdownMenuItem(
-                            text = { Text("Photo") },
-                            leadingIcon = { Icon(Icons.Rounded.Image, null) },
-                            onClick = {
-                                attachMenu = false
-                                picker.launch(arrayOf("image/*"))
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Camera") },
-                            leadingIcon = { Icon(Icons.Rounded.PhotoCamera, null) },
-                            onClick = {
-                                attachMenu = false
-                                takePhoto()
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("File") },
-                            leadingIcon = { Icon(Icons.Rounded.AttachFile, null) },
-                            onClick = {
-                                attachMenu = false
-                                picker.launch(arrayOf("*/*"))
-                            },
+                        Icon(
+                            Icons.Rounded.PhotoCamera,
+                            contentDescription = "Take a photo",
+                            tint = Alles.TextSoft,
                         )
                     }
                 }
             }
-            AnimatedVisibility(
-                visible = text.isNotBlank() || files.isNotEmpty(),
-                enter = scaleIn() + fadeIn(),
-                exit = scaleOut() + fadeOut(),
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier =
-                        Modifier.padding(start = 8.dp)
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(if (canSend) Alles.Lime else Alles.Faint)
-                            .pressable(onClick = send, label = "Send", enabled = canSend),
-                ) {
-                    Icon(
-                        Icons.AutoMirrored.Rounded.Send,
-                        contentDescription = "Send",
-                        tint = Alles.Ink,
-                        modifier = Modifier.size(20.dp),
-                    )
+            Spacer(Modifier.width(8.dp))
+            // Beside the field: + while it is empty, Send once there is something to send.
+            AnimatedContent(
+                targetState = hasContent,
+                transitionSpec = { (scaleIn() + fadeIn()) togetherWith (scaleOut() + fadeOut()) },
+                label = "Send or attach",
+            ) { content ->
+                if (content) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier =
+                            Modifier.size(44.dp)
+                                .clip(CircleShape)
+                                .background(if (canSend) Alles.Lime else Alles.Faint)
+                                .pressable(onClick = send, label = "Send", enabled = canSend),
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.Send,
+                            contentDescription = "Send",
+                            tint = Alles.Ink,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                } else {
+                    AttachButton(ready, round = true, onPick = ::attach)
                 }
             }
         }
@@ -883,6 +877,57 @@ private fun shortDate(millis: Long): String {
 }
 
 // Yours in a dark tint of the accent (24 % over ink, as on the web), Hermes's in neutral grey.
+private enum class AttachChoice {
+    Photo,
+    Camera,
+    File,
+}
+
+/** + with its menu: inside the field (small) or as the round button beside it. */
+@Composable
+private fun AttachButton(enabled: Boolean, round: Boolean, onPick: (AttachChoice) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        if (round) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier =
+                    Modifier.size(44.dp)
+                        .clip(CircleShape)
+                        .background(Alles.SurfaceHigh)
+                        .pressable(onClick = { open = true }, label = "Attach", enabled = enabled),
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = null, tint = Alles.Lime)
+            }
+        } else {
+            IconButton(
+                onClick = { open = true },
+                enabled = enabled,
+                modifier = Modifier.size(36.dp),
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = "Attach", tint = Alles.Lime)
+            }
+        }
+        DropdownMenu(open, { open = false }) {
+            listOf(
+                    Triple(AttachChoice.Photo, "Photo", Icons.Rounded.Image),
+                    Triple(AttachChoice.Camera, "Camera", Icons.Rounded.PhotoCamera),
+                    Triple(AttachChoice.File, "File", Icons.Rounded.AttachFile),
+                )
+                .forEach { (choice, label, icon) ->
+                    DropdownMenuItem(
+                        text = { Text(label) },
+                        leadingIcon = { Icon(icon, null) },
+                        onClick = {
+                            open = false
+                            onPick(choice)
+                        },
+                    )
+                }
+        }
+    }
+}
+
 private val MineBubble: Color
     get() = lerp(Alles.Ink, Alles.Lime, 0.24f)
 
