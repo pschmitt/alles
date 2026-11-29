@@ -480,9 +480,9 @@ private fun Main(
                         openTaskId = openTaskId,
                         onOpenTask = { openTaskId = it },
                         onComplete = closeTask,
-                        onAdd = { text, groceries, sectionId ->
+                        onAdd = { text, groceries ->
                             if (!denied("tasks"))
-                                scope.launch { repository.addTask(text, groceries, sectionId) }
+                                scope.launch { repository.addTask(text, groceries) }
                         },
                         onPlaceGrocery = { taskId, sectionId, beforeTaskId ->
                             if (!denied("tasks")) {

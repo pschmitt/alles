@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.EventBusy
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Today
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -57,6 +58,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -96,7 +99,7 @@ fun TasksScreen(
     openTaskId: String?,
     onOpenTask: (String?) -> Unit,
     onComplete: (String) -> Unit,
-    onAdd: (String, Boolean, String?) -> Unit,
+    onAdd: (String, Boolean) -> Unit,
     onPlaceGrocery: (String, String?, String?) -> Unit,
     onMessage: (String) -> Unit,
     onChanged: () -> Unit,
@@ -160,8 +163,10 @@ fun TasksScreen(
             )
         }
         val section =
-            sectionNames.keys.firstOrNull { groceryHeaderKey(it) == id || groceryAddKey(it) == id }
-        if (id != groceryHeaderKey(section) && id != groceryAddKey(section)) return null
+            sectionNames.keys.firstOrNull {
+                groceryHeaderKey(it) == id || groceryFooterKey(it) == id
+            }
+        if (id != groceryHeaderKey(section) && id != groceryFooterKey(section)) return null
         val before =
             if (id == groceryHeaderKey(section)) {
                 rootItems[section].orEmpty().firstOrNull { it.id != draggingId }?.id
@@ -305,6 +310,7 @@ fun TasksScreen(
     val (overdue, due) = tasks.partition { (it.due?.date?.take(10) ?: today) < today }
     val done = tasks.count { it.id in state.pendingTaskIds }
     var adding by rememberSaveable { mutableStateOf(false) }
+    var addGrocery by rememberSaveable { mutableStateOf(true) }
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
@@ -430,13 +436,6 @@ fun TasksScreen(
                         if (section != null) {
                             SectionLabel(heading, modifier = Modifier.padding(top = 12.dp))
                         }
-                        if (section == null && !readOnly) {
-                            QuickAdd(
-                                onSubmit = { onAdd(it, true, null) },
-                                placeholder = "Add a grocery item",
-                                maxLength = 500,
-                            )
-                        }
                     }
                     items(groceriesBySection[section].orEmpty(), key = { it.id }) { task ->
                         val canMove = !readOnly && task.id in itemSections
@@ -457,24 +456,9 @@ fun TasksScreen(
                             onMenuDismiss = { rowMenu = null },
                         )
                     }
-                    item(key = groceryAddKey(section)) {
+                    item(key = groceryFooterKey(section)) {
                         if (drop?.section == section && drop?.before == null && drop != null) {
                             GroceryDropLine()
-                        }
-                        if (section != null && !readOnly) {
-                            var addingHere by rememberSaveable { mutableStateOf(false) }
-                            if (addingHere) {
-                                QuickAdd(
-                                    onSubmit = {
-                                        onAdd(it, true, section)
-                                        addingHere = false
-                                    },
-                                    placeholder = "Add a grocery item",
-                                    maxLength = 500,
-                                )
-                            } else {
-                                TextButton(onClick = { addingHere = true }) { Text("Add item") }
-                            }
                         }
                         Spacer(Modifier.height(4.dp))
                     }
@@ -552,10 +536,41 @@ fun TasksScreen(
             )
         }
 
-        if (!readOnly && !groceriesOnly && adding) {
+        if (!readOnly && groceries != null && adding) {
+            val focus = remember { FocusRequester() }
+            AlertDialog(
+                onDismissRequest = { adding = false },
+                title = { Text(if (addGrocery) "Add grocery item" else "Add task") },
+                text = {
+                    QuickAdd(
+                        onSubmit = {
+                            onAdd(it, addGrocery)
+                            adding = false
+                        },
+                        modifier = Modifier.focusRequester(focus),
+                        placeholder =
+                            if (addGrocery) "Add a grocery item"
+                            else "Buy filters tomorrow 9am #Home",
+                        maxLength = if (addGrocery) 500 else 2000,
+                    )
+                    LaunchedEffect(Unit) { focus.requestFocus() }
+                },
+                confirmButton = {
+                    if (!groceriesOnly) {
+                        TextButton(onClick = { addGrocery = !addGrocery }) {
+                            Text(
+                                if (addGrocery) "Add a task instead"
+                                else "Add a grocery item instead"
+                            )
+                        }
+                    }
+                },
+                dismissButton = { TextButton(onClick = { adding = false }) { Text("Cancel") } },
+            )
+        } else if (!readOnly && !groceriesOnly && adding) {
             QuickAdd(
                 onSubmit = {
-                    onAdd(it, false, null)
+                    onAdd(it, false)
                     adding = false
                 },
                 modifier =
@@ -564,7 +579,8 @@ fun TasksScreen(
                         .imePadding()
                         .padding(start = 20.dp, end = 20.dp, bottom = 100.dp),
             )
-        } else if (!readOnly && !groceriesOnly) {
+        } else if (!readOnly && (groceries != null || !groceriesOnly)) {
+            val label = if (groceries != null) "Add grocery item" else "Add task"
             Box(
                 contentAlignment = Alignment.Center,
                 modifier =
@@ -574,11 +590,17 @@ fun TasksScreen(
                         .size(68.dp)
                         .clip(RoundedCornerShape(24.dp))
                         .background(Alles.Lime)
-                        .pressable(onClick = { adding = true }, label = "Add task"),
+                        .pressable(
+                            onClick = {
+                                addGrocery = groceries != null
+                                adding = true
+                            },
+                            label = label,
+                        ),
             ) {
                 Icon(
                     Icons.Rounded.Add,
-                    contentDescription = "Add task",
+                    contentDescription = null,
                     tint = Alles.Ink,
                     modifier = Modifier.size(30.dp),
                 )
@@ -609,7 +631,7 @@ private data class GroceryDrop(val section: String?, val before: String?)
 
 private fun groceryHeaderKey(section: String?) = "grocery-header-${section.orEmpty()}"
 
-private fun groceryAddKey(section: String?) = "grocery-add-${section.orEmpty()}"
+private fun groceryFooterKey(section: String?) = "grocery-footer-${section.orEmpty()}"
 
 @Composable
 private fun GroceryDropLine() {
