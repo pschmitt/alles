@@ -134,6 +134,7 @@ pub async fn build(state: &AppState, username: &str) -> ApiResult<Snapshot> {
     };
     let briefing = crate::briefing::build(state, username, &tasks).await;
     let visible_tabs = crate::access::visible(state, username, tabs);
+    let merged_dashboard = profile.profile.merged_dashboard();
     let mut shortcuts = Vec::new();
     for shortcut in profile
         .profile
@@ -168,7 +169,6 @@ pub async fn build(state: &AppState, username: &str) -> ApiResult<Snapshot> {
         },
         hermes: state.hermes_for(username).is_some(),
     };
-    let merged_dashboard = profile.profile.merged_dashboard();
     Ok(Snapshot {
         user: me_for(state, username).await?,
         briefing,
