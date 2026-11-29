@@ -13,13 +13,16 @@ start the download again from the scene's info.
 
 ## Android biometric locks
 
-In **Settings → Privacy**, turn on **Require biometrics for Stash** or
-**Require biometrics for Admin** independently. The switches are off by
-default and apply to the current Android device. Changing either switch
-requires a biometric enrolled on that device. The app locks both protected
-sections again when it goes into the background. Protected screens are
-excluded from screenshots and task previews. A protected Stash video stays
-in the app when you leave playback.
+In **Settings → Privacy**, use **Lock Stash** or **Lock Admin** independently.
+Set an **Alles PIN** of 6 to 12 digits to unlock either tab without biometrics.
+If you've already locked a tab with biometrics, confirm with biometrics before
+setting your first PIN. Changing the PIN requires the current PIN.
+
+These locks are off by default and apply to the current Android device. The
+app relocks protected sections when it goes into the background. Screenshots
+and task previews omit protected content. Protected Stash videos stay inside
+Alles during playback.
+
 
 ## Server configuration
 

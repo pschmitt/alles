@@ -45,6 +45,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -73,11 +74,12 @@ import dev.pschmitt.alles.net.Me
 import dev.pschmitt.alles.net.Profile
 import dev.pschmitt.alles.sync.LocationSharing
 import dev.pschmitt.alles.sync.SyncWorker
+import dev.pschmitt.alles.ui.PrivatePinDialog
+import dev.pschmitt.alles.ui.PrivateTabs
 import dev.pschmitt.alles.ui.components.AvatarEditor
 import dev.pschmitt.alles.ui.components.SectionLabel
 import dev.pschmitt.alles.ui.components.TabsCard
 import dev.pschmitt.alles.ui.components.pressable
-import dev.pschmitt.alles.ui.PrivateTabs
 import dev.pschmitt.alles.ui.theme.Alles
 import dev.pschmitt.alles.update.UpdateDialog
 import kotlinx.coroutines.launch
@@ -334,13 +336,23 @@ fun SettingsScreen(
     }
 }
 
+private sealed interface PrivacyAction {
+    data object EditPin : PrivacyAction
+
+    data object RemovePin : PrivacyAction
+
+    data class SetLock(val section: PrivateTabs.Section, val enabled: Boolean) : PrivacyAction
+}
+
 @Composable
 private fun PrivateTabSettings(showStash: Boolean, onMessage: (String) -> Unit) {
     val context = LocalContext.current
     val locks = AllesApplication.from(context).privateTabs
     val required by locks.required.collectAsStateWithLifecycle()
+    val hasPin by locks.hasPin.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
+    var action by remember { mutableStateOf<PrivacyAction?>(null) }
     Card {
         for (section in PrivateTabs.Section.entries) {
             if (section == PrivateTabs.Section.Stash && !showStash) continue
@@ -348,23 +360,78 @@ private fun PrivateTabSettings(showStash: Boolean, onMessage: (String) -> Unit) 
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Require biometrics for ${section.label}", Modifier.weight(1f))
+                Text("Lock ${section.label}", Modifier.weight(1f))
                 Switch(
                     checked = section in required,
                     enabled = !busy,
                     onCheckedChange = { enabled ->
-                        busy = true
-                        scope.launch {
-                            try {
-                                locks.setRequired(context, section, enabled)?.let(onMessage)
-                            } finally {
-                                busy = false
+                        if (hasPin) {
+                            action = PrivacyAction.SetLock(section, enabled)
+                        } else {
+                            busy = true
+                            scope.launch {
+                                try {
+                                    locks.setRequired(context, section, enabled)?.let(onMessage)
+                                } finally {
+                                    busy = false
+                                }
                             }
                         }
                     },
                 )
             }
         }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp)) {
+            Text("Use biometrics or your Alles PIN to unlock protected tabs.")
+            TextButton(onClick = { action = PrivacyAction.EditPin }, enabled = !busy) {
+                Text(if (hasPin) "Change Alles PIN" else "Set Alles PIN")
+            }
+            if (hasPin) {
+                TextButton(onClick = { action = PrivacyAction.RemovePin }, enabled = !busy) {
+                    Text("Remove Alles PIN")
+                }
+            }
+        }
+    }
+    val dismiss = { action = null }
+    when (val currentAction = action) {
+        PrivacyAction.EditPin ->
+            PrivatePinDialog(
+                title = if (hasPin) "Change Alles PIN" else "Set Alles PIN",
+                currentRequired = hasPin,
+                newRequired = true,
+                action = "Save",
+                onDismiss = dismiss,
+                submit = { current, new -> locks.setPin(context, current, new) },
+            )
+        PrivacyAction.RemovePin ->
+            PrivatePinDialog(
+                title = "Remove Alles PIN",
+                currentRequired = true,
+                newRequired = false,
+                action = "Remove",
+                onDismiss = dismiss,
+                submit = { current, _ -> locks.setPin(context, current, "") },
+            )
+        is PrivacyAction.SetLock ->
+            PrivatePinDialog(
+                title =
+                    if (currentAction.enabled) "Lock ${currentAction.section.label}"
+                    else "Turn off ${currentAction.section.label} lock",
+                currentRequired = true,
+                newRequired = false,
+                action = "Confirm",
+                onDismiss = dismiss,
+                submit = { current, _ ->
+                    locks.setRequired(
+                        context,
+                        currentAction.section,
+                        currentAction.enabled,
+                        current,
+                    )
+                },
+            )
+        null -> Unit
     }
 }
 
