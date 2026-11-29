@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use axum::extract::{FromRequest, Multipart, Request};
 use base64::{Engine, engine::general_purpose::STANDARD};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -63,15 +63,10 @@ impl AttachmentBatch {
         if self.files.len() >= MAX_FILES {
             return Err(ApiError::BadRequest("Attach up to 4 files.".into()));
         }
-        let index = self.files.len() + 1;
-        let extension = name.rsplit_once('.').map(|(_, ext)| ext).filter(|ext| {
-            !ext.is_empty() && ext.len() <= 12 && ext.bytes().all(|b| b.is_ascii_alphanumeric())
-        });
-        let filename = match extension {
-            Some(ext) => format!("{index}.{}", ext.to_ascii_lowercase()),
-            None => index.to_string(),
-        };
-        let path = self.directory.path().join(filename);
+        let path = self
+            .directory
+            .path()
+            .join(stored_name(self.files.len(), name));
         let file = tokio::fs::File::create_new(&path).await.map_err(internal)?;
         self.files.push((name.to_owned(), path));
         Ok(file)
@@ -133,6 +128,152 @@ impl AttachmentBatch {
 
     pub(crate) fn keep(self) {
         let _ = self.directory.keep();
+    }
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Attachment {
+    pub name: String,
+    #[serde(default)]
+    pub preview: bool,
+}
+
+impl Attachment {
+    pub(crate) fn stored_path(
+        &self,
+        root: &Path,
+        directory: &str,
+        index: usize,
+    ) -> Option<PathBuf> {
+        let nonce = directory.strip_prefix("chat-")?;
+        if nonce.is_empty() || !nonce.bytes().all(|value| value.is_ascii_alphanumeric()) {
+            return None;
+        }
+        Some(root.join(directory).join(stored_name(index, &self.name)))
+    }
+
+    fn extension(&self) -> &str {
+        self.name.rsplit_once('.').map_or("", |(_, ext)| ext)
+    }
+
+    fn image_type(&self) -> Option<(&'static str, &'static str)> {
+        match self.extension().to_ascii_lowercase().as_str() {
+            "png" => Some(("png", "image/png")),
+            "jpg" | "jpeg" => Some(("jpeg", "image/jpeg")),
+            "gif" => Some(("gif", "image/gif")),
+            "webp" => Some(("webp", "image/webp")),
+            "avif" => Some(("avif", "image/avif")),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn content_type(&self, bytes: &[u8]) -> &'static str {
+        match self.image_type() {
+            Some(("png", mime)) if bytes.starts_with(b"\x89PNG\r\n\x1a\n") => mime,
+            Some(("jpeg", mime)) if bytes.starts_with(b"\xff\xd8\xff") => mime,
+            Some(("gif", mime)) if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") => {
+                mime
+            }
+            Some(("webp", mime))
+                if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") =>
+            {
+                mime
+            }
+            Some(("avif", mime)) if bytes.get(4..12) == Some(b"ftypavif") => mime,
+            _ if self.extension().eq_ignore_ascii_case("pdf") && bytes.starts_with(b"%PDF-") => {
+                "application/pdf"
+            }
+            _ => "application/octet-stream",
+        }
+    }
+
+    pub(crate) async fn thumbnail(&self, path: &Path) -> ApiResult<Vec<u8>> {
+        static DECODERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+        let (format, _) = self.image_type().ok_or(ApiError::NotFound)?;
+        let decode = async {
+            let _permit = DECODERS
+                .acquire()
+                .await
+                .expect("decoder semaphore is never closed");
+            tokio::process::Command::new("magick")
+                .args([
+                    "-limit",
+                    "thread",
+                    "1",
+                    "-limit",
+                    "width",
+                    "32KP",
+                    "-limit",
+                    "height",
+                    "32KP",
+                    "-limit",
+                    "memory",
+                    "96MiB",
+                    "-limit",
+                    "map",
+                    "128MiB",
+                    "-limit",
+                    "disk",
+                    "256MiB",
+                    &format!("{format}:{}[0]", path.display()),
+                    "-auto-orient",
+                    "-thumbnail",
+                    "192x192^",
+                    "-gravity",
+                    "center",
+                    "-extent",
+                    "192x192",
+                    "-background",
+                    "white",
+                    "-alpha",
+                    "remove",
+                    "-strip",
+                    "-quality",
+                    "82",
+                    "jpeg:-",
+                ])
+                .stdin(Stdio::null())
+                .stderr(Stdio::null())
+                .kill_on_drop(true)
+                .output()
+                .await
+        };
+        let output = tokio::time::timeout(Duration::from_secs(6), decode)
+            .await
+            .map_err(|_| ApiError::NotFound)?
+            .map_err(internal)?;
+        if !output.status.success() || output.stdout.is_empty() {
+            return Err(ApiError::NotFound);
+        }
+        Ok(output.stdout)
+    }
+}
+
+pub(crate) fn original_attachments(prompt: &str) -> Vec<Attachment> {
+    let Ok(Value::String(text)) = serde_json::from_str::<Value>(prompt) else {
+        return Vec::new();
+    };
+    // Original uploads are the final JSON line of the stored Hermes turn.
+    let Some(last) = text.lines().next_back() else {
+        return Vec::new();
+    };
+    let Ok(mut files) = serde_json::from_str::<Vec<Attachment>>(last) else {
+        return Vec::new();
+    };
+    for file in &mut files {
+        file.preview = file.image_type().is_some();
+    }
+    files
+}
+
+fn stored_name(index: usize, name: &str) -> String {
+    let extension = name.rsplit_once('.').map(|(_, ext)| ext).filter(|ext| {
+        !ext.is_empty() && ext.len() <= 12 && ext.bytes().all(|b| b.is_ascii_alphanumeric())
+    });
+    match extension {
+        Some(ext) => format!("{}.{ext}", index + 1).to_ascii_lowercase(),
+        None => (index + 1).to_string(),
     }
 }
 

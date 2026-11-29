@@ -1,3 +1,5 @@
+import markdownit from "/vendor/markdown-it/markdown-it.min.mjs";
+
 const $ = selector => document.querySelector(selector);
 const node = (tag, text, className) => {
   const result = document.createElement(tag);
@@ -2140,6 +2142,22 @@ function commentView(comment) {
 }
 
 /* ---------- Chat ---------- */
+const chatMarkdown = markdownit({html: false, linkify: true});
+chatMarkdown.renderer.rules.image = (tokens, index) => chatMarkdown.utils.escapeHtml(tokens[index].content);
+const chatThumbnailLoads = new WeakMap();
+let chatThumbnailObserver;
+
+function observeChatThumbnail(element, load) {
+  chatThumbnailLoads.set(element, load);
+  chatThumbnailObserver?.observe(element);
+}
+
+function loadChatThumbnail(element) {
+  const load = chatThumbnailLoads.get(element);
+  chatThumbnailLoads.delete(element);
+  if (load) void load().catch(() => {});
+}
+
 async function readSse(response, signal, receive) {
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";
@@ -2179,6 +2197,14 @@ async function renderChat() {
   if (data) drawChat(data);
 }
 function drawChat({active, conversations, items}) {
+  chatThumbnailObserver?.disconnect();
+  chatThumbnailObserver = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      chatThumbnailObserver.unobserve(entry.target);
+      loadChatThumbnail(entry.target);
+    }
+  }, {rootMargin: "120px"});
   const content = $("#view");
   const previous = content.querySelector(".chat");
   const listScroll = previous?.querySelector(".conversations")?.scrollTop ?? 0;
@@ -2252,7 +2278,7 @@ function drawChat({active, conversations, items}) {
   }
   const messages = node("div", null, "messages");
   messages.setAttribute("aria-live", "polite");
-  for (const item of items) messages.append(chatMessage(item.content, item.role));
+  for (const item of items) messages.append(chatMessage(item.content, item.role, false, item));
   if (!items.length) {
     const hello = node("div", null, "thread-empty");
     const logo = node("img", null, "hermes-logo");
@@ -2322,6 +2348,77 @@ function uploadResponse(url, {method, headers, body, onUpload}) {
   });
 }
 
+function chatAttachmentPath(message, index) {
+  return `/chat/conversations/${encodeURIComponent(message.conversationId)}/messages/${encodeURIComponent(message.id)}/attachments/${index}`;
+}
+
+function attachmentCaption(content, files) {
+  const label = `Attachments: ${files.map(file => file.name).join(", ")}`;
+  if (content === label) return "";
+  return content.endsWith(`\n\n${label}`) ? content.slice(0, -label.length - 2) : content;
+}
+
+async function openChatAttachment(path, file) {
+  const inline = file.preview || /\.pdf$/i.test(file.name);
+  const tab = inline ? window.open("about:blank", "_blank") : null;
+  if (tab) {
+    tab.opener = null;
+    tab.document.title = file.name;
+    tab.document.body.textContent = "Opening attachment…";
+  }
+  try {
+    const response = await api(path);
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    if (tab && (blob.type.startsWith("image/") || blob.type === "application/pdf")) {
+      tab.location.replace(url);
+    } else {
+      tab?.close();
+      const download = node("a");
+      download.href = url;
+      download.download = file.name;
+      download.click();
+    }
+  } catch (error) {
+    tab?.close();
+    if (error.status === 404) throw new Error("This attachment is no longer available.");
+    throw error;
+  }
+}
+
+function sentChatAttachments(message, pendingFiles) {
+  const chips = node("div", null, "sent-chat-attachments");
+  message.attachments.forEach((file, index) => {
+    const path = chatAttachmentPath(message, index);
+    const chip = node("button", null, "chat-attachment sent-chat-attachment");
+    chip.type = "button";
+    chip.setAttribute("aria-label", `Open ${file.name}`);
+    chip.onclick = () => void run(() => openChatAttachment(path, file), chip);
+    const preview = chatAttachmentPreview(pendingFiles?.[index] ?? {name: file.name, type: ""}, !pendingFiles);
+    if (!pendingFiles && file.preview) {
+      observeChatThumbnail(preview, async () => {
+        const response = await api(`${path}?thumbnail=true`);
+        const blob = await response.blob();
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (!preview.isConnected) return;
+          const image = node("img");
+          image.alt = "";
+          image.src = reader.result;
+          preview.replaceChildren(image);
+        };
+        reader.readAsDataURL(blob);
+      });
+    }
+    const name = node("span", file.name, "chat-attachment-name");
+    name.title = file.name;
+    chip.append(preview, name);
+    chips.append(chip);
+  });
+  return chips;
+}
+
 const chatThumbnails = new WeakMap();
 let thumbnailQueue = Promise.resolve();
 
@@ -2337,7 +2434,7 @@ async function chatThumbnail(file) {
   } finally { bitmap.close(); }
 }
 
-function chatAttachmentPreview(file) {
+function chatAttachmentPreview(file, skipDecode = false) {
   const preview = node("span", null, "chat-attachment-preview");
   preview.setAttribute("aria-hidden", "true");
   const ext = file.name.split(".").at(-1).toLowerCase();
@@ -2348,7 +2445,7 @@ function chatAttachmentPreview(file) {
     preview.append(icon(["csv", "tsv", "xls", "xlsx", "ods"].includes(ext) ? "table"
       : ["zip", "rar", "7z", "tar", "gz"].includes(ext) ? "archive" : "file"));
   }
-  if (file.type.startsWith("image/") || /^(avif|bmp|gif|heic|heif|jpe?g|png|webp)$/.test(ext)) {
+  if (!skipDecode && (file.type.startsWith("image/") || /^(avif|bmp|gif|heic|heif|jpe?g|png|webp)$/.test(ext))) {
     if (!chatThumbnails.has(file)) {
       // Decode one full source image at a time and retain only the small preview.
       thumbnailQueue = thumbnailQueue.then(() => chatThumbnail(file)).catch(() => null);
@@ -2478,6 +2575,8 @@ function chatComposer(messages, active) {
       const messageId = draft.messageId ??= crypto.randomUUID();
       const files = [...draft.files];
       let reply;
+      let replyFrame;
+      let replyText = "";
       if (files.length) setUploadProgress(null);
       showFiles();
       resize();
@@ -2503,24 +2602,43 @@ function chatComposer(messages, active) {
         messages.querySelector(".thread-empty")?.remove();
         const names = files.map(file => file.name.trim()).join(", ");
         const display = names ? [content, `Attachments: ${names}`].filter(Boolean).join("\n\n") : content;
-        messages.append(chatMessage(display, "user", true));
+        const sent = {conversationId: current, id: messageId, attachments: files.map(file => ({
+          name: file.name.trim(),
+          preview: file.type.startsWith("image/"),
+        }))};
+        messages.append(chatMessage(display, "user", true, sent, files));
         reply = chatMessage("", "assistant", true);
         reply.classList.add("streaming");
         messages.append(reply);
         messages.scrollTop = messages.scrollHeight;
         let completed = false;
         await readSse(response, null, event => {
-          if (event.type === "delta") reply.textContent += event.text;
-          if (event.type === "done") { reply.textContent = event.message.content; completed = true; }
-          if (event.type === "error") throw new Error(event.error);
           const nearBottom = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 120;
-          if (nearBottom) messages.scrollTop = messages.scrollHeight;
+          if (event.type === "delta") {
+            replyText += event.text;
+            replyFrame ??= requestAnimationFrame(() => {
+              replyFrame = undefined;
+              renderChatReply(reply, replyText);
+              if (nearBottom) messages.scrollTop = messages.scrollHeight;
+            });
+          }
+          if (event.type === "done") {
+            if (replyFrame !== undefined) cancelAnimationFrame(replyFrame);
+            replyFrame = undefined;
+            replyText = event.message.content;
+            renderChatReply(reply, replyText);
+            completed = true;
+          }
+          if (event.type === "error") throw new Error(event.error);
+          if (event.type === "done" && nearBottom) messages.scrollTop = messages.scrollHeight;
         });
         if (!completed) throw new Error("The reply ended early. Reopen this conversation to reload it.");
         reply.classList.remove("streaming");
       } catch (error) {
+        if (replyFrame !== undefined) cancelAnimationFrame(replyFrame);
         reply?.classList.remove("streaming");
-        if (reply && !reply.textContent) reply.remove();
+        if (reply && replyText) renderChatReply(reply, replyText);
+        else reply?.remove();
         if (error.status >= 400 && error.status < 500 && error.status !== 429) delete draft.messageId;
         throw error;
       } finally {
@@ -2536,9 +2654,22 @@ function chatComposer(messages, active) {
   };
   return form;
 }
-function chatMessage(content, role, fresh = false) {
-  const message = node("div", content, `message${fresh ? " new" : ""}`);
+function renderChatReply(message, content) {
+  message.innerHTML = chatMarkdown.render(content);
+}
+
+function chatMessage(content, role, fresh = false, item, pendingFiles) {
+  const message = node("div", null, `message${fresh ? " new" : ""}`);
   message.dataset.role = role;
+  if (role === "assistant") {
+    renderChatReply(message, content);
+  } else if (item?.attachments?.length) {
+    const caption = attachmentCaption(content, item.attachments);
+    if (caption) message.append(node("div", caption));
+    message.append(sentChatAttachments(item, pendingFiles));
+  } else {
+    message.textContent = content;
+  }
   return message;
 }
 

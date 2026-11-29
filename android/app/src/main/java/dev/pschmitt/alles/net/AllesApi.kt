@@ -1,6 +1,7 @@
 package dev.pschmitt.alles.net
 
 import dev.pschmitt.alles.data.SessionStore
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
@@ -375,6 +376,51 @@ class AllesApi(private val session: SessionStore) {
 
     suspend fun messages(conversationId: String): List<ChatMessage> =
         get("/api/v1/chat/conversations/$conversationId/messages")
+
+    private fun chatAttachmentRequest(
+        conversation: String,
+        message: String,
+        index: Int,
+        thumbnail: Boolean,
+    ): Request =
+        Request.Builder()
+            .url(
+                url(
+                    "/api/v1/chat/conversations/$conversation/messages/$message/attachments/$index" +
+                        if (thumbnail) "?thumbnail=true" else ""
+                )
+            )
+            .build()
+
+    suspend fun chatThumbnail(conversation: String, message: String, index: Int): ByteArray =
+        execute(chatAttachmentRequest(conversation, message, index, thumbnail = true)).use {
+            response ->
+            if (!response.isSuccessful) throw ApiException(response.code, "Preview unavailable.")
+            withContext(Dispatchers.IO) {
+                val source = response.body.source()
+                if (source.request(512 * 1024 + 1L)) throw IOException("Preview is too large.")
+                source.readByteArray()
+            }
+        }
+
+    suspend fun downloadChatAttachment(
+        conversation: String,
+        message: String,
+        index: Int,
+        target: File,
+    ): String =
+        execute(chatAttachmentRequest(conversation, message, index, thumbnail = false)).use {
+            response ->
+            if (!response.isSuccessful)
+                throw ApiException(response.code, "This attachment is unavailable.")
+            withContext(Dispatchers.IO) {
+                target.outputStream().use { output ->
+                    response.body.byteStream().use { it.copyTo(output) }
+                }
+            }
+            response.body.contentType()?.let { "${it.type}/${it.subtype}" }
+                ?: "application/octet-stream"
+        }
 
     suspend fun vapid(): Vapid = get("/api/v1/push/vapid")
 

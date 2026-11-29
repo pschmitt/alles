@@ -414,6 +414,20 @@ a.tile:active { transform: scale(.98); }
 .chat-attachment-preview[data-type="pdf"] > .icon { align-self: start; margin-top: .14rem; }
 .chat-attachment-badge { align-self: end; margin-bottom: .13rem; font-size: .47rem; font-weight: 800; line-height: 1; }
 .chat-attachment-preview > * { grid-area: 1 / 1; }
+.sent-chat-attachments { display: flex; flex-wrap: wrap; gap: .35rem; }
+.message > div:first-child:not(.sent-chat-attachments) + .sent-chat-attachments { margin-top: .55rem; }
+.sent-chat-attachment { padding: .3rem .6rem .3rem .3rem; color: var(--ink); background: rgb(0 0 0 / .08); border-color: rgb(0 0 0 / .22); cursor: pointer; text-align: start; }
+.sent-chat-attachment:hover { background: rgb(0 0 0 / .15); }
+.message[data-role="assistant"] { white-space: normal; min-width: 0; }
+.message[data-role="assistant"] > :first-child { margin-top: 0; }
+.message[data-role="assistant"] > :last-child { margin-bottom: 0; }
+.message[data-role="assistant"] p, .message[data-role="assistant"] ul, .message[data-role="assistant"] ol { margin-block: .45rem; }
+.message[data-role="assistant"] pre { overflow: auto; white-space: pre; overflow-wrap: normal; padding: .65rem .75rem; border-radius: .65rem; background: var(--ink); font-size: .85em; }
+.message[data-role="assistant"] :not(pre) > code { padding: .12em .25em; border-radius: .25em; background: var(--ink); }
+.message[data-role="assistant"] a { text-decoration: underline; }
+.message[data-role="assistant"] blockquote { margin-inline: 0; padding-inline-start: .75rem; border-inline-start: 2px solid var(--outline); }
+.message[data-role="assistant"] table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
+.message[data-role="assistant"] :is(th, td) { border: 1px solid var(--outline); padding: .25rem .5rem; }
 .chat-attachment > .icon-button { flex-shrink: 0; }
 .chat-upload:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .7rem; margin: .45rem .9rem 0; color: var(--muted); font-size: .8rem; }
 .chat-upload > progress { max-width: 100%; height: .45rem; accent-color: var(--lime); }

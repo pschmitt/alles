@@ -44,8 +44,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.pschmitt.alles.AllesApplication
-import dev.pschmitt.alles.data.MediaDownloads
+import dev.pschmitt.alles.SharedChatDraft
 import dev.pschmitt.alles.data.AppState
+import dev.pschmitt.alles.data.MediaDownloads
 import dev.pschmitt.alles.data.Repository
 import dev.pschmitt.alles.net.TvItem
 import dev.pschmitt.alles.net.canWrite
@@ -62,9 +63,9 @@ import dev.pschmitt.alles.ui.screens.AdminScreen
 import dev.pschmitt.alles.ui.screens.ChatScreen
 import dev.pschmitt.alles.ui.screens.SettingsScreen
 import dev.pschmitt.alles.ui.screens.SignInScreen
+import dev.pschmitt.alles.ui.screens.StashScreen
 import dev.pschmitt.alles.ui.screens.TasksScreen
 import dev.pschmitt.alles.ui.screens.TodayScreen
-import dev.pschmitt.alles.ui.screens.StashScreen
 import dev.pschmitt.alles.ui.screens.TvScreen
 import dev.pschmitt.alles.ui.theme.Alles
 import kotlinx.coroutines.CancellationException
@@ -78,6 +79,7 @@ fun AllesRoot(
     repository: Repository,
     deepLink: MutableStateFlow<Uri?>,
     signInError: MutableStateFlow<String?>,
+    sharedChatDraft: MutableStateFlow<SharedChatDraft?>,
     onSignIn: () -> Unit,
     onNotificationMode: (direct: Boolean) -> Unit,
 ) {
@@ -141,6 +143,7 @@ fun AllesRoot(
                 deepLink,
                 onNotificationMode,
                 onEndSession = { scope.launch { repository.signOut() } },
+                sharedChatDraft = sharedChatDraft,
                 onImpersonate = { username ->
                     val result = repository.api.impersonate(username)
                     app.impersonation.value = repository.impersonated(result)
@@ -157,6 +160,7 @@ private fun Main(
     onNotificationMode: (direct: Boolean) -> Unit,
     onEndSession: () -> Unit,
     onImpersonate: suspend (String) -> Unit,
+    sharedChatDraft: MutableStateFlow<SharedChatDraft?>? = null,
 ) {
     val state by
         repository.state.collectAsStateWithLifecycle(
@@ -169,8 +173,10 @@ private fun Main(
     val privateTabs = AllesApplication.from(LocalContext.current).privateTabs
     val required by privateTabs.required.collectAsStateWithLifecycle()
     val unlocked by privateTabs.unlocked.collectAsStateWithLifecycle()
-    val adminLocked = PrivateTabs.Section.Admin in required && PrivateTabs.Section.Admin !in unlocked
-    val stashLocked = PrivateTabs.Section.Stash in required && PrivateTabs.Section.Stash !in unlocked
+    val adminLocked =
+        PrivateTabs.Section.Admin in required && PrivateTabs.Section.Admin !in unlocked
+    val stashLocked =
+        PrivateTabs.Section.Stash in required && PrivateTabs.Section.Stash !in unlocked
     ProtectPrivateContent(
         (tab == Tab.Admin && PrivateTabs.Section.Admin in required) ||
             (tab == Tab.Stash && PrivateTabs.Section.Stash in required)
@@ -197,6 +203,10 @@ private fun Main(
                 else -> snapshot == null || snapshot.tabInfo(it.route)?.hidden == false
             }
         }
+    val emptyShare = remember { MutableStateFlow<SharedChatDraft?>(null) }
+    val share by (sharedChatDraft ?: emptyShare).collectAsStateWithLifecycle()
+    var sharedConversation by rememberSaveable { mutableStateOf<String?>(null) }
+    var sharedFiles by rememberSaveable { mutableStateOf(arrayListOf<Uri>()) }
     // A read-only tab shows the reason instead of doing the thing (web/app.js `enqueue`).
     fun denied(tab: String): Boolean {
         if (!snapshot.readOnly(tab)) return false
@@ -231,6 +241,25 @@ private fun Main(
     var openTaskId by rememberSaveable { mutableStateOf<String?>(null) }
     var showPalette by rememberSaveable { mutableStateOf(false) }
     var notificationLinkTarget by remember { mutableStateOf<((String) -> Unit)?>(null) }
+    LaunchedEffect(share, snapshot) {
+        val draft = share ?: return@LaunchedEffect
+        val currentSnapshot = snapshot ?: return@LaunchedEffect
+        if (currentSnapshot.canWrite("chat") && Tab.Chat in visibleTabs) {
+            sharedConversation = draft.conversationId
+            sharedFiles = ArrayList(draft.uris)
+            showSettings = false
+            showPalette = false
+            openTaskId = null
+            tvDetailRequest = null
+            notificationLinkTarget = null
+            openConversation = draft.conversationId
+            tab = Tab.Chat
+            sharedChatDraft?.compareAndSet(draft, null)
+        } else {
+            sharedChatDraft?.compareAndSet(draft, null)
+            snackbar.showSnackbar("Hermes Chat is not available for file uploads.")
+        }
+    }
     val paletteOpen = showPalette || notificationLinkTarget != null
     var editHomeRequest by remember { mutableStateOf(0) }
     var manageRequest by remember { mutableStateOf<String?>(null) }
@@ -307,10 +336,14 @@ private fun Main(
                 tab = Tab.Tv
             },
             playTv = { item ->
-                val local = snapshot?.user?.username?.let { name ->
-                    val library = MediaDownloads.Library(repository.session.serverUrl, name, "tv")
-                    AllesApplication.from(context).mediaDownloads.localFile(MediaDownloads.Key(library, item.id))
-                }
+                val local =
+                    snapshot?.user?.username?.let { name ->
+                        val library =
+                            MediaDownloads.Library(repository.session.serverUrl, name, "tv")
+                        AllesApplication.from(context)
+                            .mediaDownloads
+                            .localFile(MediaDownloads.Key(library, item.id))
+                    }
                 if (!state.online && local == null) {
                     scope.launch { snackbar.showSnackbar("Playing needs a connection.") }
                 } else {
@@ -353,7 +386,15 @@ private fun Main(
             items = { query ->
                 val hits = library?.takeIf { it.first == query.trim() }?.second.orEmpty()
                 val items =
-                    paletteItems(query, state, tv, hits, conversations, if (adminLocked) emptyList() else recipients, paletteActions)
+                    paletteItems(
+                        query,
+                        state,
+                        tv,
+                        hits,
+                        conversations,
+                        if (adminLocked) emptyList() else recipients,
+                        paletteActions,
+                    )
                 if (chooseLink == null) items
                 else
                     items.mapNotNull { item ->
@@ -410,12 +451,13 @@ private fun Main(
                 NotAvailable(current.label)
                 return@AnimatedContent
             }
-            val lockedSection = when {
-                current == Tab.Admin && isAdmin && adminLocked -> PrivateTabs.Section.Admin
-                current == Tab.Stash && snapshot.tabInfo("stash") != null && stashLocked ->
-                    PrivateTabs.Section.Stash
-                else -> null
-            }
+            val lockedSection =
+                when {
+                    current == Tab.Admin && isAdmin && adminLocked -> PrivateTabs.Section.Admin
+                    current == Tab.Stash && snapshot.tabInfo("stash") != null && stashLocked ->
+                        PrivateTabs.Section.Stash
+                    else -> null
+                }
             if (lockedSection != null) {
                 LockedTab(privateTabs, lockedSection)
                 return@AnimatedContent
@@ -498,6 +540,10 @@ private fun Main(
                         conversationId = openConversation,
                         onConversation = { openConversation = it },
                         readOnly = snapshot.readOnly("chat"),
+                        sharedFiles =
+                            if (openConversation == sharedConversation) sharedFiles
+                            else emptyList(),
+                        onSharedFilesHandled = { sharedFiles = arrayListOf() },
                     )
                 Tab.Stash ->
                     if (snapshot.tabInfo("stash") != null && snapshot != null)

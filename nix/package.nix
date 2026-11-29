@@ -4,6 +4,7 @@
 {
   lib,
   craneLib,
+  imagemagick,
   makeWrapper,
   poppler-utils,
 }:
@@ -41,7 +42,12 @@ let
       doCheck = false;
       nativeBuildInputs = [ makeWrapper ];
       postInstall = ''
-        wrapProgram "$out/bin/alles-server" --prefix PATH : ${lib.makeBinPath [ poppler-utils ]}
+        wrapProgram "$out/bin/alles-server" --prefix PATH : ${
+          lib.makeBinPath [
+            poppler-utils
+            imagemagick
+          ]
+        }
       '';
       meta = {
         description = "Server for the alles app";

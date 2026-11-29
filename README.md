@@ -30,8 +30,8 @@ when the network returns.
   bookmarks and order across devices. [Web and admin](docs/web.md#bookmarks)
 - **Tasks**: today's and overdue Todoist tasks, plus a shared Groceries
   checklist with sortable Todoist sections, suggestions from grocery history, and optional grocery-only access. The Tasks view lets you reorder and hide its sections. [Server](docs/server.md#shared-groceries)
-- **Chat with Hermes**: preview and attach original files up to 100 MiB on web and Android.
-  Replies stream live and can finish with a notification after you leave.
+- **Chat with Hermes**: share, preview, and open original files up to 100 MiB.
+  Replies stream as Markdown and can finish with a notification after you leave.
   [Chat uploads](docs/web.md#chat-uploads)
 - **Offline first**: the app renders from its Room copy of the last snapshot
   and queues actions in an outbox with client-generated ids, so a retried

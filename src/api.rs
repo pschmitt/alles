@@ -42,6 +42,10 @@ pub fn router(state: AppState) -> Router {
             get(crate::chat::messages),
         )
         .route(
+            "/chat/conversations/{conversation}/messages/{message}/attachments/{index}",
+            get(crate::chat::attachment),
+        )
+        .route(
             "/chat/messages",
             post(crate::chat::send).layer(axum::extract::DefaultBodyLimit::max(
                 crate::chat_attachments::BODY_LIMIT,

@@ -1,6 +1,8 @@
 # Android app
 
 See [Chat uploads](web.md#chat-uploads) for supported files and upload limits.
+In another Android app, choose **Share**, then **Alles** to attach the files
+to a new Hermes draft. Tap **Send** in Alles when the draft is ready.
 
 The app lives in [`android/`](../android): Kotlin, Jetpack Compose with
 Material 3, Room, WorkManager, OkHttp (SSE) and the UnifiedPush connector.

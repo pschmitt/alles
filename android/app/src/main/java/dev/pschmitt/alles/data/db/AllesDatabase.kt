@@ -1,6 +1,7 @@
 package dev.pschmitt.alles.data.db
 
 import android.content.Context
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -11,6 +12,8 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Upsert
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 /** The last snapshot the server sent: the offline copy every screen reads. */
@@ -50,6 +53,7 @@ data class MessageEntity(
     val createdAt: Long,
     /** Written on this device, not yet confirmed by the server. */
     val pending: Boolean = false,
+    @ColumnInfo(defaultValue = "'[]'") val attachmentsJson: String = "[]",
 )
 
 @Dao
@@ -122,7 +126,7 @@ interface ChatDao {
             ConversationEntity::class,
             MessageEntity::class,
         ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class AllesDatabase : RoomDatabase() {
@@ -133,7 +137,18 @@ abstract class AllesDatabase : RoomDatabase() {
     abstract fun chat(): ChatDao
 
     companion object {
+        private val attachmentsMigration =
+            object : Migration(1, 2) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL(
+                        "ALTER TABLE messages ADD COLUMN attachmentsJson TEXT NOT NULL DEFAULT '[]'"
+                    )
+                }
+            }
+
         fun open(context: Context): AllesDatabase =
-            Room.databaseBuilder(context, AllesDatabase::class.java, "alles.db").build()
+            Room.databaseBuilder(context, AllesDatabase::class.java, "alles.db")
+                .addMigrations(attachmentsMigration)
+                .build()
     }
 }

@@ -114,3 +114,8 @@ attachment-only message. The [chat upload limits](web.md#chat-uploads) apply.
 The endpoint still accepts JSON from older clients. Its optional
 `attachments` items are `{"name":"notes.txt","data":"…"}`, where `data` is
 standard padded base64. History responses show filenames in the message text.
+
+Chat history lists original files in `attachments`. Request an original with
+`GET /api/v1/chat/conversations/{id}/messages/{messageId}/attachments/{index}`
+using the zero-based index. Add `?thumbnail=true` for a small image preview.
+Both requests require access to the conversation.

@@ -15,13 +15,14 @@ use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 
 use crate::auth::CurrentUser;
-use crate::chat_attachments::{Upload, prepare, receive};
+use crate::chat_attachments::{Attachment, Upload, original_attachments, prepare, receive};
 use crate::connectors::hermes::ChatMessage;
 use crate::error::{ApiError, ApiResult};
 use crate::events::Event;
 use crate::push::Payload;
 use crate::state::AppState;
 use crate::util::now_ms;
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
 const HISTORY: i64 = 40;
 const MAX_MESSAGE: usize = 8000;
@@ -57,6 +58,9 @@ pub struct Message {
     pub role: String,
     pub content: String,
     pub created_at: i64,
+    #[sqlx(skip)]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<Attachment>,
 }
 
 pub async fn conversations(
@@ -83,13 +87,102 @@ pub async fn messages(
 ) -> ApiResult<Json<Vec<Message>>> {
     crate::access::require(&state, &user.username, Tab::Chat, Access::Read).await?;
     owned(&state, &user.username, &id.to_string()).await?;
-    let rows = sqlx::query_as::<_, Message>(
-        "SELECT id, conversation_id, role, content, created_at FROM messages WHERE conversation_id = ? ORDER BY created_at",
+    let mut rows = sqlx::query_as::<_, Message>(
+        "SELECT id, conversation_id, role, content, created_at FROM messages WHERE conversation_id = ? ORDER BY created_at, id",
     )
     .bind(id.to_string())
     .fetch_all(&state.db)
     .await?;
+    let originals = sqlx::query_as::<_, (String, String)>(
+        "SELECT id, attachment_prompt FROM messages
+         WHERE conversation_id = ? AND attachment_directory IS NOT NULL AND attachment_prompt IS NOT NULL",
+    )
+    .bind(id.to_string())
+    .fetch_all(&state.db)
+    .await?;
+    let mut by_id: std::collections::HashMap<_, _> = originals.into_iter().collect();
+    for row in &mut rows {
+        if let Some(prompt) = by_id.remove(&row.id) {
+            row.attachments = original_attachments(&prompt);
+        }
+    }
     Ok(Json(rows))
+}
+
+#[derive(Deserialize, Default)]
+pub struct AttachmentQuery {
+    #[serde(default)]
+    thumbnail: bool,
+}
+
+pub async fn attachment(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Path((conversation, message, index)): Path<(uuid::Uuid, uuid::Uuid, usize)>,
+    axum::extract::Query(query): axum::extract::Query<AttachmentQuery>,
+) -> ApiResult<axum::response::Response> {
+    use axum::body::Body;
+    use axum::http::header;
+
+    crate::access::require(&state, &user.username, Tab::Chat, Access::Read).await?;
+    owned(&state, &user.username, &conversation.to_string()).await?;
+    let root = state
+        .hermes_for(&user.username)
+        .and_then(|hermes| hermes.attachment_directory.as_deref())
+        .ok_or(ApiError::NotFound)?;
+    let (directory, prompt) = sqlx::query_as::<_, (String, String)>(
+        "SELECT attachment_directory, attachment_prompt FROM messages
+         WHERE id = ? AND conversation_id = ? AND attachment_directory IS NOT NULL AND attachment_prompt IS NOT NULL",
+    )
+    .bind(message.to_string()).bind(conversation.to_string())
+    .fetch_optional(&state.db).await?.ok_or(ApiError::NotFound)?;
+    let files = original_attachments(&prompt);
+    let attachment = files.get(index).ok_or(ApiError::NotFound)?;
+    let path = attachment
+        .stored_path(root, &directory, index)
+        .ok_or(ApiError::NotFound)?;
+    let mut response = axum::http::Response::builder()
+        .header(header::CACHE_CONTROL, "private, no-store")
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff");
+    if query.thumbnail {
+        let bytes = attachment.thumbnail(&path).await?;
+        return response
+            .header(header::CONTENT_TYPE, "image/jpeg")
+            .body(Body::from(bytes))
+            .map_err(|error| ApiError::Internal(error.into()));
+    }
+
+    let io_error = |error: std::io::Error| match error.kind() {
+        std::io::ErrorKind::NotFound => ApiError::NotFound,
+        _ => ApiError::Internal(error.into()),
+    };
+    let mut file = tokio::fs::File::open(path).await.map_err(io_error)?;
+    let size = file.metadata().await.map_err(io_error)?.len();
+    let mut prefix = Vec::new();
+    (&mut file)
+        .take(16)
+        .read_to_end(&mut prefix)
+        .await
+        .map_err(io_error)?;
+    file.rewind().await.map_err(io_error)?;
+    let mime = attachment.content_type(&prefix);
+    let name: String = url::form_urlencoded::byte_serialize(attachment.name.as_bytes()).collect();
+    response = response
+        .header(header::CONTENT_TYPE, mime)
+        .header(header::CONTENT_LENGTH, size)
+        .header(
+            header::CONTENT_DISPOSITION,
+            format!("attachment; filename*=UTF-8''{}", name.replace('+', "%20")),
+        );
+    let stream = futures_util::stream::try_unfold(file, |mut file| async move {
+        let mut chunk = vec![0; 64 * 1024];
+        let count = file.read(&mut chunk).await?;
+        chunk.truncate(count);
+        Ok::<_, std::io::Error>((count > 0).then_some((chunk, file)))
+    });
+    response
+        .body(Body::from_stream(stream))
+        .map_err(|error| ApiError::Internal(error.into()))
 }
 
 /// `POST /api/v1/chat/conversations/{id}/archive`: `{archived}`.
@@ -387,6 +480,7 @@ async fn generate(
         role: "assistant".into(),
         content: text,
         created_at: now_ms(),
+        attachments: Vec::new(),
     };
     let stored = sqlx::query(
         "INSERT INTO messages (id, conversation_id, role, content, created_at) VALUES (?, ?, 'assistant', ?, ?)",

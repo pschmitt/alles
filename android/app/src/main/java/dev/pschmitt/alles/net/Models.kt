@@ -28,11 +28,9 @@ data class Connectors(
 @Serializable
 data class StashScene(val id: String, val title: String, val durationSeconds: Double? = null)
 
-@Serializable
-data class StashResults(val scenes: List<StashScene>, val hasMore: Boolean)
+@Serializable data class StashResults(val scenes: List<StashScene>, val hasMore: Boolean)
 
-@Serializable
-data class StashLink(val url: String)
+@Serializable data class StashLink(val url: String)
 
 @Serializable
 data class Snapshot(
@@ -67,7 +65,13 @@ data class TabInfo(val id: String, val access: String = "write", val hidden: Boo
 val TAB_IDS = listOf("home", "tasks", "chat", "tv", "stash")
 
 val TAB_LABELS =
-    mapOf("home" to "Home controls", "tasks" to "Tasks", "chat" to "Chat", "tv" to "TV", "stash" to "Stash")
+    mapOf(
+        "home" to "Home controls",
+        "tasks" to "Tasks",
+        "chat" to "Chat",
+        "tv" to "TV",
+        "stash" to "Stash",
+    )
 
 fun readOnlyText(tab: String) = "You can look at ${TAB_LABELS[tab] ?: tab} but not change anything."
 
@@ -484,7 +488,10 @@ data class ChatMessage(
     val role: String,
     val content: String,
     val createdAt: Long,
+    val attachments: List<ChatAttachment> = emptyList(),
 )
+
+@Serializable data class ChatAttachment(val name: String, val preview: Boolean = false)
 
 @Serializable
 data class SendMessage(val id: String, val conversationId: String, val content: String)

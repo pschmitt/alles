@@ -1,9 +1,13 @@
 package dev.pschmitt.alles.ui.screens
 
 import android.content.ContentResolver
+import android.content.Context
+import android.content.Intent
+import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -48,6 +52,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -59,6 +64,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -73,12 +79,14 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mikepenz.markdown.m3.Markdown
 import dev.pschmitt.alles.R
 import dev.pschmitt.alles.data.Repository
 import dev.pschmitt.alles.data.db.ConversationEntity
 import dev.pschmitt.alles.data.db.MessageEntity
+import dev.pschmitt.alles.net.ChatAttachment
 import dev.pschmitt.alles.net.ChatUpload
 import dev.pschmitt.alles.net.readOnlyText
 import dev.pschmitt.alles.ui.components.Divider
@@ -86,6 +94,7 @@ import dev.pschmitt.alles.ui.components.ItemMenu
 import dev.pschmitt.alles.ui.components.MenuEntry
 import dev.pschmitt.alles.ui.components.pressable
 import dev.pschmitt.alles.ui.theme.Alles
+import java.io.File
 import java.io.IOException
 import java.util.UUID
 import kotlin.math.roundToInt
@@ -105,6 +114,8 @@ fun ChatScreen(
     onConversation: (String) -> Unit,
     onMessage: (String) -> Unit,
     readOnly: Boolean = false,
+    sharedFiles: List<Uri> = emptyList(),
+    onSharedFilesHandled: () -> Unit = {},
 ) {
     val conversations by
         repository.conversations().collectAsStateWithLifecycle(initialValue = emptyList())
@@ -283,6 +294,8 @@ fun ChatScreen(
             items(messages, key = { it.id }) { message ->
                 Bubble(
                     message,
+                    repository = repository,
+                    onMessage = onMessage,
                     failed = message.id in failed,
                     onRetry = { if (!readOnly) scope.launch { repository.retry(message) } },
                 )
@@ -293,6 +306,8 @@ fun ChatScreen(
                     else
                         Bubble(
                             MessageEntity("draft", id, "assistant", draft, 0),
+                            repository = repository,
+                            onMessage = onMessage,
                             failed = false,
                             onRetry = {},
                         )
@@ -313,6 +328,8 @@ fun ChatScreen(
             Composer(
                 conversationId = id,
                 enabled = draft == null,
+                sharedFiles = sharedFiles,
+                onSharedFilesHandled = onSharedFilesHandled,
                 onSend = { text, messageId, attachments ->
                     repository.send(id, text, messageId, attachments)
                 },
@@ -327,7 +344,13 @@ fun ChatScreen(
 }
 
 @Composable
-private fun Bubble(message: MessageEntity, failed: Boolean, onRetry: () -> Unit) {
+private fun Bubble(
+    message: MessageEntity,
+    repository: Repository,
+    onMessage: (String) -> Unit,
+    failed: Boolean,
+    onRetry: () -> Unit,
+) {
     val mine = message.role == "user"
     Column(
         Modifier.fillMaxWidth(),
@@ -344,7 +367,39 @@ private fun Bubble(message: MessageEntity, failed: Boolean, onRetry: () -> Unit)
                     .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
             if (mine) {
-                Text(message.content, style = MaterialTheme.typography.bodyLarge, color = Alles.Ink)
+                val attachments =
+                    remember(message.attachmentsJson) {
+                        runCatching {
+                                repository.api.json.decodeFromString<List<ChatAttachment>>(
+                                    message.attachmentsJson
+                                )
+                            }
+                            .getOrDefault(emptyList())
+                    }
+                if (attachments.isEmpty()) {
+                    Text(
+                        message.content,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = Alles.Ink,
+                    )
+                } else {
+                    val label = "Attachments: " + attachments.joinToString(", ") { it.name }
+                    val caption =
+                        if (message.content == label) ""
+                        else message.content.removeSuffix("\n\n$label")
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (caption.isNotBlank()) {
+                            Text(
+                                caption,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = Alles.Ink,
+                            )
+                        }
+                        attachments.forEachIndexed { index, file ->
+                            SentAttachment(repository, message, index, file, onMessage)
+                        }
+                    }
+                }
             } else {
                 Markdown(message.content)
             }
@@ -393,10 +448,29 @@ private data class ChatFile(
         get() = name.substringAfterLast('.', "").lowercase()
 }
 
+private val chatFilesSaver =
+    listSaver<List<ChatFile>, Any>(
+        save = { files ->
+            files.flatMap { listOf(it.uri, it.name, it.size ?: -1L, it.mimeType.orEmpty()) }
+        },
+        restore = { values ->
+            values.chunked(4).map {
+                ChatFile(
+                    it[0] as Uri,
+                    it[1] as String,
+                    (it[2] as Long).takeIf { size -> size >= 0 },
+                    (it[3] as String).takeIf(String::isNotEmpty),
+                )
+            }
+        },
+    )
+
 @Composable
 private fun Composer(
     conversationId: String,
     enabled: Boolean,
+    sharedFiles: List<Uri>,
+    onSharedFilesHandled: () -> Unit,
     onSend: suspend (String, String, List<ChatUpload>) -> Boolean,
     onMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -404,56 +478,72 @@ private fun Composer(
     var text by rememberSaveable(conversationId) { mutableStateOf("") }
     var messageId by
         rememberSaveable(conversationId) { mutableStateOf(UUID.randomUUID().toString()) }
-    var files by remember(conversationId) { mutableStateOf(emptyList<ChatFile>()) }
+    var files by
+        rememberSaveable(conversationId, stateSaver = chatFilesSaver) {
+            mutableStateOf(emptyList())
+        }
+    var uploading by remember(conversationId) { mutableStateOf(false) }
     var sending by remember(conversationId) { mutableStateOf(false) }
     var picking by remember(conversationId) { mutableStateOf(false) }
     val resolver = LocalContext.current.contentResolver
     val scope = rememberCoroutineScope()
+    suspend fun addFiles(uris: List<Uri>) {
+        val selection = uris.distinct().filter { uri -> files.none { it.uri == uri } }
+        if (selection.isEmpty()) return
+        if (files.size + selection.size > chatFileLimit) {
+            onMessage("Attach up to 4 files totaling 100 MiB or less.")
+            return
+        }
+        picking = true
+        try {
+            val picked =
+                withContext(Dispatchers.IO) { selection.map { attachmentInfo(resolver, it) } }
+            val allFiles = files + picked
+            if (allFiles.sumOf { it.size ?: 0L } > chatUploadLimit) {
+                onMessage("Attach up to 4 files totaling 100 MiB or less.")
+            } else {
+                files = allFiles
+                messageId = UUID.randomUUID().toString()
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            onMessage(error.message ?: "Could not open the attachment.")
+        } finally {
+            picking = false
+        }
+    }
     val picker =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-            val selection = uris.distinct().filter { uri -> files.none { it.uri == uri } }
-            if (selection.isNotEmpty()) {
-                if (files.size + selection.size > chatFileLimit) {
-                    onMessage("Attach up to 4 files totaling 100 MiB or less.")
-                } else {
-                    picking = true
-                    scope.launch {
-                        try {
-                            val picked =
-                                withContext(Dispatchers.IO) {
-                                    selection.map { uri -> attachmentInfo(resolver, uri) }
-                                }
-                            val allFiles = files + picked
-                            if (allFiles.sumOf { it.size ?: 0L } > chatUploadLimit) {
-                                onMessage("Attach up to 4 files totaling 100 MiB or less.")
-                            } else {
-                                files = allFiles
-                                messageId = UUID.randomUUID().toString()
-                            }
-                        } catch (error: CancellationException) {
-                            throw error
-                        } catch (error: Exception) {
-                            onMessage(error.message ?: "Could not open the attachment.")
-                        } finally {
-                            picking = false
-                        }
-                    }
-                }
-            }
+            scope.launch { addFiles(uris) }
         }
+    LaunchedEffect(conversationId, sharedFiles) {
+        if (sharedFiles.isNotEmpty()) {
+            addFiles(sharedFiles)
+            onSharedFilesHandled()
+        }
+    }
     val ready = enabled && !sending && !picking
     val canSend = ready && (text.isNotBlank() || files.isNotEmpty())
     val send: () -> Unit = {
         if (canSend) {
             sending = true
+            uploading = files.isNotEmpty()
+            val submittedText = text
+            val submittedId = messageId
+            val submittedFiles = files
             scope.launch {
                 try {
-                    val attachments = files.map { file -> file.toUpload(resolver) }
-                    val caption = text.trim()
-                    if (attachments.isEmpty()) text = ""
-                    if (onSend(caption, messageId, attachments)) {
+                    val attachments = submittedFiles.mapIndexed { index, file ->
+                        file.toUpload(resolver) {
+                            if (index == submittedFiles.lastIndex)
+                                scope.launch { uploading = false }
+                        }
+                    }
+                    if (attachments.isEmpty() && text == submittedText) text = ""
+                    if (onSend(submittedText.trim(), submittedId, attachments)) {
                         files = emptyList()
-                        text = ""
+                        if (text == submittedText) text = ""
                         messageId = UUID.randomUUID().toString()
                     }
                 } catch (error: CancellationException) {
@@ -461,6 +551,7 @@ private fun Composer(
                 } catch (error: Exception) {
                     onMessage(error.message ?: "Could not send the attachments.")
                 } finally {
+                    uploading = false
                     sending = false
                 }
             }
@@ -502,6 +593,14 @@ private fun Composer(
                 }
             }
         }
+        if (uploading) {
+            Text(
+                "Uploading files…",
+                style = MaterialTheme.typography.labelSmall,
+                color = Alles.Muted,
+            )
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp))
+        }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             IconButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = ready) {
                 Icon(
@@ -516,7 +615,6 @@ private fun Composer(
                     text = it
                     messageId = UUID.randomUUID().toString()
                 },
-                enabled = !sending,
                 placeholder = { Text("Ask Hermes anything") },
                 shape = RoundedCornerShape(28.dp),
                 maxLines = 5,
@@ -570,7 +668,14 @@ private fun AttachmentPreview(file: ChatFile, resolver: ContentResolver) {
                     }
             }
         }
-    val pdf = file.mimeType.equals("application/pdf", ignoreCase = true) || file.extension == "pdf"
+    AttachmentArtwork(file.name, file.mimeType, bitmap)
+}
+
+@Composable
+private fun AttachmentArtwork(name: String, mimeType: String?, bitmap: ImageBitmap?) {
+    val extension = name.substringAfterLast('.', "").lowercase()
+    val previewSize = 32.dp
+    val pdf = mimeType.equals("application/pdf", ignoreCase = true) || extension == "pdf"
     Box(
         modifier =
             Modifier.size(previewSize)
@@ -591,8 +696,8 @@ private fun AttachmentPreview(file: ChatFile, resolver: ContentResolver) {
                 imageVector =
                     when {
                         pdf -> Icons.Rounded.PictureAsPdf
-                        file.extension in spreadsheetExtensions -> Icons.Rounded.TableChart
-                        file.extension in archiveExtensions -> Icons.Rounded.FolderZip
+                        extension in spreadsheetExtensions -> Icons.Rounded.TableChart
+                        extension in archiveExtensions -> Icons.Rounded.FolderZip
                         else -> Icons.AutoMirrored.Rounded.InsertDriveFile
                     },
                 contentDescription = null,
@@ -601,6 +706,116 @@ private fun AttachmentPreview(file: ChatFile, resolver: ContentResolver) {
             )
         }
     }
+}
+
+@Composable
+private fun SentAttachment(
+    repository: Repository,
+    message: MessageEntity,
+    index: Int,
+    file: ChatAttachment,
+    onMessage: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var opening by remember(message.id, index) { mutableStateOf(false) }
+    val thumbnail by
+        produceState<ImageBitmap?>(null, repository, message.id, index, file.preview) {
+            if (file.preview) {
+                value =
+                    try {
+                        val bytes =
+                            repository.api.chatThumbnail(message.conversationId, message.id, index)
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                    } catch (_: IOException) {
+                        null
+                    }
+            }
+        }
+    Row(
+        modifier =
+            Modifier.clip(RoundedCornerShape(14.dp))
+                .background(Alles.Ink.copy(alpha = 0.09f))
+                .pressable(
+                    label = "Open ${file.name}",
+                    enabled = !opening,
+                    onClick = {
+                        opening = true
+                        scope.launch {
+                            try {
+                                openOriginal(context, repository, message, index, file)
+                            } catch (error: CancellationException) {
+                                throw error
+                            } catch (error: Exception) {
+                                onMessage(error.message ?: "Could not open the attachment.")
+                            } finally {
+                                opening = false
+                            }
+                        }
+                    },
+                )
+                .padding(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        AttachmentArtwork(file.name, null, thumbnail)
+        Text(
+            if (opening) "Opening…" else file.name,
+            color = Alles.Ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false).padding(end = 5.dp),
+        )
+    }
+}
+
+private suspend fun openOriginal(
+    context: Context,
+    repository: Repository,
+    message: MessageEntity,
+    index: Int,
+    attachment: ChatAttachment,
+) {
+    val (target, mime) =
+        withContext(Dispatchers.IO) {
+            val root = File(context.cacheDir, "chat-attachments").apply { mkdirs() }
+            val cutoff = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+            root
+                .listFiles()
+                ?.filter { it.lastModified() < cutoff }
+                ?.forEach { it.deleteRecursively() }
+            val directory = File(root, UUID.randomUUID().toString()).apply { mkdir() }
+            val name =
+                attachment.name.substringAfterLast('/').substringAfterLast('\\').take(200).takeIf {
+                    it.isNotBlank() && it != "." && it != ".."
+                } ?: "attachment"
+            val destination = File(directory, name)
+            try {
+                val type =
+                    repository.api.downloadChatAttachment(
+                        message.conversationId,
+                        message.id,
+                        index,
+                        destination,
+                    )
+                destination to type
+            } catch (error: Exception) {
+                destination.delete()
+                directory.delete()
+                throw error
+            }
+        }
+    val extension = target.name.substringAfterLast('.', "").lowercase()
+    val type =
+        if (mime == "application/octet-stream") {
+            MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: mime
+        } else mime
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.chat-attachments", target)
+    context.startActivity(
+        Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uri, type)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    )
 }
 
 private fun loadAttachmentPreview(
@@ -637,7 +852,7 @@ private fun attachmentInfo(resolver: ContentResolver, uri: Uri): ChatFile =
             ChatFile(uri, name, size, resolver.getType(uri))
         } ?: throw IOException("Could not open the attachment.")
 
-private fun ChatFile.toUpload(resolver: ContentResolver): ChatUpload {
+private fun ChatFile.toUpload(resolver: ContentResolver, onUploaded: () -> Unit): ChatUpload {
     val body =
         object : RequestBody() {
             override fun contentType() = "application/octet-stream".toMediaType()
@@ -658,6 +873,7 @@ private fun ChatFile.toUpload(resolver: ContentResolver): ChatUpload {
                         sink.emitCompleteSegments()
                     }
                 }
+                onUploaded()
             }
         }
     return ChatUpload(name, body)

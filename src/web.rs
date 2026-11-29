@@ -68,6 +68,15 @@ pub fn routes() -> Router<AppState> {
             get(|| async { asset("image/svg+xml", include_bytes!("../assets/icon.svg")) }),
         )
         .route(
+            "/vendor/markdown-it/markdown-it.min.mjs",
+            get(|| async {
+                asset(
+                    "text/javascript; charset=utf-8",
+                    include_bytes!("../web/vendor/markdown-it/markdown-it.min.mjs"),
+                )
+            }),
+        )
+        .route(
             "/vendor/leaflet/leaflet.js",
             get(|| async {
                 asset(

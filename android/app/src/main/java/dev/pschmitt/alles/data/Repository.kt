@@ -411,6 +411,7 @@ class Repository(
                                 it.role,
                                 it.content,
                                 it.createdAt,
+                                attachmentsJson = api.json.encodeToString(it.attachments),
                             )
                         }
                     )
@@ -524,6 +525,7 @@ class Repository(
         } finally {
             _drafts.update { it - conversationId }
         }
+        if (uploaded && accepted) syncChat(conversationId)
         return !uploaded || accepted
     }
 
