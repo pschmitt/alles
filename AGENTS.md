@@ -17,6 +17,11 @@ alles is two programs in one repository:
   added to one goes into the other in the same change (or the commit says why
   it cannot), with matching names and wording. Platform-only capabilities,
   such as Shizuku updates or the Quick Settings tile, are the exception.
+- Every rollout that ships a new Android APK must update both enrolled phones.
+  Wait for the signed release matching the shipped revision, verify its published
+  checksum, claim both devices in Concord, install in place, and verify the
+  installed build on each phone. Wait for any conflicting device claim to clear
+  before installing. Include both phones in the rollout result.
 - Server JSON is camelCase; the TOML config is snake_case. Keep
   `android/app/src/main/java/dev/pschmitt/alles/net/Models.kt` in step with
   the server's response types.
