@@ -29,8 +29,9 @@ Home brings together your briefing, tasks overview, Quick actions, Around
 the house, bookmarks, and Home Assistant tiles. Existing `/home` links open the same dashboard.
 
 Choose **Edit**, then **Edit dashboard**. Under **Sections**, use the
-checkboxes to show or hide sections, the arrows to reorder them, and the
-custom title field to rename them. Clear a custom title to restore the default.
+checkboxes to show or hide sections and the custom title field to rename
+them. Drag the handle or use the arrows to reorder sections, overview cards,
+and tiles within a group. Clear a custom title to restore the default.
 
 Under **Overview cards**, choose whether Weather, Tasks, and People at home
 appear and in what order. You can keep the People at home count while hiding

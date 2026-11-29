@@ -1026,6 +1026,85 @@ function dashboardSections() {
   return [...today, {section: "shortcuts", visible: visible && !tabInfo("home")?.hidden}];
 }
 
+function dashboardDragHandle(dialog, item, group, move) {
+  const handle = node("span", null, "dashboard-grip");
+  handle.append(icon("grip"));
+  handle.title = "Drag to reorder";
+  handle.setAttribute("aria-hidden", "true");
+  handle.addEventListener("pointerdown", event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    const start = event.clientY;
+    const pointer = event.pointerId;
+    const listeners = new AbortController();
+    const options = {signal: listeners.signal};
+    const peers = [...group.children].filter(row => row !== item);
+    const rect = item.getBoundingClientRect();
+    let y = start;
+    let preview, marker, frame, position;
+
+    function update() {
+      preview.style.transform = `translate3d(${rect.left}px, ${rect.top + y - start}px, 0)`;
+      marker?.classList.remove("grocery-drop-before", "grocery-drop-end");
+      position = peers.findIndex(row => {
+        const bounds = row.getBoundingClientRect();
+        return y < bounds.top + bounds.height / 2;
+      });
+      if (position < 0) position = peers.length;
+      marker = peers[position] ?? peers.at(-1);
+      marker?.classList.add(position === peers.length ? "grocery-drop-end" : "grocery-drop-before");
+    }
+
+    function scroll() {
+      if (!item.isConnected || !dialog.open) { finish(false); return; }
+      const bounds = dialog.getBoundingClientRect();
+      const edge = 42;
+      const delta = y < bounds.top + edge ? Math.max(-14, (y - bounds.top - edge) / 3)
+        : y > bounds.bottom - edge ? Math.min(14, (y - bounds.bottom + edge) / 3) : 0;
+      if (delta) {
+        dialog.scrollTop += delta;
+        update();
+      }
+      frame = requestAnimationFrame(scroll);
+    }
+
+    function finish(commit) {
+      listeners.abort();
+      cancelAnimationFrame(frame);
+      marker?.classList.remove("grocery-drop-before", "grocery-drop-end");
+      item.classList.remove("grocery-dragging");
+      preview?.remove();
+      if (commit && preview && item.isConnected) move(position);
+    }
+
+    handle.setPointerCapture(pointer);
+    handle.addEventListener("pointermove", change => {
+      if (change.pointerId !== pointer) return;
+      y = change.clientY;
+      if (!preview) {
+        if (Math.abs(y - start) < 5) return;
+        preview = item.cloneNode(true);
+        preview.classList.add("grocery-drag-preview");
+        preview.style.width = `${rect.width}px`;
+        preview.inert = true;
+        preview.setAttribute("aria-hidden", "true");
+        dialog.append(preview);
+        item.classList.add("grocery-dragging");
+        if (event.pointerType === "touch") navigator.vibrate?.(12);
+        frame = requestAnimationFrame(scroll);
+      }
+      update();
+    }, options);
+    handle.addEventListener("pointerup", end => {
+      if (end.pointerId === pointer) finish(true);
+    }, options);
+    handle.addEventListener("lostpointercapture", end => {
+      if (end.pointerId === pointer) finish(false);
+    }, options);
+    window.addEventListener("blur", () => finish(false), options);
+  });
+  return handle;
+}
+
 function editDashboard() {
   const user = username;
   const version = snapshot.profileVersion;
@@ -1071,18 +1150,20 @@ function editDashboard() {
   function drawItemsInGroup(itemRows, group, focusedEntry, control) {
     const titleFor = key => draft.find(entry => entry.section === key)?.title?.trim() || dashboardLabels[key];
     const list = items.filter(entry => entry.group === group && dashboardItemData(entry));
-    itemRows.append(node("h4", titleFor(group)));
+    const tileList = node("div");
+    itemRows.append(node("h4", titleFor(group)), tileList);
     for (const [index, entry] of list.entries()) {
       const name = dashboardItemData(entry).title;
-      const row = node("div", null, "dashboard-row dashboard-item");
-      const move = delta => {
-        const from = items.indexOf(entry);
-        const to = items.indexOf(list[index + delta]);
-        [items[from], items[to]] = [items[to], items[from]];
-        drawItems(itemRows, entry, delta < 0 ? "up" : "down");
+      const row = node("div", null, "dashboard-row dashboard-item dashboard-sortable");
+      const move = (to, focus = false) => {
+        if (to === index) return;
+        const positions = list.map(item => items.indexOf(item));
+        list.splice(to, 0, ...list.splice(index, 1));
+        positions.forEach((position, order) => { items[position] = list[order]; });
+        drawItems(itemRows, focus ? entry : null, to < index ? "up" : "down");
       };
-      const up = iconButton("up", `Move ${name} up`, () => move(-1));
-      const down = iconButton("down", `Move ${name} down`, () => move(1));
+      const up = iconButton("up", `Move ${name} up`, () => move(index - 1, true));
+      const down = iconButton("down", `Move ${name} down`, () => move(index + 1, true));
       up.disabled = index === 0;
       down.disabled = index === list.length - 1;
       const select = node("select");
@@ -1099,8 +1180,9 @@ function editDashboard() {
         items.push(entry);
         drawItems(itemRows, entry, "group");
       };
+      if (list.length > 1) row.append(dashboardDragHandle(dialog, row, tileList, move));
       row.append(node("span", name), up, down, select);
-      itemRows.append(row);
+      tileList.append(row);
       if (entry === focusedEntry) {
         const preferred = control === "up" ? up : down;
         (control === "group" ? select : preferred.disabled ? (preferred === up ? down : up) : preferred).focus();
@@ -1118,7 +1200,7 @@ function editDashboard() {
     group.replaceChildren();
     entries.forEach((entry, index) => {
       const title = labels[entry.section];
-      const item = node("div");
+      const item = node("div", null, "dashboard-sortable");
       const row = node("div", null, "dashboard-row");
       const label = node("label");
       const checkbox = node("input");
@@ -1126,16 +1208,16 @@ function editDashboard() {
       checkbox.checked = entry.visible;
       checkbox.onchange = () => { entry.visible = checkbox.checked; };
       label.append(checkbox, document.createTextNode(title));
-      const move = (delta) => {
-        const next = index + delta;
+      const move = (next, focus = false) => {
+        if (next === index) return;
         entries.splice(next, 0, ...entries.splice(index, 1));
-        drawGroupRows(group, entries, labels, rename, next, delta);
+        drawGroupRows(group, entries, labels, rename, focus ? next : null, next - index);
       };
-      const up = iconButton("up", `Move ${title} up`, () => move(-1));
-      const down = iconButton("down", `Move ${title} down`, () => move(1));
+      const up = iconButton("up", `Move ${title} up`, () => move(index - 1, true));
+      const down = iconButton("down", `Move ${title} down`, () => move(index + 1, true));
       up.disabled = index === 0;
       down.disabled = index === entries.length - 1;
-      row.append(label, up, down);
+      row.append(dashboardDragHandle(dialog, item, group, move), label, up, down);
       item.append(row);
       if (rename) {
         const input = node("input", null, "dashboard-title");
