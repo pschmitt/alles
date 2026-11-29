@@ -346,9 +346,8 @@ private fun Main(
                 notificationLinkTarget = null
             },
             onQuery = { paletteQuery = it },
-            searchHint =
-                if (chooseLink == null) "Search tiles, tasks, chats, people, actions…"
-                else "Search pages, tasks, chats, TV…",
+            searchDescription =
+                if (chooseLink == null) "Search everything" else "Search Alles destinations",
         )
     }
     val link by deepLink.collectAsStateWithLifecycle()

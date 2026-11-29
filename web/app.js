@@ -1853,7 +1853,7 @@ function drawTvSearch(section, data) {
   const input = node("input");
   input.type = "search";
   input.setAttribute("aria-label", "Find a movie or show");
-  input.placeholder = data.canRequest && canWrite("tv") ? "Find a movie or show to watch or request" : "Find a movie or show";
+  input.placeholder = "Search";
   input.maxLength = 100;
   input.enterKeyHint = "search";
   input.value = tvSearch.query;
@@ -3461,7 +3461,7 @@ function editTile({user, tile, admin, onSave, onDelete}) {
     const domains = actionKinds.find(option => option.kind === draft.action.kind).domains;
     const search = node("input");
     search.type = "search";
-    search.placeholder = "Search entities";
+    search.placeholder = "Search";
     search.setAttribute("aria-label", "Search entities");
     const list = node("div", null, "entity-list");
     list.setAttribute("role", "listbox");
@@ -4214,7 +4214,6 @@ function openPalette(chooseLink = null) {
   pal.linkTarget = chooseLink;
   dialog.setAttribute("aria-label", chooseLink ? "Choose Alles page" : "Search everything");
   const input = $("#pal-input");
-  input.placeholder = chooseLink ? "Search pages, tasks, chats, TV…" : "Search tiles, tasks, chats, people, actions…";
   input.setAttribute("aria-label", chooseLink ? "Search Alles destinations" : "Search everything");
   const enterLabel = $("#pal-enter-label");
   if (enterLabel) enterLabel.textContent = chooseLink ? "select" : "open";

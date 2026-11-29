@@ -50,6 +50,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -486,10 +488,13 @@ private fun TileEditorSheet(
                     OutlinedTextField(
                         query,
                         { query = it },
-                        label = { Text("Search entities") },
+                        label = { Text("Search") },
                         singleLine = true,
                         colors = allesFieldColors(),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier =
+                            Modifier.fillMaxWidth().semantics {
+                                contentDescription = "Search entities"
+                            },
                     )
                     val list = entities
                     val matches =

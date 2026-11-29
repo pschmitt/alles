@@ -51,6 +51,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -170,7 +172,7 @@ fun CommandPalette(
     items: (String) -> List<PaletteItem>,
     onDismiss: () -> Unit,
     onQuery: (String) -> Unit = {},
-    searchHint: String = "Search tiles, tasks, chats, people, actions…",
+    searchDescription: String = "Search everything",
 ) {
     var query by remember { mutableStateOf("") }
     LaunchedEffect(query) { onQuery(query) }
@@ -258,10 +260,7 @@ fun CommandPalette(
                     Spacer(Modifier.width(12.dp))
                     Box(Modifier.weight(1f)) {
                         if (query.isEmpty()) {
-                            Text(
-                                searchHint,
-                                color = Alles.Muted,
-                            )
+                            Text("Search", color = Alles.Muted)
                         }
                         BasicTextField(
                             query,
@@ -279,7 +278,10 @@ fun CommandPalette(
                                         }
                                     }
                                 ),
-                            modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                            modifier =
+                                Modifier.fillMaxWidth().focusRequester(focus).semantics {
+                                    contentDescription = searchDescription
+                                },
                         )
                     }
                 }

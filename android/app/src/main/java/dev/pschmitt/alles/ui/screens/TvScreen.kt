@@ -63,6 +63,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -477,12 +479,7 @@ fun TvScreen(
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it.take(100) },
-                    placeholder = {
-                        Text(
-                            if (data.canRequest && write) "Find a movie or show to watch or request"
-                            else "Find a movie or show"
-                        )
-                    },
+                    placeholder = { Text("Search") },
                     leadingIcon = { Icon(Icons.Rounded.Search, null, tint = Alles.Muted) },
                     singleLine = true,
                     shape = RoundedCornerShape(28.dp),
@@ -495,7 +492,10 @@ fun TvScreen(
                             focusedBorderColor = Alles.Lime,
                             unfocusedBorderColor = Alles.Outline,
                         ),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier =
+                        Modifier.fillMaxWidth().semantics {
+                            contentDescription = "Find a movie or show"
+                        },
                 )
             }
             searchNote?.let { note -> item { Muted(note) } }
