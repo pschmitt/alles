@@ -36,6 +36,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.Redo
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Check
@@ -68,6 +70,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -285,7 +288,7 @@ internal fun HomeTileGrid(
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val gap = if (compact) 8.dp else 10.dp
-        val cell = (maxWidth - gap) / 2
+        val cell = halfCell(constraints.maxWidth, gap)
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(gap),
             verticalArrangement = Arrangement.spacedBy(gap),
@@ -297,6 +300,12 @@ internal fun HomeTileGrid(
         }
     }
 }
+
+private data class HistoryEntry(
+    val layout: List<HomeLayoutSection>,
+    val bookmarks: List<Bookmark>? = null,
+    val shortcuts: List<Tile>? = null,
+)
 
 private enum class SaveStatus {
     Idle,
@@ -353,6 +362,15 @@ internal fun HomeEditMode(
     var adding by remember(username) { mutableStateOf<String?>(null) }
     var focusSection by remember(username) { mutableStateOf<String?>(null) }
     val mutex = remember(username) { Mutex() }
+    // Undo history: states before each change, and undone states for redo. Bookmarks and tiles
+    // are kept only for steps that changed them.
+    val past = remember(username) { mutableStateListOf<HistoryEntry>() }
+    val future = remember(username) { mutableStateListOf<HistoryEntry>() }
+    fun record(entry: HistoryEntry) {
+        past += entry
+        if (past.size > 100) past.removeAt(0)
+        future.clear()
+    }
 
     LaunchedEffect(username) {
         try {
@@ -387,6 +405,9 @@ internal fun HomeEditMode(
                         ?.let { fresh ->
                             profile = fresh
                             fresh.homeLayout?.let { draft = snapshot.normalizeHomeLayout(it) }
+                            // The history no longer fits what is stored.
+                            past.clear()
+                            future.clear()
                             status = SaveStatus.Idle
                             onMessage("Home changed on another device. This is the latest version.")
                         }
@@ -422,8 +443,35 @@ internal fun HomeEditMode(
     }
 
     fun update(transform: (List<HomeLayoutSection>) -> List<HomeLayoutSection>) {
-        draft = transform(draft)
+        val next = transform(draft)
+        if (next == draft) return
+        record(HistoryEntry(draft))
+        draft = next
         changed()
+    }
+
+    fun step(back: Boolean) {
+        val current = profile ?: return
+        val entry = (if (back) past else future).removeLastOrNull() ?: return
+        val content = entry.bookmarks != null
+        (if (back) future else past) +=
+            HistoryEntry(
+                draft,
+                current.bookmarks.takeIf { content },
+                current.shortcuts.takeIf { content },
+            )
+        draft = entry.layout
+        status = SaveStatus.Saving
+        scope.launch {
+            persist(content = content) {
+                ProfileUpdate(
+                    it.version,
+                    homeLayout = draft,
+                    bookmarks = entry.bookmarks,
+                    shortcuts = entry.shortcuts,
+                )
+            }
+        }
     }
 
     fun updateSection(id: String, transform: (HomeLayoutSection) -> HomeLayoutSection) =
@@ -681,7 +729,10 @@ internal fun HomeEditMode(
                 }
                 cardDrag = null
                 sectionDrag = null
-                if (state != before) changed()
+                if (state != before) {
+                    record(HistoryEntry(before))
+                    changed()
+                }
             }
         }
 
@@ -711,6 +762,12 @@ internal fun HomeEditMode(
                         modifier = Modifier.weight(1f),
                     )
                     SaveStatusLabel(status) { saveLayout() }
+                    IconButton(onClick = { step(back = true) }, enabled = past.isNotEmpty()) {
+                        Icon(Icons.AutoMirrored.Rounded.Undo, "Undo", tint = Alles.TextSoft)
+                    }
+                    IconButton(onClick = { step(back = false) }, enabled = future.isNotEmpty()) {
+                        Icon(Icons.AutoMirrored.Rounded.Redo, "Redo", tint = Alles.TextSoft)
+                    }
                     Spacer(Modifier.width(10.dp))
                     TextButton(
                         onClick = ::finish,
@@ -968,17 +1025,29 @@ internal fun HomeEditMode(
     }
 
     var busy by remember { mutableStateOf(false) }
-    fun saveContent(place: Pair<String, HomeLayoutCard>?, update: (Profile) -> ProfileUpdate) {
+    // A bookmark or tile change is one undo step, with the content before it.
+    fun saveContent(
+        place: Pair<String, HomeLayoutCard>?,
+        drop: HomeLayoutCard? = null,
+        update: (Profile) -> ProfileUpdate,
+    ) {
         if (busy) return
         busy = true
         val previous = draft
+        val entry = HistoryEntry(previous, current.bookmarks, current.shortcuts)
+        record(entry)
         place?.let { (sectionId, card) ->
             draft = draft.map { if (it.id == sectionId) it.copy(cards = it.cards + card) else it }
         }
+        drop?.let { draft = withoutCard(draft, it) }
         scope.launch {
             val ok = persist(content = true) { update(it).copy(homeLayout = draft) }
             busy = false
-            if (ok) editing = null else if (place != null) draft = previous
+            if (ok) editing = null
+            else {
+                draft = previous
+                past.remove(entry)
+            }
         }
     }
     when (val target = editing) {
@@ -999,12 +1068,8 @@ internal fun HomeEditMode(
                     }
                 },
                 onDelete = {
-                    draft =
-                        withoutCard(
-                            draft,
-                            HomeLayoutCard(HomeCardKind.Bookmark, target.bookmark.id),
-                        )
-                    saveContent(null) { p ->
+                    saveContent(null, HomeLayoutCard(HomeCardKind.Bookmark, target.bookmark.id)) { p
+                        ->
                         ProfileUpdate(
                             p.version,
                             bookmarks = p.bookmarks.filter { it.id != target.bookmark.id },
@@ -1042,9 +1107,7 @@ internal fun HomeEditMode(
                     }
                 },
                 onDelete = {
-                    draft =
-                        withoutCard(draft, HomeLayoutCard(HomeCardKind.Shortcut, target.tile.id))
-                    saveContent(null) { p ->
+                    saveContent(null, HomeLayoutCard(HomeCardKind.Shortcut, target.tile.id)) { p ->
                         ProfileUpdate(
                             p.version,
                             shortcuts = p.shortcuts.filter { it.id != target.tile.id },
@@ -1264,7 +1327,7 @@ private fun EditSection(
         if (!showGrid) return@Column
         BoxWithConstraints(dim.fillMaxWidth().padding(horizontal = 6.dp).padding(top = 8.dp)) {
             val gap = 10.dp
-            val cell = (maxWidth - gap) / 2
+            val cell = halfCell(constraints.maxWidth, gap)
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(gap),
                 verticalArrangement = Arrangement.spacedBy(gap),
@@ -1541,6 +1604,14 @@ private fun Modifier.reportBounds(report: (Rect?) -> Unit): Modifier = composed 
     DisposableEffect(Unit) { onDispose { latest(null) } }
     onGloballyPositioned { latest(it.boundsInRoot()) }
 }
+
+/**
+ * Half a row minus the gap, rounded down to whole pixels. Rounded in Dp, two tiles and the gap can
+ * come out a pixel wider than the row, and every tile then wraps onto a row of its own.
+ */
+@Composable
+private fun halfCell(rowPx: Int, gap: androidx.compose.ui.unit.Dp): androidx.compose.ui.unit.Dp =
+    with(LocalDensity.current) { ((rowPx - gap.roundToPx()) / 2).toDp() }
 
 /** A dashed rounded outline, like the web editor's. */
 private fun Modifier.dashed(color: Color, radius: androidx.compose.ui.unit.Dp): Modifier =

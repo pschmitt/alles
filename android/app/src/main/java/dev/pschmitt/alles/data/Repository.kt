@@ -280,11 +280,13 @@ class Repository(
 
     // --- Outbox -------------------------------------------------------------
 
-    suspend fun enqueue(kind: String, params: JsonObject, targetId: String?) {
+    /** Queues an action and returns its ID. */
+    suspend fun enqueue(kind: String, params: JsonObject, targetId: String?): String {
+        val id = UUID.randomUUID().toString()
         db.outbox()
             .add(
                 PendingAction(
-                    id = UUID.randomUUID().toString(),
+                    id = id,
                     kind = kind,
                     paramsJson = params.toString(),
                     targetId = targetId,
@@ -292,6 +294,20 @@ class Repository(
                 )
             )
         if (impersonating) flush() else SyncWorker.kick(context)
+        return id
+    }
+
+    /**
+     * Takes back a completion: while it is still queued it is dropped, once sent the task is
+     * reopened. The flush lock makes sure it is not being sent at that moment.
+     */
+    suspend fun undoClose(actionId: String, taskId: String) {
+        val dropped = flushLock.withLock {
+            val queued = db.outbox().all().any { it.id == actionId }
+            if (queued) db.outbox().remove(actionId)
+            queued
+        }
+        if (!dropped) enqueue(Kinds.TASK_REOPEN, buildJsonObject { put("taskId", taskId) }, taskId)
     }
 
     suspend fun runShortcut(id: String) =
@@ -379,6 +395,7 @@ class Repository(
             Kinds.TILE_CONTROL -> "apply the tile control"
             Kinds.RUN_SHORTCUT -> "run ${action.targetId}"
             Kinds.TASK_CLOSE -> "complete the task"
+            Kinds.TASK_REOPEN -> "reopen the task"
             Kinds.TASK_ADD -> "add the task"
             Kinds.GROCERY_PLACE -> "move the grocery item"
             else -> "sync a change"

@@ -24,8 +24,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -33,6 +35,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -73,6 +76,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+
+/** A task change that can be undone: a completion, or a grocery move with its old place. */
+private data class TaskStep(
+    val actionId: String,
+    val close: Boolean,
+    val taskId: String,
+    val label: String,
+    val sectionId: String? = null,
+    val beforeTaskId: String? = null,
+)
 
 @Composable
 fun AllesRoot(
@@ -216,8 +229,43 @@ private fun Main(
     val runShortcut: (String) -> Unit = { id ->
         if (!denied("home")) scope.launch { repository.runShortcut(id) }
     }
+    // Undo for tasks: completions and grocery moves, newest last (web/app.js `taskHistory`).
+    val taskHistory = remember { mutableStateListOf<TaskStep>() }
+    fun recordTask(step: TaskStep) {
+        taskHistory += step
+        if (taskHistory.size > 50) taskHistory.removeAt(0)
+    }
+    fun undoTask(step: TaskStep? = taskHistory.lastOrNull()) {
+        if (step == null || !taskHistory.remove(step)) return
+        scope.launch {
+            if (step.close) repository.undoClose(step.actionId, step.taskId)
+            else repository.placeGrocery(step.taskId, step.sectionId, step.beforeTaskId)
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(
+                if (step.close) "Reopened “${step.label}”" else "Moved “${step.label}” back"
+            )
+        }
+    }
+    suspend fun offerUndo(step: TaskStep, message: String) {
+        snackbar.currentSnackbarData?.dismiss()
+        val result =
+            snackbar.showSnackbar(message, actionLabel = "Undo", duration = SnackbarDuration.Short)
+        if (result == SnackbarResult.ActionPerformed) undoTask(step)
+    }
     val closeTask: (String) -> Unit = { id ->
-        if (!denied("tasks")) scope.launch { repository.closeTask(id) }
+        if (!denied("tasks")) {
+            val label =
+                snapshot?.tasks?.find { it.id == id }?.content
+                    ?: snapshot?.groceries?.find { it.id == id }?.content
+                    ?: snapshot?.briefing?.nextTask?.takeIf { it.id == id }?.content
+                    ?: "task"
+            scope.launch {
+                val step =
+                    TaskStep(repository.closeTask(id), close = true, taskId = id, label = label)
+                recordTask(step)
+                offerUndo(step, "Completed “$label”")
+            }
+        }
     }
     var tvSearch by remember { mutableStateOf<String?>(null) }
     var tvSearchRequest by remember { mutableStateOf(0) }
@@ -574,16 +622,32 @@ private fun Main(
                             if (!denied("tasks"))
                                 scope.launch { repository.addTask(text, groceries) }
                         },
-                        onPlaceGrocery = { taskId, sectionId, beforeTaskId ->
+                        onPlaceGrocery = { move ->
                             if (!denied("tasks")) {
                                 scope.launch {
-                                    repository.placeGrocery(taskId, sectionId, beforeTaskId)
+                                    val step =
+                                        TaskStep(
+                                            repository.placeGrocery(
+                                                move.taskId,
+                                                move.sectionId,
+                                                move.beforeTaskId,
+                                            ),
+                                            close = false,
+                                            taskId = move.taskId,
+                                            label = move.label,
+                                            sectionId = move.fromSectionId,
+                                            beforeTaskId = move.fromBeforeTaskId,
+                                        )
+                                    recordTask(step)
+                                    offerUndo(step, "Moved “${move.label}”")
                                 }
                             }
                         },
                         onMessage = { scope.launch { snackbar.showSnackbar(it) } },
                         onChanged = { scope.launch { repository.refresh() } },
                         readOnly = snapshot.readOnly("tasks"),
+                        canUndo = taskHistory.isNotEmpty(),
+                        onUndo = { undoTask() },
                     )
             }
         }

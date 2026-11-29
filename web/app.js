@@ -77,6 +77,8 @@ const icons = {
   "eye-off": "M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.2M6.6 6.6C3.9 8.3 2 12 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2",
   minus: "M5 12h14",
   stop: "M7 7h10v10H7z",
+  undo: "M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-1",
+  redo: "m15 14 5-5-5-5M20 9H9a5 5 0 0 0 0 10h1",
   "tiles-small": "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
   "tiles-large": "M4 4h16v7H4zM4 13h16v7H4z",
   blank: "",
@@ -466,6 +468,7 @@ function forgetAccount() {
   recipients = [];
   recipientsLoaded = false;
   sentRequests = [];
+  taskHistory = [];
   disposeLocationMaps($("#view"));
   tvDetailsDialog?.close();
   stopStashPreview?.();
@@ -535,11 +538,12 @@ function describe(action) {
     return shortcut ? `${shortcut.title}: done` : "Shortcut ran";
   }
   if (action.kind === "task_close") return "Task completed";
+  if (action.kind === "task_reopen") return "Task reopened";
   if (action.kind === "task_add") return "Task added";
   if (action.kind === "grocery_place") return "Grocery item moved";
   return "Done";
 }
-function enqueue(kind, params) {
+function enqueue(kind, params, {undo = false} = {}) {
   const tab = actionTabs[kind];
   if (tab && tabInfo(tab) && !canWrite(tab)) {
     toast(readOnlyText(tab), "info");
@@ -547,11 +551,93 @@ function enqueue(kind, params) {
     return;
   }
   const queue = outbox();
-  queue.push({id: crypto.randomUUID(), createdAt: Date.now(), kind, params});
+  const id = crypto.randomUUID();
+  if (!undo) recordTaskStep(id, kind, params);
+  queue.push({id, createdAt: Date.now(), kind, params});
   write("outbox", queue);
   updateSync();
   void flush();
 }
+/* ---------- Undo for tasks: completions and grocery moves ---------- */
+// Newest last; each step remembers how to take it back. Kept until sign-out.
+let taskHistory = [];
+function effectiveGroceries() {
+  const queued = queuedTaskIds();
+  const groceries = (snapshot?.groceries ?? []).filter(task => !queued.has(task.id));
+  for (const {kind, params} of outbox()) {
+    if (kind !== "grocery_place") continue;
+    const index = groceries.findIndex(task => task.id === params.taskId);
+    if (index < 0) continue;
+    const [task] = groceries.splice(index, 1);
+    const before = groceries.findIndex(task => task.id === params.beforeTaskId);
+    groceries.splice(before < 0 ? groceries.length : before, 0, {...task, sectionId: params.sectionId});
+  }
+  return groceries;
+}
+
+function recordTaskStep(id, kind, params) {
+  let step;
+  if (kind === "task_close") {
+    const task = [...(snapshot?.tasks ?? []), ...(snapshot?.groceries ?? [])].find(item => item.id === params.taskId)
+      ?? (snapshot?.briefing.nextTask?.id === params.taskId ? snapshot.briefing.nextTask : null);
+    step = {id, kind, taskId: params.taskId, label: task?.content ?? "task"};
+  } else if (kind === "grocery_place") {
+    const list = effectiveGroceries();
+    const index = list.findIndex(task => task.id === params.taskId);
+    if (index < 0) return;
+    const task = list[index];
+    const next = list[index + 1];
+    const section = task.sectionId ?? null;
+    step = {id, kind, taskId: task.id, label: task.content, sectionId: section,
+      beforeTaskId: next && (next.sectionId ?? null) === section ? next.id : null};
+  }
+  if (!step) return;
+  taskHistory.push(step);
+  if (taskHistory.length > 50) taskHistory.shift();
+  paintTaskUndo();
+}
+
+// Takes back the given step, or the newest one.
+function undoTask(id) {
+  const index = id ? taskHistory.findIndex(step => step.id === id) : taskHistory.length - 1;
+  if (index < 0) return;
+  const [step] = taskHistory.splice(index, 1);
+  if (step.kind === "task_close") {
+    const queue = outbox();
+    const at = queue.findIndex(action => action.id === step.id);
+    // Not sent yet: just drop it. Sending or sent: reopen the task.
+    if (at > 0 || (at === 0 && !flushing)) {
+      queue.splice(at, 1);
+      write("outbox", queue);
+      updateSync();
+    } else {
+      enqueue("task_reopen", {taskId: step.taskId}, {undo: true});
+    }
+  } else {
+    enqueue("grocery_place", {taskId: step.taskId, sectionId: step.sectionId, beforeTaskId: step.beforeTaskId}, {undo: true});
+  }
+  for (const old of document.querySelectorAll("#toasts .toast[data-key]")) {
+    if (old.dataset.key === `${step.kind}:${step.taskId}`) old.remove();
+  }
+  // Same key as the sync's own toast, which then replaces this one.
+  toast(step.kind === "task_close" ? `Reopened “${step.label}”` : `Moved “${step.label}” back`, "info", [],
+    {key: `${step.kind === "task_close" ? "task_reopen" : "grocery_place"}:${step.taskId}`});
+  paintTaskUndo();
+  if (!["chat", "admin", "settings", "manage"].includes(view) && !homeEdit) render();
+}
+
+function paintTaskUndo() {
+  for (const element of document.querySelectorAll("[data-task-undo]")) element.hidden = !taskHistory.length;
+}
+
+document.addEventListener("keydown", event => {
+  if (view !== "tasks" || homeEdit || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+  if (event.key.toLowerCase() !== "z" || !taskHistory.length) return;
+  if (event.target.closest?.("input, textarea, select, [contenteditable]") || document.querySelector("dialog[open]")) return;
+  event.preventDefault();
+  undoTask();
+});
+
 async function flush() {
   if (flushing || !token || !username) return;
   flushing = true;
@@ -576,8 +662,12 @@ async function flush() {
       // One toast per tile or task: a repeated tap replaces it instead of stacking.
       const subject = action.params?.shortcutId ?? action.params?.taskId;
       const key = subject ? `${action.kind}:${subject}` : undefined;
-      if (failure) toast(failure, "error", [], {key});
-      else toast(describe(action), "success", [], {key});
+      const undoable = !failure && taskHistory.some(step => step.id === action.id);
+      if (failure) {
+        taskHistory = taskHistory.filter(step => step.id !== action.id);
+        paintTaskUndo();
+        toast(failure, "error", [], {key});
+      } else toast(describe(action), "success", undoable ? [{title: "Undo", command: "undo_task", args: {id: action.id}}] : [], {key});
       await refresh().catch(() => {});
     }
   } finally {
@@ -711,7 +801,7 @@ function renderToday(content) {
   toolbar.append(node("time", briefing.dateLabel));
   if (homeEdit) {
     const end = node("div", null, "today-toolbar-end");
-    end.append(homeEditStatus(), button("Done", stopHomeEdit, "button primary", "check"));
+    end.append(homeEditStatus(), homeHistoryButtons(), button("Done", stopHomeEdit, "button primary", "check"));
     toolbar.append(end);
   } else if (online()) {
     toolbar.append(button("Edit", () => { startHomeEdit(); render(); }, "button ghost", "edit"));
@@ -1200,9 +1290,80 @@ const homeSectionName = section => section.title || dashboardLabels[section.id] 
 
 function startHomeEdit() {
   if (!snapshot || !online()) return;
-  homeEdit = {user: username, draft: effectiveHomeLayout(), version: snapshot.profileVersion,
-    status: "", queue: Promise.resolve(), timer: null, focus: null};
+  const draft = effectiveHomeLayout();
+  homeEdit = {user: username, draft, version: snapshot.profileVersion,
+    status: "", queue: Promise.resolve(), timer: null, focus: null,
+    // Undo history: states before each change, and undone states for redo.
+    // `committed` is the layout as of the last recorded change.
+    past: [], future: [], committed: structuredClone(draft)};
 }
+
+/* ---------- Undo and redo while editing Home ---------- */
+const homeHistoryLimit = 100;
+// A state to go back to. Content (bookmarks, tiles) is kept only for steps
+// that changed it, so undoing a layout step never rewrites them.
+function homeState(edit, layout, content) {
+  const state = {layout: structuredClone(layout)};
+  if (content) {
+    state.bookmarks = structuredClone(snapshot.bookmarks ?? []);
+    state.shortcuts = snapshot.shortcuts.map(bareTile);
+  }
+  return state;
+}
+
+function recordHome(edit, content = false) {
+  edit.past.push(homeState(edit, edit.committed, content));
+  if (edit.past.length > homeHistoryLimit) edit.past.shift();
+  edit.future = [];
+  edit.committed = structuredClone(edit.draft);
+  paintHomeHistory(edit);
+}
+
+function stepHome(direction) {
+  const edit = homeEdit;
+  if (!edit || homeDrag) return;
+  const from = direction < 0 ? edit.past : edit.future;
+  const entry = from.pop();
+  if (!entry) return;
+  const content = "bookmarks" in entry;
+  (direction < 0 ? edit.future : edit.past).push(homeState(edit, edit.draft, content));
+  edit.draft = structuredClone(entry.layout);
+  edit.committed = structuredClone(entry.layout);
+  const changes = content ? {bookmarks: entry.bookmarks, shortcuts: entry.shortcuts} : {};
+  void persistHome(edit, changes, {record: false}).catch(() => {});
+  render();
+}
+
+function paintHomeHistory(edit) {
+  if (homeEdit !== edit) return;
+  for (const element of document.querySelectorAll("[data-home-history]")) {
+    element.disabled = !(element.dataset.homeHistory === "undo" ? edit.past : edit.future).length;
+  }
+}
+
+function homeHistoryButtons() {
+  const wrap = node("div", null, "home-edit-history");
+  const undo = iconButton("undo", "Undo", () => stepHome(-1), "icon-button small");
+  const redo = iconButton("redo", "Redo", () => stepHome(1), "icon-button small");
+  undo.dataset.homeHistory = "undo";
+  redo.dataset.homeHistory = "redo";
+  undo.title = "Undo (Ctrl+Z)";
+  redo.title = "Redo (Ctrl+Shift+Z)";
+  undo.disabled = !homeEdit?.past.length;
+  redo.disabled = !homeEdit?.future.length;
+  wrap.append(undo, redo);
+  return wrap;
+}
+
+document.addEventListener("keydown", event => {
+  if (!homeEdit || !(event.ctrlKey || event.metaKey) || event.altKey) return;
+  if (event.target.closest?.("input, textarea, select, [contenteditable]") || document.querySelector("dialog[open]")) return;
+  const key = event.key.toLowerCase();
+  if (key === "z" || key === "y") {
+    event.preventDefault();
+    stepHome(key === "y" || event.shiftKey ? 1 : -1);
+  }
+});
 
 function stopHomeEdit() {
   const edit = homeEdit;
@@ -1258,10 +1419,13 @@ function applyStoredProfile(user, stored) {
 }
 
 // Changes are saved one after another, each with the version the last one returned.
-function persistHome(edit, changes = {}) {
+function persistHome(edit, changes = {}, {record = true} = {}) {
   clearTimeout(edit.timer);
   edit.timer = null;
   const content = Object.keys(changes).length > 0;
+  // A bookmark or tile change is one undo step, with the content before it.
+  const recorded = record && content;
+  if (recorded) recordHome(edit, true);
   const task = edit.queue.then(async () => {
     setHomeStatus(edit, "saving");
     try {
@@ -1277,13 +1441,23 @@ function persistHome(edit, changes = {}) {
         if (fresh) {
           edit.version = fresh.version;
           applyStoredProfile(edit.user, fresh);
-          if (fresh.homeLayout) edit.draft = structuredClone(fresh.homeLayout);
+          if (fresh.homeLayout) edit.draft = normalizeHomeLayout(structuredClone(fresh.homeLayout));
+          // The history no longer fits what is stored.
+          edit.past = [];
+          edit.future = [];
+          edit.committed = structuredClone(edit.draft);
           setHomeStatus(edit, "");
           toast("Home changed on another device. This is the latest version.", "info");
           if (homeEdit === edit) renderHomeLater();
         }
-      } else if (!content) {
-        toast(error.message || "Couldn't save Home", "error");
+      } else {
+        if (recorded) {
+          // Nothing changed: drop the step again.
+          edit.past.pop();
+          edit.committed = structuredClone(edit.draft);
+          paintHomeHistory(edit);
+        }
+        if (!content) toast(error.message || "Couldn't save Home", "error");
       }
       throw error;
     }
@@ -1295,6 +1469,7 @@ function persistHome(edit, changes = {}) {
 function scheduleHomeSave() {
   const edit = homeEdit;
   if (!edit) return;
+  if (JSON.stringify(edit.draft) !== JSON.stringify(edit.committed)) recordHome(edit);
   clearTimeout(edit.timer);
   setHomeStatus(edit, "saving");
   edit.timer = setTimeout(() => void persistHome(edit).catch(() => {}), 350);
@@ -2169,19 +2344,15 @@ function renderTasks(content) {
     content.append(empty("tasks", "Todoist is not connected.", "Ask the server operator to add a Todoist token for your account."));
     return;
   }
-  header.append(button("Edit", editTaskSections, "button", "edit"));
+  const undo = iconButton("undo", "Undo", () => undoTask(), "icon-button");
+  undo.dataset.taskUndo = "";
+  undo.title = "Undo (Ctrl+Z)";
+  undo.hidden = !taskHistory.length;
+  header.append(undo, button("Edit", editTaskSections, "button", "edit"));
   const sectionsById = new Map();
   if (!canWrite("tasks")) content.append(node("p", readOnlyText("tasks"), "muted"));
   if (Array.isArray(snapshot.groceries)) {
-    const groceries = snapshot.groceries.filter(task => !queued.has(task.id));
-    for (const {kind, params} of outbox()) {
-      if (kind !== "grocery_place") continue;
-      const index = groceries.findIndex(task => task.id === params.taskId);
-      if (index < 0) continue;
-      const [task] = groceries.splice(index, 1);
-      const before = groceries.findIndex(task => task.id === params.beforeTaskId);
-      groceries.splice(before < 0 ? groceries.length : before, 0, {...task, sectionId: params.sectionId});
-    }
+    const groceries = effectiveGroceries();
     const sections = snapshot.grocerySections ?? [];
     const known = new Set(sections.map(section => section.id));
     const unsectioned = groceries.filter(task => !known.has(task.sectionId));
@@ -6293,6 +6464,8 @@ async function runCommand(command, args = {}) {
     enqueue("run_shortcut", {shortcutId: args.shortcutId});
   } else if (command === "complete_task" && args.taskId) {
     enqueue("task_close", {taskId: args.taskId});
+  } else if (command === "undo_task") {
+    undoTask(args.id);
   }
 }
 /** A command from a notification button (sw.js opens `/?action=...`). */

@@ -30,6 +30,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckBox
@@ -98,6 +99,16 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 
+/** A grocery item's move, with where it was before, so it can be undone. */
+data class GroceryMove(
+    val taskId: String,
+    val sectionId: String?,
+    val beforeTaskId: String?,
+    val label: String,
+    val fromSectionId: String?,
+    val fromBeforeTaskId: String?,
+)
+
 @Composable
 fun TasksScreen(
     state: AppState,
@@ -106,10 +117,12 @@ fun TasksScreen(
     onOpenTask: (String?) -> Unit,
     onComplete: (String) -> Unit,
     onAdd: (String, Boolean) -> Unit,
-    onPlaceGrocery: (String, String?, String?) -> Unit,
+    onPlaceGrocery: (GroceryMove) -> Unit,
     onMessage: (String) -> Unit,
     onChanged: () -> Unit,
     readOnly: Boolean = false,
+    canUndo: Boolean = false,
+    onUndo: () -> Unit = {},
 ) {
     val tasks = state.snapshot?.tasks.orEmpty()
     val groceries = state.snapshot?.groceries
@@ -132,6 +145,13 @@ fun TasksScreen(
                 }
             }
         }
+    // Moves remember where the item was, so they can be undone.
+    fun place(id: String, section: String?, before: String?) {
+        val at = groceryItems.indexOfFirst { it.id == id }
+        val task = groceryItems.getOrNull(at) ?: return
+        val next = groceryItems.getOrNull(at + 1)?.takeIf { it.sectionId == task.sectionId }
+        onPlaceGrocery(GroceryMove(id, section, before, task.content, task.sectionId, next?.id))
+    }
     val groceriesBySection = groceryItems.groupBy { task ->
         task.sectionId?.takeIf { it in sectionNames }
     }
@@ -185,7 +205,7 @@ fun TasksScreen(
             val section = itemSections[id]
             dropAt(dragY)?.let { target ->
                 if (target.section != section || target.before != nextTask(id, section)) {
-                    onPlaceGrocery(id, target.section, target.before)
+                    place(id, target.section, target.before)
                 }
             }
         }
@@ -246,21 +266,21 @@ fun TasksScreen(
             if (grocery && index >= 0) {
                 listOf(
                     MenuEntry("Move up", Icons.Rounded.DragHandle, enabled = index > 0) {
-                        onPlaceGrocery(task.id, section, peers[index - 1].id)
+                        place(task.id, section, peers[index - 1].id)
                     },
                     MenuEntry(
                         "Move down",
                         Icons.Rounded.DragHandle,
                         enabled = index < peers.lastIndex,
                     ) {
-                        onPlaceGrocery(task.id, section, peers.getOrNull(index + 2)?.id)
+                        place(task.id, section, peers.getOrNull(index + 2)?.id)
                     },
                 ) +
                     sectionNames
                         .filterKeys { it != section }
                         .map { (id, name) ->
                             MenuEntry("Move to $name", Icons.Rounded.DragHandle) {
-                                onPlaceGrocery(task.id, id, null)
+                                place(task.id, id, null)
                             }
                         } +
                     Divider
@@ -450,6 +470,15 @@ fun TasksScreen(
                         state.snapshot?.user?.connectors?.todoist == true && taskLayout.isNotEmpty()
                     ) {
                         TextButton(onClick = { editingSections = true }) { Text("Edit") }
+                    }
+                    if (canUndo) {
+                        IconButton(onClick = onUndo) {
+                            Icon(
+                                Icons.AutoMirrored.Rounded.Undo,
+                                "Undo",
+                                tint = Alles.TextSoft,
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.height(18.dp))

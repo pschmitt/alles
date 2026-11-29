@@ -54,6 +54,11 @@ With a keyboard, focus a tile and use the arrow keys: left and right move it
 inside its section, up and down move it to the previous or next section.
 Focus a section's handle and use up and down to move the section.
 
+Every change is a step you can undo, many steps back: the undo and redo
+buttons next to **Done**, or Ctrl/⌘+Z and Ctrl/⌘+Shift+Z (Ctrl+Y). This
+includes deleting a bookmark or Home Assistant tile, which undo brings back.
+The history lasts until you choose **Done**.
+
 The layout syncs between web and Android. A Home Assistant tile can toggle an
 entity, run a script, or activate a scene. Admins can also add tiles that call
 any service.
@@ -72,6 +77,14 @@ color presets (and any other color), or a color temperature slider. Covers can
 offer Open, Stop, and Close buttons and a position slider. Drag anywhere on a
 slider; the value is sent when you let go. **Edit tile** opens the tile's
 settings. These controls require write access to Home.
+
+## Undo in Tasks
+
+Completing a task and moving a grocery item can be undone. The toast that
+confirms it has an **Undo** button, and the undo button in the Tasks header
+(or Ctrl/⌘+Z on the Tasks page) takes back one step at a time, newest first,
+as far back as you like. A completion that has not synced yet is simply
+dropped; one that has is reopened in Todoist.
 
 ## Bookmarks
 

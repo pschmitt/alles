@@ -78,7 +78,10 @@ place, as in the web app: hold a tile until it lifts and drag it within or
 between sections, drag a section by its handle, tap a section's name to rename
 it, and use the minus badge, the eye and grid buttons, **Add tile** and **Add
 section**. Tapping a bookmark or Home Assistant tile edits it. Changes save on
-their own; **Done** leaves edit mode. Press and hold any Home Assistant tile for
+their own and can be undone and redone step by step with the arrows next to
+**Done**, which leaves edit mode. In Tasks, completing a task or moving a
+grocery item shows a snackbar with **Undo**, and the undo button in the Tasks
+header steps back further. Press and hold any Home Assistant tile for
 its sheet: what it does, a **Run** button for scripts and scenes, an on/off
 switch, sliders, color presets and cover buttons. Holding never runs it. Admins get an
 **Admin** tab (`alles://admin`) to send notifications, request locations and
