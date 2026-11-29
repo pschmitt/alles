@@ -134,6 +134,9 @@ pub struct MediaConfig {
     /// this stack, for example the secret header that lets server-to-server
     /// calls past an authenticating proxy.
     pub headers_file: Option<PathBuf>,
+    /// JSON file with `username` and `password` for a personal Jellyfin login.
+    /// Jellyfin and Seerr use their own sessions for this account.
+    pub user_login_file: Option<PathBuf>,
     pub jellyfin: Option<MediaService>,
     pub seerr: Option<MediaService>,
     pub sonarr: Option<MediaService>,

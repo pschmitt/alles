@@ -1,11 +1,11 @@
 //! The TV tab's media stack: Jellyfin (what you watch), Seerr (what you
 //! request), Transmission (what is downloading), Sonarr and Radarr (what is
-//! coming). Every call is made here with the stack's keys; the apps only see
-//! the views below.
+//! coming). Credentials and upstream sessions stay on the server.
 //!
 //! Jellyfin's API key is an admin key that acts for a user by id; Seerr's
 //! acts for a user with `X-Api-User`. A user who has no Seerr account yet is
-//! imported from Jellyfin on their first request.
+//! imported from Jellyfin on their first request. A stack with a personal
+//! login authenticates directly as that user in both services.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -18,6 +18,7 @@ use tokio::sync::RwLock;
 
 use crate::config::{MediaConfig, MediaService, read_secret};
 
+mod auth;
 pub mod play;
 
 const TMDB_IMAGES: &str = "https://image.tmdb.org/t/p";
@@ -30,6 +31,7 @@ pub struct Refused(pub String);
 
 pub struct Media {
     http: reqwest::Client,
+    personal: Option<auth::PersonalMedia>,
     jellyfin: Option<Service>,
     seerr: Option<Service>,
     sonarr: Option<Service>,
@@ -60,7 +62,7 @@ pub struct DownloadTicket {
 struct Service {
     base: url::Url,
     public: url::Url,
-    key: String,
+    key: Option<String>,
 }
 
 struct Transmission {
@@ -217,6 +219,12 @@ pub struct Upcoming {
 }
 
 impl Media {
+    pub fn allows_user(&self, username: &str) -> bool {
+        self.personal
+            .as_ref()
+            .is_none_or(|personal| personal.matches(username))
+    }
+
     pub fn new(config: &MediaConfig) -> anyhow::Result<Self> {
         let mut headers = HeaderMap::new();
         if let Some(file) = &config.headers_file {
@@ -242,17 +250,25 @@ impl Media {
                 .user_agent(concat!("alles-server/", env!("CARGO_PKG_VERSION")))
                 .default_headers(headers.clone())
         });
-        let service = |s: &Option<MediaService>| -> anyhow::Result<Option<Service>> {
-            s.as_ref()
-                .map(|s| {
-                    Ok(Service {
-                        base: s.url.clone(),
-                        public: s.public_url.clone().unwrap_or_else(|| s.url.clone()),
-                        key: read_secret(&s.api_key_file)?,
+        let personal = config
+            .user_login_file
+            .as_deref()
+            .map(auth::PersonalMedia::new)
+            .transpose()?;
+        let service =
+            |s: &Option<MediaService>, needs_key: bool| -> anyhow::Result<Option<Service>> {
+                s.as_ref()
+                    .map(|s| {
+                        Ok(Service {
+                            base: s.url.clone(),
+                            public: s.public_url.clone().unwrap_or_else(|| s.url.clone()),
+                            key: needs_key
+                                .then(|| read_secret(&s.api_key_file))
+                                .transpose()?,
+                        })
                     })
-                })
-                .transpose()
-        };
+                    .transpose()
+            };
         let transmission = match &config.transmission {
             Some(t) => Some(Transmission {
                 url: t.url.clone(),
@@ -267,10 +283,11 @@ impl Media {
         };
         Ok(Self {
             http,
-            jellyfin: service(&config.jellyfin)?,
-            seerr: service(&config.seerr)?,
-            sonarr: service(&config.sonarr)?,
-            radarr: service(&config.radarr)?,
+            jellyfin: service(&config.jellyfin, personal.is_none())?,
+            seerr: service(&config.seerr, personal.is_none())?,
+            personal,
+            sonarr: service(&config.sonarr, true)?,
+            radarr: service(&config.radarr, true)?,
             transmission,
             jellyfin_users: RwLock::default(),
             seerr_users: RwLock::default(),
@@ -342,21 +359,8 @@ impl Media {
 
     async fn jellyfin_get(&self, path: &str, query: &[(&str, &str)]) -> anyhow::Result<Value> {
         let jf = self.jellyfin.as_ref().context("Jellyfin is not set up")?;
-        let response = self
-            .http
-            .get(jf.base.join(path)?)
-            .query(query)
-            .header(
-                "Authorization",
-                format!(
-                    "MediaBrowser Client=\"alles\", Device=\"alles-server\", DeviceId=\"alles-server\", Version=\"{}\", Token=\"{}\"",
-                    env!("CARGO_PKG_VERSION"),
-                    jf.key
-                ),
-            )
-            .send()
-            .await
-            .context("Jellyfin unreachable")?;
+        let request = self.http.get(jf.base.join(path)?).query(query);
+        let response = self.jellyfin_request(request).await?;
         if !response.status().is_success() {
             bail!("Jellyfin answered {}", response.status());
         }
@@ -364,6 +368,9 @@ impl Media {
     }
 
     async fn jellyfin_user_id(&self, user: &str) -> anyhow::Result<String> {
+        if let Some(personal) = &self.personal {
+            return personal.jellyfin_user_id(self, user).await;
+        }
         let key = user.to_lowercase();
         if let Some(id) = self.jellyfin_users.read().await.get(&key) {
             return Ok(id.clone());
@@ -695,15 +702,22 @@ impl Media {
         let seerr = self.seerr.as_ref().context("Seerr is not set up")?;
         let mut request = self
             .http
-            .request(method, seerr.base.join(&format!("api/v1/{path}"))?)
-            .header("X-Api-Key", &seerr.key);
-        if let Some(user) = acting_as {
-            request = request.header("X-Api-User", user.to_string());
-        }
+            .request(method, seerr.base.join(&format!("api/v1/{path}"))?);
         if let Some(body) = body {
             request = request.json(&body);
         }
-        let response = request.send().await.context("Seerr unreachable")?;
+        let response = if let Some(personal) = &self.personal {
+            personal.seerr_request(self, request, acting_as).await?
+        } else {
+            request = request.header(
+                "X-Api-Key",
+                seerr.key.as_deref().context("missing Seerr API key")?,
+            );
+            if let Some(user) = acting_as {
+                request = request.header("X-Api-User", user.to_string());
+            }
+            request.send().await.context("Seerr unreachable")?
+        };
         let status = response.status();
         let value: Value = response.json().await.unwrap_or(Value::Null);
         if status.is_client_error() && status != reqwest::StatusCode::UNAUTHORIZED {
@@ -723,6 +737,9 @@ impl Media {
     /// know them yet.
     async fn seerr_user(&self, user: &str) -> anyhow::Result<i64> {
         let jellyfin_id = self.jellyfin_user_id(user).await?;
+        if let Some(personal) = &self.personal {
+            return personal.seerr_user_id(self, &jellyfin_id).await;
+        }
         if let Some(id) = self.seerr_users.read().await.get(&jellyfin_id) {
             return Ok(*id);
         }
@@ -1073,7 +1090,10 @@ impl Media {
             .http
             .get(service.base.join(path)?)
             .query(query)
-            .header("X-Api-Key", &service.key)
+            .header(
+                "X-Api-Key",
+                service.key.as_deref().context("missing API key")?,
+            )
             .send()
             .await
             .context("unreachable")?;
@@ -1315,10 +1335,11 @@ mod tests {
     fn media() -> Media {
         Media {
             http: reqwest::Client::new(),
+            personal: None,
             jellyfin: Some(Service {
                 base: "http://jellyfin.internal/".parse().unwrap(),
                 public: "https://tv.example.org/".parse().unwrap(),
-                key: "k".into(),
+                key: Some("k".into()),
             }),
             seerr: None,
             sonarr: None,

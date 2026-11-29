@@ -87,15 +87,6 @@ pub fn valid_item(id: &str) -> bool {
 }
 
 impl Media {
-    fn jellyfin_auth(&self) -> anyhow::Result<String> {
-        let jf = self.jellyfin.as_ref().context("Jellyfin is not set up")?;
-        Ok(format!(
-            "MediaBrowser Client=\"alles\", Device=\"alles-server\", DeviceId=\"alles-server\", Version=\"{}\", Token=\"{}\"",
-            env!("CARGO_PKG_VERSION"),
-            jf.key
-        ))
-    }
-
     async fn jellyfin_send(
         &self,
         method: reqwest::Method,
@@ -104,15 +95,11 @@ impl Media {
         body: Option<Value>,
     ) -> anyhow::Result<Value> {
         let jf = self.jellyfin.as_ref().context("Jellyfin is not set up")?;
-        let mut request = self
-            .http
-            .request(method, jf.base.join(path)?)
-            .query(query)
-            .header("Authorization", self.jellyfin_auth()?);
+        let mut request = self.http.request(method, jf.base.join(path)?).query(query);
         if let Some(body) = body {
             request = request.json(&body);
         }
-        let response = request.send().await.context("Jellyfin unreachable")?;
+        let response = self.jellyfin_request(request).await?;
         if !response.status().is_success() {
             bail!("Jellyfin answered {}", response.status());
         }
@@ -445,14 +432,11 @@ impl Media {
         } else {
             url.query_pairs_mut().clear().extend_pairs(&query);
         }
-        let mut request = self
-            .stream_http
-            .get(url)
-            .header("Authorization", self.jellyfin_auth()?);
+        let mut request = self.stream_http.get(url);
         if let Some(range) = range {
             request = request.header("Range", range);
         }
-        request.send().await.context("Jellyfin unreachable")
+        self.jellyfin_request(request).await
     }
 
     /// Save the position (and mark it played near the end); `stopped` also
@@ -499,7 +483,7 @@ impl Media {
                         reqwest::Method::DELETE,
                         "Videos/ActiveEncodings",
                         &[
-                            ("deviceId", "alles-server".to_owned()),
+                            ("deviceId", self.jellyfin_device_id().to_owned()),
                             ("playSessionId", session),
                         ],
                         None,

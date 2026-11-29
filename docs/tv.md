@@ -103,6 +103,13 @@ media = "home"
 jellyfin_user = "alice"
 ```
 
+For a personal media connection, define a separate stack and set its
+`user_login_file` to a protected JSON file with `username` and `password`.
+Assign the stack to the corresponding user. Alles signs in to Jellyfin
+and Seerr as that account and renews expired sessions. The account must be
+allowed to sign in to both services. Sonarr, Radarr, and Transmission
+continue to use the stack's configured credentials.
+
 Each service also takes `public_url` when people reach it at another
 address than the server does; links and Jellyfin images use it.
 

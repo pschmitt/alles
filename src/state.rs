@@ -93,6 +93,15 @@ impl AppState {
                 Arc::new(Media::new(m).with_context(|| format!("media.{name}"))?),
             );
         }
+        for (username, user) in &config.users {
+            let Some(media) = user.media.as_ref().and_then(|name| medias.get(name)) else {
+                continue;
+            };
+            anyhow::ensure!(
+                media.allows_user(user.jellyfin_user.as_deref().unwrap_or(username)),
+                "users.{username}: Jellyfin username does not match the media stack login"
+            );
+        }
         let service_token = config
             .push
             .service_token_file
