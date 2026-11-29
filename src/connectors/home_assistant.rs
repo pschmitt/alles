@@ -303,6 +303,50 @@ impl HomeAssistant {
         Ok(crate::avatar::sniff(&data).map(|kind| (data, kind.to_owned())))
     }
 
+    /// An entity's full state, with every attribute (the cache keeps a few).
+    pub async fn full_state(&self, entity_id: &str) -> anyhow::Result<Value> {
+        if !valid_entity_id(entity_id) {
+            bail!("invalid entity {entity_id}");
+        }
+        Ok(self
+            .http
+            .get(self.base.join(&format!("api/states/{entity_id}"))?)
+            .bearer_auth(&self.token)
+            .send()
+            .await
+            .context("Home Assistant unreachable")?
+            .error_for_status()?
+            .json()
+            .await?)
+    }
+
+    /// A weather entity's forecast (`hourly` or `daily`) from
+    /// `weather.get_forecasts`.
+    pub async fn forecast(&self, entity_id: &str, kind: &str) -> anyhow::Result<Vec<Value>> {
+        if !valid_entity_id(entity_id) || !is_identifier(kind) {
+            bail!("invalid forecast {entity_id} {kind}");
+        }
+        let url = self
+            .base
+            .join("api/services/weather/get_forecasts?return_response")?;
+        let response: Value = self
+            .http
+            .post(url)
+            .bearer_auth(&self.token)
+            .json(&serde_json::json!({"entity_id": entity_id, "type": kind}))
+            .send()
+            .await
+            .context("Home Assistant unreachable")?
+            .error_for_status()?
+            .json()
+            .await?;
+        Ok(response
+            .pointer(&format!("/service_response/{entity_id}/forecast"))
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default())
+    }
+
     pub async fn set_watched(&self, watched: HashSet<String>) {
         *self.watched.write().await = watched;
     }

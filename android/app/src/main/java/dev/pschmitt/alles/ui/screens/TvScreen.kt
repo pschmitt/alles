@@ -32,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay
@@ -75,6 +76,7 @@ import dev.pschmitt.alles.data.AppState
 import dev.pschmitt.alles.data.MediaDownloads
 import dev.pschmitt.alles.data.Repository
 import dev.pschmitt.alles.net.ApiException
+import dev.pschmitt.alles.net.ProfileUpdate
 import dev.pschmitt.alles.net.TvDownload
 import dev.pschmitt.alles.net.TvDownloadDetails
 import dev.pschmitt.alles.net.TvItem
@@ -454,6 +456,30 @@ fun TvScreen(
         )
     }
 
+    var editingSections by rememberSaveable { mutableStateOf(false) }
+    val sectionOrder = sectionLayout(state.snapshot?.settings?.tvSections, tvSectionLabels)
+    if (editingSections) {
+        val user = state.snapshot?.user?.username
+        SectionEditor(
+            title = "Edit media sections",
+            labels = tvSectionLabels,
+            sections = sectionOrder,
+            onDismiss = { editingSections = false },
+            onSave = { draft ->
+                checkNotNull(user)
+                val current = repository.api.profile(user)
+                repository.api.saveProfile(
+                    user,
+                    ProfileUpdate(
+                        current.version,
+                        settings = current.settings.copy(tvSections = draft),
+                    ),
+                )
+                repository.refresh()
+                editingSections = false
+            },
+        )
+    }
     val data = tv
     LazyColumn(
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 140.dp),
@@ -471,31 +497,11 @@ fun TvScreen(
                     color = Alles.Text,
                     modifier = Modifier.weight(1f),
                 )
-                val jellyfin = data?.jellyfinUrl
-                if (!jellyfin.isNullOrBlank()) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier =
-                            Modifier.clip(RoundedCornerShape(24.dp))
-                                .background(Alles.SurfaceHigh)
-                                .pressable(
-                                    onClick = { openUrl(context, jellyfin) },
-                                    label = "Jellyfin",
-                                )
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Rounded.OpenInNew,
-                            null,
-                            tint = Alles.Text,
-                            modifier = Modifier.size(18.dp),
-                        )
+                if (state.snapshot != null) {
+                    TextButton(onClick = { editingSections = true }) {
+                        Icon(Icons.Rounded.Edit, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(
-                            "Jellyfin",
-                            color = Alles.Text,
-                            style = MaterialTheme.typography.labelLarge,
-                        )
+                        Text("Edit")
                     }
                 }
             }
@@ -597,68 +603,74 @@ fun TvScreen(
         }
 
         val watching = data.watching
-        val strips =
-            listOf(
-                Triple("Continue watching", watching?.resume.orEmpty(), true),
-                Triple("Next up", watching?.nextUp.orEmpty(), true),
-                Triple("Recently added", watching?.latest.orEmpty(), false),
-            )
-        for ((title, list, wide) in strips) {
-            if (list.isEmpty()) continue
-            item { Heading(title, list.size) }
-            item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(list) {
-                        MediaCard(it, wide, state.online, onMessage) { id ->
-                            selectedDetail = "items/$id"
+        val downloads = data.downloads.orEmpty()
+        val requests = data.requests.orEmpty()
+        val upcoming = data.upcoming.orEmpty()
+        val strip: (String, List<TvItem>, Boolean) -> Unit = { title, list, wide ->
+            if (list.isNotEmpty()) {
+                item { Heading(title, list.size) }
+                item {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(list) {
+                            MediaCard(it, wide, state.online, onMessage) { id ->
+                                selectedDetail = "items/$id"
+                            }
                         }
                     }
                 }
             }
         }
-
-        val downloads = data.downloads.orEmpty()
-        if (downloads.isNotEmpty()) {
-            val active = downloads.count {
-                it.status in listOf("downloading", "checking", "queued")
-            }
-            item { Heading("Downloads", active.takeIf { it > 0 } ?: downloads.size) }
-            items(downloads.take(15), key = { "download-${it.id}" }) { item ->
-                DownloadRow(
-                    item,
-                    write,
-                    onDetails = { selectedDetail = "downloads/${item.id}" },
-                    onToggle = { control(item, if (item.status == "stopped") "start" else "stop") },
-                    onRemove = { confirming = item to false },
-                    onDelete = { confirming = item to true },
-                )
-            }
-        }
-
-        val requests = data.requests.orEmpty()
-        if (requests.isNotEmpty()) {
-            item { Heading("Your requests", requests.size) }
-            items(requests, key = { "request-${it.id}" }) { item ->
-                RequestRow(item) { selectedDetail = "requests/${item.id}" }
-            }
-        }
-
-        val upcoming = data.upcoming.orEmpty()
-        if (upcoming.isNotEmpty()) {
-            item { Heading("Coming up", upcoming.size) }
-            upcoming
-                .groupBy { dayLabel(it.at) }
-                .forEach { (day, entries) ->
-                    item {
-                        Text(
-                            day,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = Alles.TextSoft,
-                            modifier = Modifier.padding(top = 6.dp),
-                        )
+        // Each section in the order the user chose; hidden ones are left out.
+        for (entry in sectionOrder.filter { it.visible }) {
+            val title = tvSectionLabels.getValue(entry.section)
+            when (entry.section) {
+                "continueWatching" -> strip(title, watching?.resume.orEmpty(), true)
+                "nextUp" -> strip(title, watching?.nextUp.orEmpty(), true)
+                "recentlyAdded" -> strip(title, watching?.latest.orEmpty(), false)
+                "downloads" ->
+                    if (downloads.isNotEmpty()) {
+                        val active = downloads.count {
+                            it.status in listOf("downloading", "checking", "queued")
+                        }
+                        item { Heading(title, active.takeIf { it > 0 } ?: downloads.size) }
+                        items(downloads.take(15), key = { "download-${it.id}" }) { item ->
+                            DownloadRow(
+                                item,
+                                write,
+                                onDetails = { selectedDetail = "downloads/${item.id}" },
+                                onToggle = {
+                                    control(item, if (item.status == "stopped") "start" else "stop")
+                                },
+                                onRemove = { confirming = item to false },
+                                onDelete = { confirming = item to true },
+                            )
+                        }
                     }
-                    items(entries) { UpcomingRow(it) }
-                }
+                "requests" ->
+                    if (requests.isNotEmpty()) {
+                        item { Heading(title, requests.size) }
+                        items(requests, key = { "request-${it.id}" }) { item ->
+                            RequestRow(item) { selectedDetail = "requests/${item.id}" }
+                        }
+                    }
+                "upcoming" ->
+                    if (upcoming.isNotEmpty()) {
+                        item { Heading(title, upcoming.size) }
+                        upcoming
+                            .groupBy { dayLabel(it.at) }
+                            .forEach { (day, entries) ->
+                                item {
+                                    Text(
+                                        day,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = Alles.TextSoft,
+                                        modifier = Modifier.padding(top = 6.dp),
+                                    )
+                                }
+                                items(entries) { UpcomingRow(it) }
+                            }
+                    }
+            }
         }
 
         val nothing =
@@ -1463,3 +1475,14 @@ private fun UpcomingRow(item: TvUpcoming) {
         } else null,
     )
 }
+
+/** The media page's sections, as on the web. */
+private val tvSectionLabels =
+    linkedMapOf(
+        "continueWatching" to "Continue watching",
+        "nextUp" to "Next up",
+        "recentlyAdded" to "Recently added",
+        "downloads" to "Downloads",
+        "requests" to "Your requests",
+        "upcoming" to "Coming up",
+    )

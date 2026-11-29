@@ -54,6 +54,10 @@ Deleting the conversation removes its originals. History shows filenames.
 Home brings together your briefing, tasks overview, Quick actions, Around
 the house, bookmarks, and Home Assistant tiles. Existing `/home` links open the same dashboard.
 
+Tap the weather tile, or right-click or long-press it, for the forecast: how
+it feels, humidity, wind and pressure, the next hours and the coming days
+(from Home Assistant's `weather.get_forecasts`).
+
 Choose **Edit** to arrange Home where it is. Each change saves on its own;
 choose **Done** when you are finished.
 
@@ -163,6 +167,10 @@ Right-click, or long-press on a touch screen, for actions on a thing: run,
 edit, pin, move or remove a Home tile; complete a task, change its priority or
 due date; archive or delete a chat (archived chats are under **Archived** in
 the chat list); manage a person or ask for their location (admins).
+
+On a wide screen, the arrows next to **Chats** fold the chat list away for a
+wider conversation; the arrows at the top of the conversation bring it back.
+The browser remembers the choice.
 
 Tap a task to open it like in Todoist: edit its title, due date (in words,
 such as "tomorrow 9am"), priority and description, tick off subtasks, read and

@@ -60,6 +60,7 @@ pub fn router(state: AppState) -> Router {
         .merge(crate::profile::routes())
         .merge(crate::avatar::routes())
         .merge(crate::tasks::routes())
+        .merge(crate::weather::routes())
         .merge(crate::tv::routes());
 
     crate::web::routes()

@@ -457,6 +457,8 @@ class AllesApi(private val session: SessionStore) {
                 ?: "application/octet-stream"
         }
 
+    suspend fun weather(): WeatherDetail = get("/api/v1/weather")
+
     suspend fun vapid(): Vapid = get("/api/v1/push/vapid")
 
     suspend fun subscribePush(subscription: PushSubscription) {

@@ -418,6 +418,10 @@ pub struct Settings {
     /// Optional so older clients can save other settings without resetting the layout.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task_sections: Option<Vec<TaskSectionPreference>>,
+    /// The media page's sections in order, each shown or hidden; optional like
+    /// `task_sections`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tv_sections: Option<Vec<TvSectionPreference>>,
     /// The accent color on web and Android; unset means the default lime. Left
     /// out of an update, it stays as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -448,6 +452,23 @@ pub enum TaskSection {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct TaskSectionPreference {
     pub section: TaskSection,
+    pub visible: bool,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "camelCase")]
+pub enum TvSection {
+    ContinueWatching,
+    NextUp,
+    RecentlyAdded,
+    Downloads,
+    Requests,
+    Upcoming,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TvSectionPreference {
+    pub section: TvSection,
     pub visible: bool,
 }
 
@@ -789,6 +810,12 @@ pub async fn save(
             sections.retain(|entry| seen.insert(entry.section));
         } else {
             settings.task_sections = current.profile.settings.task_sections.clone();
+        }
+        if let Some(sections) = &mut settings.tv_sections {
+            let mut seen = std::collections::HashSet::new();
+            sections.retain(|entry| seen.insert(entry.section));
+        } else {
+            settings.tv_sections = current.profile.settings.tv_sections.clone();
         }
         if settings.accent.is_none() {
             settings.accent = current.profile.settings.accent;
@@ -1164,6 +1191,7 @@ mod tests {
                 notification_mode: Some(NotificationMode::Unifiedpush),
                 location_sharing: true,
                 task_sections: None,
+                tv_sections: None,
                 accent: Some(Accent::Sky),
             },
             tabs: Default::default(),
@@ -1251,6 +1279,28 @@ mod tests {
         assert_eq!(json[0]["cards"][0]["wide"], true);
         assert!(json[0]["cards"][1].get("size").is_none());
         assert!(json[0]["cards"][1].get("wide").is_none());
+    }
+
+    #[test]
+    fn tv_sections_round_trip_in_settings() {
+        let settings: Settings = serde_json::from_value(serde_json::json!({
+            "tvSections": [
+                {"section": "requests", "visible": true},
+                {"section": "continueWatching", "visible": false}
+            ]
+        }))
+        .unwrap();
+        let sections = settings.tv_sections.as_ref().unwrap();
+        assert_eq!(sections[0].section, TvSection::Requests);
+        assert!(!sections[1].visible);
+        let json = serde_json::to_value(&settings).unwrap();
+        assert_eq!(json["tvSections"][1]["section"], "continueWatching");
+        assert!(
+            serde_json::to_value(Settings::default())
+                .unwrap()
+                .get("tvSections")
+                .is_none()
+        );
     }
 
     #[test]

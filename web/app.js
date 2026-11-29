@@ -1037,8 +1037,19 @@ function overviewTile(section, queued) {
   const {briefing, tasks, user} = snapshot;
   if (section === "weather" && briefing.weather) {
     const {condition, temperature, unit} = briefing.weather;
-    return tile("div", /sun|clear/i.test(condition) ? "sun" : "cloud",
+    const result = tile("div", weatherIcon(condition),
       temperature == null ? "—" : `${Math.round(temperature)}${unit ?? "°"}`, condition, "sun");
+    // A tap, a right-click or a long-press opens the forecast.
+    result.classList.add("weather-tile");
+    result.tabIndex = 0;
+    result.setAttribute("role", "button");
+    result.setAttribute("aria-label", `Weather: ${condition}. Open the forecast`);
+    result.onclick = () => void weatherDialog();
+    result.addEventListener("contextmenu", event => { event.preventDefault(); void weatherDialog(); });
+    result.addEventListener("keydown", event => {
+      if (event.key === "Enter" || event.key === " ") { event.preventDefault(); void weatherDialog(); }
+    });
+    return result;
   }
   if (section === "tasks" && user.connectors.todoist) {
     const open = tasks.filter(task => !queued.has(task.id));
@@ -1059,6 +1070,93 @@ function overviewTile(section, queued) {
     return tile("div", "home", `${home}/${briefing.people.length}`, "people at home", "coral");
   }
   return null;
+}
+
+function weatherIcon(condition = "") {
+  if (/night/i.test(condition)) return "moon";
+  if (/sun|clear/i.test(condition)) return "sun";
+  if (/snow|hail/i.test(condition)) return "snow";
+  if (/lightning|thunder/i.test(condition)) return "bolt";
+  return "cloud";
+}
+
+/** The weather tile's details: now, the next hours and the coming days. */
+async function weatherDialog() {
+  if (document.querySelector("dialog.weather-dialog")) return;
+  const dialog = node("dialog", null, "sheet weather-dialog");
+  dialog.setAttribute("aria-label", "Weather");
+  const body = node("div", null, "sheet-body");
+  const head = node("div", null, "sheet-head");
+  head.append(node("h2", "Weather"), closeButton(() => dialog.close()));
+  const content = node("div", null, "weather-content");
+  content.append(loading());
+  body.append(head, content);
+  dialog.append(body);
+  dialog.addEventListener("close", () => dialog.remove(), {once: true});
+  document.body.append(dialog);
+  dialog.showModal();
+  const cached = snapshot?.briefing?.weather;
+  let data;
+  try {
+    if (!online()) throw new Error("offline");
+    data = await json("/weather");
+  } catch (error) {
+    content.replaceChildren(cached ? weatherNow({...cached, temperatureUnit: cached.unit}) : node("p", "", "muted"),
+      node("p", online() ? "Couldn't load the forecast." : "The forecast needs a connection.", "muted"));
+    return;
+  }
+  if (!dialog.open) return;
+  const unit = data.temperatureUnit ?? "°";
+  const degrees = value => value == null ? "—" : `${Math.round(value)}°`;
+  const sections = [weatherNow(data)];
+  const facts = node("div", null, "weather-facts");
+  const fact = (label, value) => {
+    if (value == null) return;
+    const box = node("div", null, "weather-fact");
+    box.append(node("small", label), node("strong", value));
+    facts.append(box);
+  };
+  fact("Feels like", data.apparentTemperature == null ? null : `${Math.round(data.apparentTemperature)}${unit}`);
+  fact("Humidity", data.humidity == null ? null : `${Math.round(data.humidity)} %`);
+  fact("Wind", data.windSpeed == null ? null : `${Math.round(data.windSpeed)} ${data.windSpeedUnit ?? ""}`.trim());
+  fact("Pressure", data.pressure == null ? null : `${Math.round(data.pressure)} ${data.pressureUnit ?? ""}`.trim());
+  if (facts.children.length) sections.push(facts);
+  if (data.hourly?.length) {
+    const strip = node("div", null, "weather-hours");
+    for (const hour of data.hourly) {
+      const cell = node("div", null, "weather-hour");
+      cell.append(node("small", new Date(hour.datetime).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"})),
+        icon(weatherIcon(hour.condition)), node("strong", degrees(hour.temperature)));
+      if (hour.precipitationProbability) cell.append(node("small", `${Math.round(hour.precipitationProbability)} %`, "weather-rain"));
+      strip.append(cell);
+    }
+    sections.push(sectionTitle("Next hours"), strip);
+  }
+  if (data.daily?.length) {
+    const list = node("ul", null, "weather-days");
+    for (const day of data.daily) {
+      const row = node("li");
+      const date = new Date(day.datetime);
+      const name = date.toDateString() === new Date().toDateString() ? "Today"
+        : date.toLocaleDateString([], {weekday: "long"});
+      row.append(node("span", name, "weather-day"), icon(weatherIcon(day.condition)),
+        node("small", day.precipitationProbability ? `${Math.round(day.precipitationProbability)} %` : "", "weather-rain"),
+        node("span", `${degrees(day.temperature)} / ${degrees(day.templow)}`, "weather-range"));
+      list.append(row);
+    }
+    sections.push(sectionTitle("Coming days"), list);
+  }
+  content.replaceChildren(...sections);
+}
+
+function weatherNow({condition, temperature, temperatureUnit}) {
+  const now = node("div", null, "weather-now");
+  now.append(icon(weatherIcon(condition)));
+  const text = node("div");
+  text.append(node("div", temperature == null ? "—" : `${Math.round(temperature)}${temperatureUnit ?? "°"}`, "weather-temp"),
+    node("div", condition, "weather-condition"));
+  now.append(text);
+  return now;
 }
 
 function homeLayoutTile(card, queued, queuedShortcuts) {
@@ -2381,22 +2479,43 @@ function colorControl(control, send) {
 const taskSectionLabels = {groceries: "Groceries", overdue: "Overdue", today: "Today"};
 
 function taskSectionLayout(settings) {
-  const defaults = Object.keys(taskSectionLabels).map(section => ({section, visible: true}));
+  return sectionLayout(settings?.taskSections, taskSectionLabels);
+}
+
+function editTaskSections() {
+  editSections({
+    title: "Edit task sections", labels: taskSectionLabels, setting: "taskSections", layout: taskSectionLayout,
+    shown: section => section === "groceries" ? Array.isArray(snapshot.groceries) : !snapshot.groceriesOnly,
+  });
+}
+
+const tvSectionLabels = {
+  continueWatching: "Continue watching", nextUp: "Next up", recentlyAdded: "Recently added",
+  downloads: "Downloads", requests: "Your requests", upcoming: "Coming up",
+};
+
+function tvSectionLayout(settings) {
+  return sectionLayout(settings?.tvSections, tvSectionLabels);
+}
+
+/** Saved sections first, then any the user hasn't arranged yet, each once. */
+function sectionLayout(saved, labels) {
+  const defaults = Object.keys(labels).map(section => ({section, visible: true}));
   const seen = new Set();
-  return [...(settings?.taskSections ?? []), ...defaults].filter(({section}) => {
-    if (!Object.hasOwn(taskSectionLabels, section) || seen.has(section)) return false;
+  return [...(saved ?? []), ...defaults].filter(({section}) => {
+    if (!Object.hasOwn(labels, section) || seen.has(section)) return false;
     seen.add(section);
     return true;
   });
 }
 
-function editTaskSections() {
+/** Order and show or hide a page's sections; synced in the profile's settings. */
+function editSections({title: heading, labels, setting, layout, shown = () => true}) {
   const user = username;
-  const draft = taskSectionLayout(snapshot.settings).map(entry => ({...entry}));
-  const available = draft.filter(({section}) =>
-    section === "groceries" ? Array.isArray(snapshot.groceries) : !snapshot.groceriesOnly);
+  const draft = layout(snapshot.settings).map(entry => ({...entry}));
+  const available = draft.filter(({section}) => shown(section));
   const dialog = node("dialog", null, "sheet");
-  dialog.setAttribute("aria-label", "Edit task sections");
+  dialog.setAttribute("aria-label", heading);
   const form = node("form", null, "sheet-body");
   const rows = node("div", null, "dashboard-sortable");
   const errors = node("p", "", "dashboard-error");
@@ -2404,11 +2523,13 @@ function editTaskSections() {
   const save = node("button", "Save", "button primary");
   const actions = node("div", null, "sheet-actions");
   actions.append(button("Cancel", () => dialog.close()), save);
-  form.append(node("h2", "Edit task sections"), rows, errors, actions);
+  const head = node("div", null, "sheet-head");
+  head.append(node("h2", heading), closeButton(() => dialog.close()));
+  form.append(head, rows, errors, actions);
   function draw(focus) {
     rows.replaceChildren();
     available.forEach((entry, index) => {
-      const title = taskSectionLabels[entry.section];
+      const title = labels[entry.section];
       const item = node("div", null, "dashboard-sortable");
       item.dataset.draggable = "section";
       const row = node("div", null, "dashboard-row");
@@ -2443,8 +2564,8 @@ function editTaskSections() {
     try {
       const current = await loadProfile(user);
       const ids = new Set(available.map(entry => entry.section));
-      const remaining = taskSectionLayout(current.settings).filter(entry => !ids.has(entry.section));
-      const stored = await saveProfile(user, {settings: {...current.settings, taskSections: [...available, ...remaining]}}, current.version);
+      const remaining = layout(current.settings).filter(entry => !ids.has(entry.section));
+      const stored = await saveProfile(user, {settings: {...current.settings, [setting]: [...available, ...remaining]}}, current.version);
       if (snapshot?.user.username === user) {
         snapshot = {...snapshot, settings: stored.settings, profileVersion: stored.version};
         write("snapshot", snapshot);
@@ -2452,7 +2573,7 @@ function editTaskSections() {
       }
       dialog.close();
     } catch (error) {
-      errors.textContent = error.message || "Couldn't save task sections.";
+      errors.textContent = error.message || "Couldn't save the sections.";
       save.disabled = false;
     }
   };
@@ -3118,14 +3239,17 @@ function drawChat({active, conversations, items}) {
   panel.dataset.conversation = active ?? "";
   renderedView = "chat";
   panel.dataset.pane = active || composingChat ? "thread" : "list";
+  panel.classList.toggle("list-collapsed", chatListCollapsed());
 
   const sidebar = node("div", null, "chat-list");
   const listHead = node("div", null, "chat-list-head");
-  listHead.append(node("h1", "Chats", "page-title"), iconButton("edit", "New chat", () => {
+  const newChat = () => {
     composingChat = true;
     setRoute("/chat");
     return renderChat();
-  }, "icon-button new-chat"));
+  };
+  listHead.append(node("h1", "Chats", "page-title"), iconButton("edit", "New chat", newChat, "icon-button new-chat"),
+    iconButton("collapse", "Hide chats", () => setChatList(panel, true), "icon-button chat-list-toggle"));
   sidebar.append(listHead);
   const list = node("ul", null, "conversations");
   for (const item of conversations) {
@@ -3171,7 +3295,7 @@ function drawChat({active, conversations, items}) {
     composingChat = false;
     setRoute("/chat");
     return renderChat();
-  }, "icon-button back"));
+  }, "icon-button back"), iconButton("collapse", "Show chats", () => setChatList(panel, false), "icon-button chat-list-show"));
   const heading = node("div", null, "thread-title");
   heading.append(node("h2", current?.title || (active ? "Conversation" : "New chat")), node("small", "Hermes"));
   head.append(heading);
@@ -3955,15 +4079,9 @@ function renderTv(content) {
   const cached = read(key("tv"), null);
   const head = node("div", null, "page-head");
   head.append(node("h1", "TV", "page-title"));
-  const jellyfin = cached?.jellyfinUrl;
-  if (jellyfin) {
-    const link = node("a", null, "button");
-    link.href = jellyfin;
-    link.target = "_blank";
-    link.rel = "noreferrer";
-    link.append(icon("external"), document.createTextNode("Jellyfin"));
-    head.append(link);
-  }
+  if (snapshot) head.append(button("Edit", () => editSections({
+    title: "Edit media sections", labels: tvSectionLabels, setting: "tvSections", layout: tvSectionLayout,
+  }), "button ghost", "edit"));
   const search = node("section", null, "tv-search");
   const body = node("div", null, "tv-body");
   content.append(head, search, body);
@@ -4079,19 +4197,22 @@ function drawTv(body, data) {
   }
   if (!canWrite("tv")) body.append(node("p", readOnlyText("tv"), "muted"));
   const watching = data.watching;
+  // Each section is built, then placed in the order the user chose.
+  const built = {};
   const rows = [
-    ["Continue watching", watching?.resume, "wide"],
-    ["Next up", watching?.nextUp, "wide"],
-    ["Recently added", watching?.latest, "tall"],
+    ["continueWatching", watching?.resume, "wide"],
+    ["nextUp", watching?.nextUp, "wide"],
+    ["recentlyAdded", watching?.latest, "tall"],
   ];
-  for (const [title, items, shape] of rows) {
+  for (const [id, items, shape] of rows) {
+    const title = tvSectionLabels[id];
     if (!items?.length) continue;
     const section = node("section", null, "tv-row");
     section.append(sectionTitle(title, items.length));
     const strip = node("div", null, `media-strip ${shape}`);
     for (const item of items) strip.append(mediaCard(item, shape));
     section.append(strip);
-    body.append(section);
+    built[id] = section;
   }
 
   if (data.downloads?.length) {
@@ -4101,7 +4222,7 @@ function drawTv(body, data) {
     const list = node("ul", null, "list-rows");
     for (const item of data.downloads.slice(0, 15)) list.append(downloadRow(item));
     section.append(list);
-    body.append(section);
+    built.downloads = section;
   }
 
   if (data.requests?.length) {
@@ -4121,7 +4242,7 @@ function drawTv(body, data) {
       list.append(row);
     }
     section.append(list);
-    body.append(section);
+    built.requests = section;
   }
 
   if (data.upcoming?.length) {
@@ -4152,11 +4273,16 @@ function drawTv(body, data) {
       }
       list.append(row);
     }
-    body.append(section);
+    built.upcoming = section;
   }
 
+  for (const {section, visible} of tvSectionLayout(snapshot?.settings)) {
+    if (visible && built[section]) body.append(built[section]);
+  }
   const nothing = !body.querySelector("section");
-  if (nothing) {
+  if (nothing && Object.keys(built).length) {
+    body.append(empty("tv", "All sections are hidden.", "Choose Edit to show them again."));
+  } else if (nothing) {
     body.append(data.watching || data.requests || data.downloads || data.upcoming
       ? empty("tv", "Nothing here yet.", data.canRequest ? "Search above to request a movie or show." : "Things you watch and download show up here.")
       : empty("tv", "No media services answered.", "Try again in a moment."));
@@ -6828,6 +6954,17 @@ setUpPalette();
 $("#search").prepend(icon("search"));
 
 /* ---------- Collapsible sidebar (wide screens) ---------- */
+/* The chat list on wide screens folds away for a wider thread; remembered per browser. */
+const chatListKey = "alles.chatList";
+function chatListCollapsed() {
+  try { return store.getItem(chatListKey) === "collapsed"; } catch { return false; }
+}
+function setChatList(panel, collapsed) {
+  panel.classList.toggle("list-collapsed", collapsed);
+  try { store.setItem(chatListKey, collapsed ? "collapsed" : "expanded"); } catch {}
+  panel.querySelector(collapsed ? ".chat-list-show" : ".chat-list-toggle")?.focus();
+}
+
 const railKey = "alles.rail";
 function setRail(collapsed, animate = true) {
   const app = $("#app");

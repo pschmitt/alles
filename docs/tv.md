@@ -15,6 +15,9 @@ server, which holds the API keys; the apps only talk to Alles.
 | Downloads | Transmission | Progress, speed and time left; pause, resume, remove (optionally with the files). |
 | Coming up | Sonarr, Radarr | Episodes and releases from yesterday to two weeks ahead. |
 
+**Edit** at the top reorders the sections and shows or hides them, on the
+web and on Android; the order syncs with the profile (`settings.tvSections`).
+
 Every service is optional. A section whose service is not set up is left
 out; one that fails is skipped, and the app names it ("Couldn't reach
 Seerr"). The web app refreshes the tab every 15 seconds while it is open and

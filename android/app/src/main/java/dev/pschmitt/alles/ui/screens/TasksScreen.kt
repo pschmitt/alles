@@ -349,7 +349,9 @@ fun TasksScreen(
     var editingSections by rememberSaveable { mutableStateOf(false) }
     if (editingSections) {
         val user = state.snapshot?.user?.username
-        TaskSectionEditor(
+        SectionEditor(
+            title = "Edit task sections",
+            labels = taskSectionLabels,
             sections = taskLayout,
             onDismiss = { editingSections = false },
             onSave = { draft ->
@@ -691,12 +693,22 @@ private val taskSectionLabels =
     )
 
 private fun taskSectionLayout(saved: List<TaskSectionPreference>?): List<TaskSectionPreference> =
-    (saved.orEmpty() + taskSectionLabels.keys.map { TaskSectionPreference(it) })
-        .filter { it.section in taskSectionLabels }
+    sectionLayout(saved, taskSectionLabels)
+
+/** Saved sections first, then any not arranged yet, each once, as on the web. */
+internal fun sectionLayout(
+    saved: List<TaskSectionPreference>?,
+    labels: Map<String, String>,
+): List<TaskSectionPreference> =
+    (saved.orEmpty() + labels.keys.map { TaskSectionPreference(it) })
+        .filter { it.section in labels }
         .distinctBy { it.section }
 
+/** Order and show or hide a page's sections; synced in the profile's settings. */
 @Composable
-private fun TaskSectionEditor(
+internal fun SectionEditor(
+    title: String,
+    labels: Map<String, String>,
     sections: List<TaskSectionPreference>,
     onDismiss: () -> Unit,
     onSave: suspend (List<TaskSectionPreference>) -> Unit,
@@ -707,14 +719,14 @@ private fun TaskSectionEditor(
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     AlertDialog(
         onDismissRequest = { if (!saving) onDismiss() },
-        title = { Text("Edit task sections") },
+        title = { Text(title) },
         text = {
             Column {
                 fun move(index: Int, next: Int) {
                     draft = draft.toMutableList().apply { add(next, removeAt(index)) }
                 }
                 draft.forEachIndexed { index, entry ->
-                    val label = taskSectionLabels.getValue(entry.section)
+                    val label = labels.getValue(entry.section)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(
                             checked = entry.visible,
@@ -756,7 +768,7 @@ private fun TaskSectionEditor(
                         } catch (cancelled: kotlinx.coroutines.CancellationException) {
                             throw cancelled
                         } catch (failure: Exception) {
-                            error = failure.message ?: "Couldn't save task sections."
+                            error = failure.message ?: "Couldn't save the sections."
                         } finally {
                             saving = false
                         }

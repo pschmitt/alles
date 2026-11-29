@@ -28,6 +28,7 @@ mod state;
 mod tasks;
 mod tv;
 mod util;
+mod weather;
 mod web;
 
 use std::path::PathBuf;

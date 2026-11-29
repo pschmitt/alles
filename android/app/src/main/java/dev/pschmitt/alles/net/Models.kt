@@ -114,6 +114,8 @@ data class ProfileSettings(
     val notificationMode: String? = null,
     val locationSharing: Boolean = false,
     val taskSections: List<TaskSectionPreference>? = null,
+    /** The media page's sections in order, as on the web. */
+    val tvSections: List<TaskSectionPreference>? = null,
     /**
      * Accent color name (`lime`, `mint`, ...); null keeps the default, and is left out of saves.
      */
@@ -766,3 +768,29 @@ data class TvPlayback(
 @Serializable data class TvProgress(val positionMs: Long, val stopped: Boolean)
 
 @Serializable data class TvRequestBody(val mediaType: String, val tmdbId: Long)
+
+/** The weather tile's details, from `GET /api/v1/weather`. */
+@Serializable
+data class WeatherDetail(
+    val name: String? = null,
+    val condition: String,
+    val temperature: Double? = null,
+    val apparentTemperature: Double? = null,
+    val temperatureUnit: String? = null,
+    val humidity: Double? = null,
+    val windSpeed: Double? = null,
+    val windSpeedUnit: String? = null,
+    val pressure: Double? = null,
+    val pressureUnit: String? = null,
+    val hourly: List<WeatherForecast> = emptyList(),
+    val daily: List<WeatherForecast> = emptyList(),
+)
+
+@Serializable
+data class WeatherForecast(
+    val datetime: String,
+    val condition: String? = null,
+    val temperature: Double? = null,
+    val templow: Double? = null,
+    val precipitationProbability: Double? = null,
+)

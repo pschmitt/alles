@@ -14,19 +14,24 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.Cloud
@@ -34,19 +39,25 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.ShoppingCart
+import androidx.compose.material.icons.rounded.Thunderstorm
 import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -55,6 +66,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -73,10 +85,12 @@ import dev.pschmitt.alles.net.ProfileUpdate
 import dev.pschmitt.alles.net.Snapshot
 import dev.pschmitt.alles.net.Tile
 import dev.pschmitt.alles.net.TodaySection
+import dev.pschmitt.alles.net.WeatherDetail
 import dev.pschmitt.alles.net.canWrite
 import dev.pschmitt.alles.net.dashboardItemOrder
 import dev.pschmitt.alles.net.tabInfo
 import dev.pschmitt.alles.ui.components.Avatar
+import dev.pschmitt.alles.ui.components.CloseButton
 import dev.pschmitt.alles.ui.components.ItemMenu
 import dev.pschmitt.alles.ui.components.MenuEntry
 import dev.pschmitt.alles.ui.components.SectionLabel
@@ -115,6 +129,10 @@ fun TodayScreen(
     val canManageHome = snapshot.canWrite("home")
     val username = snapshot?.user?.username
     var controlTarget by remember(username) { mutableStateOf<String?>(null) }
+    var showingWeather by remember { mutableStateOf(false) }
+    if (showingWeather) {
+        WeatherSheet(api, snapshot?.briefing?.weather, state.online) { showingWeather = false }
+    }
     var tileEditing by remember(username) { mutableStateOf<Pair<Profile, Tile>?>(null) }
     val controlTile = snapshot?.shortcuts?.firstOrNull { it.id == controlTarget }
     val controlEntity = controlTile?.controlEntity
@@ -227,7 +245,14 @@ fun TodayScreen(
                 OverviewCard.entries
                     .firstOrNull { it.id == card.id }
                     ?.let {
-                        Tiles(snap, state, listOf(it), if (live) onOpenTasks else ({}), compact)
+                        Tiles(
+                            snap,
+                            state,
+                            listOf(it),
+                            if (live) onOpenTasks else ({}),
+                            compact,
+                            onOpenWeather = { if (live) showingWeather = true },
+                        )
                     }
             HomeCardKind.Shortcut ->
                 snap.shortcuts
@@ -517,7 +542,13 @@ fun TodayScreen(
                         item(key = key) {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 customTitle?.let { SectionLabel(it) }
-                                Tiles(snapshot, state, cards, onOpenTasks)
+                                Tiles(
+                                    snapshot,
+                                    state,
+                                    cards,
+                                    onOpenTasks,
+                                    onOpenWeather = { showingWeather = true },
+                                )
                             }
                         }
                     TodaySection.AroundTheHouse ->
@@ -740,6 +771,7 @@ private fun Tiles(
     cards: List<OverviewCard>,
     onOpenTasks: () -> Unit,
     compact: Boolean = false,
+    onOpenWeather: () -> Unit = {},
 ) {
     val briefing = snapshot.briefing
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -749,13 +781,22 @@ private fun Tiles(
                     briefing.weather?.let { weather ->
                         StatTile(
                             compact = compact,
-                            icon = { Icon(Icons.Rounded.Cloud, null, tint = Alles.Sun) },
+                            icon = {
+                                Icon(weatherIcon(weather.condition), null, tint = Alles.Sun)
+                            },
                             big =
                                 weather.temperature?.let {
                                     "%.0f%s".format(it, weather.unit ?: "°")
                                 } ?: "—",
                             small = weather.condition,
-                            modifier = Modifier.weight(1f),
+                            // A tap or a long-press opens the forecast.
+                            modifier =
+                                Modifier.weight(1f)
+                                    .pressable(
+                                        onClick = onOpenWeather,
+                                        onLongClick = onOpenWeather,
+                                        label = "Open the forecast",
+                                    ),
                         )
                     }
                 OverviewCard.Tasks -> {
@@ -996,3 +1037,212 @@ private fun Loading() {
         )
     }
 }
+
+private fun weatherIcon(condition: String?): ImageVector {
+    val text = condition.orEmpty().lowercase()
+    return when {
+        "night" in text -> Icons.Rounded.Bedtime
+        "sun" in text || "clear" in text -> Icons.Rounded.WbSunny
+        "snow" in text || "hail" in text -> Icons.Rounded.AcUnit
+        "lightning" in text || "thunder" in text -> Icons.Rounded.Thunderstorm
+        "rain" in text || "pouring" in text -> Icons.Rounded.WaterDrop
+        else -> Icons.Rounded.Cloud
+    }
+}
+
+/** The weather tile's details: now, the next hours and the coming days, as on the web. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun WeatherSheet(
+    api: AllesApi,
+    cached: dev.pschmitt.alles.net.Weather?,
+    online: Boolean,
+    onDismiss: () -> Unit,
+) {
+    val loaded by
+        produceState<Result<WeatherDetail>?>(null, online) {
+            value =
+                if (!online) Result.failure(IllegalStateException("offline"))
+                else
+                    try {
+                        Result.success(api.weather())
+                    } catch (error: kotlinx.coroutines.CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        Result.failure(error)
+                    }
+        }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Alles.Surface,
+    ) {
+        Column(
+            Modifier.padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp)
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Weather",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = Alles.Text,
+                    modifier = Modifier.weight(1f),
+                )
+                CloseButton(onDismiss)
+            }
+            val data = loaded?.getOrNull()
+            val condition = data?.condition ?: cached?.condition.orEmpty()
+            val temperature = data?.temperature ?: cached?.temperature
+            val unit = data?.temperatureUnit ?: cached?.unit ?: "°"
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    weatherIcon(condition),
+                    null,
+                    tint = Alles.Sun,
+                    modifier = Modifier.size(52.dp),
+                )
+                Spacer(Modifier.width(16.dp))
+                Column {
+                    Text(
+                        temperature?.let { "%.0f%s".format(it, unit) } ?: "—",
+                        style = MaterialTheme.typography.displayMedium,
+                        color = Alles.Text,
+                    )
+                    Text(
+                        condition.replaceFirstChar { it.uppercase() },
+                        color = Alles.TextSoft,
+                    )
+                }
+            }
+            when {
+                loaded == null -> Text("Loading the forecast…", color = Alles.Muted)
+                data == null ->
+                    Text(
+                        if (online) "Couldn't load the forecast."
+                        else "The forecast needs a connection.",
+                        color = Alles.Muted,
+                    )
+                else -> WeatherDetails(data, unit)
+            }
+        }
+    }
+}
+
+@Composable
+private fun WeatherDetails(data: WeatherDetail, unit: String) {
+    val facts =
+        listOfNotNull(
+            data.apparentTemperature?.let { "Feels like" to "%.0f%s".format(it, unit) },
+            data.humidity?.let { "Humidity" to "%.0f %%".format(it) },
+            data.windSpeed?.let {
+                "Wind" to "%.0f %s".format(it, data.windSpeedUnit.orEmpty()).trim()
+            },
+            data.pressure?.let {
+                "Pressure" to "%.0f %s".format(it, data.pressureUnit.orEmpty()).trim()
+            },
+        )
+    facts.chunked(2).forEach { pair ->
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            pair.forEach { (label, value) ->
+                Column(
+                    Modifier.weight(1f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Alles.SurfaceHigh)
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    Text(label, color = Alles.Muted, style = MaterialTheme.typography.labelMedium)
+                    Text(value, color = Alles.Text, style = MaterialTheme.typography.titleMedium)
+                }
+            }
+            if (pair.size == 1) Spacer(Modifier.weight(1f))
+        }
+    }
+    val degrees = { value: Double? -> value?.let { "%.0f°".format(it) } ?: "—" }
+    if (data.hourly.isNotEmpty()) {
+        Text("Next hours", style = MaterialTheme.typography.titleMedium, color = Alles.Text)
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            data.hourly.forEach { hour ->
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier =
+                        Modifier.widthIn(min = 58.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Alles.SurfaceHigh)
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                ) {
+                    Text(
+                        forecastTime(hour.datetime, "HH:mm"),
+                        color = Alles.Muted,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                    Icon(
+                        weatherIcon(hour.condition),
+                        null,
+                        tint = Alles.Sun,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Text(degrees(hour.temperature), color = Alles.Text)
+                    hour.precipitationProbability
+                        ?.takeIf { it > 0 }
+                        ?.let {
+                            Text(
+                                "%.0f %%".format(it),
+                                color = Alles.Sky,
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                }
+            }
+        }
+    }
+    if (data.daily.isNotEmpty()) {
+        Text("Coming days", style = MaterialTheme.typography.titleMedium, color = Alles.Text)
+        Column {
+            data.daily.forEach { day ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                ) {
+                    Text(
+                        forecastTime(day.datetime, "EEEE"),
+                        color = Alles.Text,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Icon(
+                        weatherIcon(day.condition),
+                        null,
+                        tint = Alles.Sun,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Text(
+                        day.precipitationProbability
+                            ?.takeIf { it > 0 }
+                            ?.let { "%.0f %%".format(it) } ?: "",
+                        color = Alles.Sky,
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.width(52.dp).padding(start = 8.dp),
+                    )
+                    Text(
+                        "${degrees(day.temperature)} / ${degrees(day.templow)}",
+                        color = Alles.TextSoft,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun forecastTime(datetime: String, pattern: String): String =
+    runCatching {
+            java.time.OffsetDateTime.parse(datetime)
+                .atZoneSameInstant(java.time.ZoneId.systemDefault())
+                .format(java.time.format.DateTimeFormatter.ofPattern(pattern))
+        }
+        .getOrDefault("")

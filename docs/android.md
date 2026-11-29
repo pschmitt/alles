@@ -68,6 +68,7 @@ when you leave the app, and Up next at the end of an episode. See
 
 ## Palette and menus
 
+Tap or long-press the weather tile for the forecast, as on the web.
 Flick up on the tab bar, or tap the search button on Home, for the same
 command palette as the web app. Slide left or right along the tab bar to
 switch tabs, as on the web: the pill follows your finger and the tab opens
