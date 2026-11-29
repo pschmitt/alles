@@ -46,8 +46,10 @@ icons; [`assets/icon.svg`](../assets/icon.svg) is the same artwork as SVG.
 
 Tap your avatar on Home and choose **Settings**. **Set photo** picks your
 picture (otherwise Alles uses your Gravatar, then your Home Assistant picture,
-then your initial). Settings also holds notification delivery, location
-sharing, app updates, sign-out and the version. The `alles://settings` and
+then your initial). Settings also holds the accent color (synced with the
+web; on Android 12+ **Use device colors** follows this phone's Material You
+colors instead), notification delivery, location sharing, app updates,
+sign-out and the version. The `alles://settings` and
 `alles://location` links open it. Notification delivery and location sharing
 are stored in your profile on the server: the web Settings page shows them
 too, an admin can change them, and the phone applies changes at its next sync.

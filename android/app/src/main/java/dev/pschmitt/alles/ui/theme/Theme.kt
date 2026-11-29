@@ -6,6 +6,9 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -27,7 +30,33 @@ object Alles {
     val TextSoft = Color(0xFFCFCFD4)
     val Muted = Color(0xFF9A9AA3)
     val Faint = Color(0xFF45454D)
-    val Lime = Color(0xFFC8F031)
+    // The accent, still called Lime after the default: the user's choice, or the
+    // phone's Material You color. Read through state so the app recolors at once.
+    private val accent = mutableStateOf(Color(0xFFC8F031))
+    val Lime: Color
+        get() = accent.value
+
+    fun setAccent(color: Color) {
+        if (accent.value != color) accent.value = color
+    }
+
+    /** The accents users can pick, as on the web; all keep dark text readable on them. */
+    val accents =
+        linkedMapOf(
+            "lime" to Color(0xFFC8F031),
+            "mint" to Color(0xFF5EEAD4),
+            "sky" to Color(0xFF8FB8FF),
+            "lilac" to Color(0xFFC4A7FF),
+            "pink" to Color(0xFFFF8FC7),
+            "coral" to Color(0xFFFF8A5C),
+            "sun" to Color(0xFFF5D547),
+        )
+
+    /** This phone follows its wallpaper colors instead of the synced accent. */
+    var deviceColors by mutableStateOf(false)
+
+    /** An accent just picked, shown until the synced profile catches up. */
+    var pendingAccent by mutableStateOf<String?>(null)
     val Coral = Color(0xFFFF8A5C)
     val Sky = Color(0xFF8FB8FF)
     val Sun = Color(0xFFF5D547)
@@ -128,7 +157,7 @@ private val typography =
             ),
     )
 
-private val colors =
+private fun colors() =
     darkColorScheme(
         primary = Alles.Lime,
         onPrimary = Alles.Ink,
@@ -159,5 +188,10 @@ private val shapes =
 
 @Composable
 fun AllesTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = colors, typography = typography, shapes = shapes, content = content)
+    MaterialTheme(
+        colorScheme = colors(),
+        typography = typography,
+        shapes = shapes,
+        content = content,
+    )
 }

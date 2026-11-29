@@ -9,6 +9,14 @@ stored session. Home, Tasks, Chat, TV, individual conversations, and Admin
 have bookmarkable URLs. The TV tab is described in [tv.md](tv.md); in
 Settings, **Tabs** hides the tabs you don't use.
 
+## Appearance
+
+In **Settings**, **Appearance** offers seven accent colors: lime (the
+default), mint, sky, lilac, pink, coral and sun. Every one keeps dark text
+readable on top of it. The choice is stored in your profile, so the Android
+app uses it too. On Android 12 and later, **Use device colors** makes that
+phone follow its Material You colors instead; that switch is per phone.
+
 ## Chat
 
 A conversation has one slim header: the title, and a menu with **Archive**

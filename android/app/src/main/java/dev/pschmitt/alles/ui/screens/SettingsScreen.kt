@@ -12,9 +12,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -55,6 +58,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -72,15 +76,18 @@ import dev.pschmitt.alles.data.SessionStore
 import dev.pschmitt.alles.net.AllesApi
 import dev.pschmitt.alles.net.Me
 import dev.pschmitt.alles.net.Profile
+import dev.pschmitt.alles.net.ProfileUpdate
 import dev.pschmitt.alles.sync.LocationSharing
 import dev.pschmitt.alles.sync.SyncWorker
 import dev.pschmitt.alles.ui.PrivatePinDialog
 import dev.pschmitt.alles.ui.PrivateTabs
 import dev.pschmitt.alles.ui.components.AvatarEditor
 import dev.pschmitt.alles.ui.components.SectionLabel
+import dev.pschmitt.alles.ui.components.SwitchRow
 import dev.pschmitt.alles.ui.components.TabsCard
 import dev.pschmitt.alles.ui.components.pressable
 import dev.pschmitt.alles.ui.theme.Alles
+import dev.pschmitt.alles.ui.theme.Appearance
 import dev.pschmitt.alles.update.UpdateDialog
 import kotlinx.coroutines.launch
 
@@ -102,9 +109,11 @@ fun SettingsScreen(
     onTabsChanged: () -> Unit,
     onSignOut: () -> Unit,
     onBack: () -> Unit,
+    onAccentChanged: () -> Unit = {},
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
+    val accentScope = rememberCoroutineScope()
     var crashReporting by remember { mutableStateOf(CrashReporting.enabled(context)) }
     var direct by remember { mutableStateOf(session.directNotifications) }
     var canNotify by remember { mutableStateOf(canPostNotifications(context)) }
@@ -182,6 +191,35 @@ fun SettingsScreen(
                 }
                 if (user != null) {
                     AvatarEditor(user.username, user.displayName, api, onAvatarChanged, onMessage)
+                }
+            }
+        }
+
+        item { Label("Appearance") }
+        item {
+            Card {
+                AccentSettings(profile?.settings?.accent, enabled = user != null) { name ->
+                    val username = user?.username ?: return@AccentSettings
+                    Alles.pendingAccent = name
+                    accentScope.launch {
+                        try {
+                            val current = api.profile(username)
+                            profile =
+                                api.saveProfile(
+                                    username,
+                                    ProfileUpdate(
+                                        current.version,
+                                        settings = current.settings.copy(accent = name),
+                                    ),
+                                )
+                            onAccentChanged()
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Alles.pendingAccent = null
+                            onMessage(e.message ?: "Couldn't save the accent color")
+                        }
+                    }
                 }
             }
         }
@@ -557,6 +595,60 @@ private fun canPostNotifications(context: Context): Boolean =
 @Composable
 private fun Label(text: String) {
     SectionLabel(text, modifier = Modifier.padding(start = 4.dp, top = 14.dp))
+}
+
+/** The accent swatches (synced) and, on Android 12+, this phone's Material You colors. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AccentSettings(current: String?, enabled: Boolean, onPick: (String) -> Unit) {
+    val context = LocalContext.current
+    val chosen = Alles.pendingAccent ?: current ?: "lime"
+    Column(
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+    ) {
+        Column {
+            Text("Accent color", style = MaterialTheme.typography.titleMedium, color = Alles.Text)
+            Text(
+                "Here and on the web.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Alles.Muted,
+            )
+        }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.alpha(if (Alles.deviceColors) .45f else 1f),
+        ) {
+            Alles.accents.forEach { (name, color) ->
+                Box(
+                    Modifier.size(42.dp)
+                        .then(
+                            if (name == chosen)
+                                Modifier.border(2.dp, color, CircleShape).padding(5.dp)
+                            else Modifier
+                        )
+                        .clip(CircleShape)
+                        .background(color)
+                        .pressable(
+                            onClick = { onPick(name) },
+                            label = name.replaceFirstChar { it.uppercase() },
+                            enabled = enabled,
+                        )
+                )
+            }
+        }
+        if (Appearance.supportsDeviceColors) {
+            SwitchRow(
+                "Use device colors",
+                "Follow this phone's Material You colors instead.",
+                Alles.deviceColors,
+                true,
+            ) {
+                Appearance.setDeviceColors(context, it)
+            }
+        }
+    }
 }
 
 @Composable

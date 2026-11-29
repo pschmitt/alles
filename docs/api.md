@@ -88,6 +88,10 @@ with the pinned Home Assistant tiles (taken out of other sections), Around the
 house with a tile per person and highlight. The next save stores them as
 `cards` sections.
 
+A profile's `settings.accent` is the accent color: `lime` (the default),
+`mint`, `sky`, `lilac`, `pink`, `coral`, or `sun`. A settings update that
+leaves it out keeps the current value, so older clients don't reset it.
+
 A profile’s `bookmarks` is an ordered list of `{id, title, kind, target}`.
 `website` targets are HTTP or HTTPS URLs. `androidApp` targets are Android
 package names. A profile update replaces the list in one write and respects

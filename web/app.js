@@ -506,7 +506,65 @@ function updateSync() {
 }
 setInterval(updateSync, 30000);
 
+/* ---------- Accent color (synced in the profile, as on Android) ---------- */
+const accents = {lime: "#c8f031", mint: "#5eead4", sky: "#8fb8ff", lilac: "#c4a7ff", pink: "#ff8fc7", coral: "#ff8a5c", sun: "#f5d547"};
+const accentLabels = {lime: "Lime", mint: "Mint", sky: "Sky", lilac: "Lilac", pink: "Pink", coral: "Coral", sun: "Sun"};
+// Every accent use in the stylesheet goes through --lime, so one property recolors the app.
+function applyAccent(name) {
+  document.documentElement.style.setProperty("--lime", accents[name] ?? accents.lime);
+}
+
+function accentPanel() {
+  const panel = node("section", null, "panel");
+  const title = node("h2");
+  title.append(icon("sparkle"), document.createTextNode("Appearance"));
+  panel.append(title, node("p", "Your accent color, here and in the Android app."));
+  const row = node("div", null, "accent-swatches");
+  row.setAttribute("role", "radiogroup");
+  row.setAttribute("aria-label", "Accent color");
+  const current = () => snapshot.settings?.accent ?? "lime";
+  const mark = () => {
+    for (const choice of row.children) choice.setAttribute("aria-checked", String(choice.dataset.accent === current()));
+  };
+  for (const [name, value] of Object.entries(accents)) {
+    const choice = node("button", null, "accent-swatch");
+    choice.type = "button";
+    choice.dataset.accent = name;
+    choice.style.setProperty("--swatch", value);
+    choice.setAttribute("role", "radio");
+    choice.setAttribute("aria-label", accentLabels[name]);
+    choice.title = accentLabels[name];
+    choice.disabled = !online();
+    choice.onclick = () => run(async () => {
+      if (name === current()) return;
+      const user = username;
+      const previous = snapshot.settings;
+      applyAccent(name);
+      snapshot = {...snapshot, settings: {...previous, accent: name}};
+      mark();
+      profileVersions.set(user, snapshot.profileVersion);
+      try {
+        const stored = await saveProfile(user, {settings: {...previous, accent: name}});
+        if (username === user) {
+          snapshot = {...snapshot, settings: stored.settings, profileVersion: stored.version};
+          write("snapshot", snapshot);
+        }
+      } catch (error) {
+        snapshot = {...snapshot, settings: previous};
+        applyAccent(previous?.accent);
+        mark();
+        throw error;
+      }
+    });
+    row.append(choice);
+  }
+  mark();
+  panel.append(row);
+  return panel;
+}
+
 function updateAccount() {
+  applyAccent(snapshot?.settings?.accent);
   const user = snapshot?.user;
   const name = user?.displayName || username || "";
   const account = $("#account");
@@ -3463,6 +3521,16 @@ function chatComposer(messages, active) {
 }
 function renderChatReply(message, content) {
   message.innerHTML = chatMarkdown.render(content);
+  // A paragraph of nothing but inline code (one span per line, as Hermes
+  // sometimes writes terminal output) reads as one code block.
+  for (const paragraph of message.querySelectorAll("p")) {
+    const parts = [...paragraph.childNodes].filter(part => !(part.nodeType === Node.TEXT_NODE && !part.textContent.trim()));
+    if (!parts.length || !parts.every(part => part.nodeName === "CODE" || part.nodeName === "BR")) continue;
+    const lines = parts.filter(part => part.nodeName === "CODE").map(part => part.textContent);
+    const pre = node("pre");
+    pre.append(node("code", lines.join("\n")));
+    paragraph.replaceWith(pre);
+  }
   // Code blocks get a small header: their language and a Copy button.
   for (const pre of message.querySelectorAll("pre")) {
     const block = node("div", null, "code-block");
@@ -5852,7 +5920,7 @@ function renderSettings(content) {
     if (installPrompt) installRow.append(button("Install", install, "button primary", "plus"));
     browser.append(installRow);
   }
-  grid.append(browser);
+  grid.append(accentPanel(), browser);
 
   const phones = node("div");
   phones.append(loading());

@@ -55,6 +55,9 @@ when the network returns.
   sections inline, and add, change, hide or remove tiles. Your layout syncs
   between web and Android.
   [Dashboards](docs/web.md#home-dashboard)
+- **Accent color**: pick one of seven accents in Settings; it follows you
+  between web and Android. On Android 12+ a phone can follow its Material You
+  colors instead. [Appearance](docs/web.md#appearance)
 - **TV**: play and download Jellyfin movies and episodes, open details dialogs for
   media, Transmission downloads, and Seerr requests, and see what Sonarr and
   Radarr expect next. Android keeps originals in app storage for offline playback.

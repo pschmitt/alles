@@ -114,6 +114,10 @@ data class ProfileSettings(
     val notificationMode: String? = null,
     val locationSharing: Boolean = false,
     val taskSections: List<TaskSectionPreference>? = null,
+    /**
+     * Accent color name (`lime`, `mint`, ...); null keeps the default, and is left out of saves.
+     */
+    val accent: String? = null,
 )
 
 @Serializable data class TaskSectionPreference(val section: String, val visible: Boolean = true)

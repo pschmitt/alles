@@ -71,6 +71,7 @@ import dev.pschmitt.alles.ui.screens.TasksScreen
 import dev.pschmitt.alles.ui.screens.TodayScreen
 import dev.pschmitt.alles.ui.screens.TvScreen
 import dev.pschmitt.alles.ui.theme.Alles
+import dev.pschmitt.alles.ui.theme.ApplyAccent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -205,6 +206,7 @@ private fun Main(
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val snapshot = state.snapshot
+    ApplyAccent(snapshot?.settings?.accent)
     // What the user may use: the tabs they have, their access, and the ones they hid.
     val visibleTabs =
         Tab.entries.filter {
@@ -685,6 +687,7 @@ private fun Main(
                         }
                         .takeIf { isAdmin },
                 onNotificationMode = onNotificationMode,
+                onAccentChanged = { scope.launch { repository.refresh() } },
                 impersonating = repository.impersonating,
                 onLocationSharingChanged = {
                     scope.launch { repository.pushSettings(Repository.LOCATION_SHARING) }

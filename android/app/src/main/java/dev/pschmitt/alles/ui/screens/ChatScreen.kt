@@ -96,6 +96,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
@@ -881,8 +882,9 @@ private fun shortDate(millis: Long): String {
     }
 }
 
-// Yours in a dark lime tint (24 % lime over ink, as on the web), Hermes's in neutral grey.
-private val MineBubble = Color(0xFF394317)
+// Yours in a dark tint of the accent (24 % over ink, as on the web), Hermes's in neutral grey.
+private val MineBubble: Color
+    get() = lerp(Alles.Ink, Alles.Lime, 0.24f)
 
 // ``` fences, also an unfinished one while a reply streams in.
 private val codeFence = Regex("```([\\w+#.-]*)[^\\n]*\\n([\\s\\S]*?)(?:\\n```|$)")
@@ -892,9 +894,20 @@ private val softBreak = Regex("(?<!\\n)\\n(?!\\n)")
 
 private fun hardBreaks(text: String) = text.replace(softBreak, "  \n")
 
+// Lines that are nothing but one inline code span, as Hermes sometimes writes terminal output.
+private val codeLines = Regex("(?m)(?:^[ \\t]*`[^`\\n]+`[ \\t]*(?:\\n|$))+")
+
+/** Runs of whole-line inline code become one fenced block, so they read and copy as one. */
+private fun fenceCodeLines(content: String) =
+    codeLines.replace(content) { run ->
+        val lines = run.value.trimEnd('\n').lines().map { it.trim().removeSurrounding("`") }
+        "```\n" + lines.joinToString("\n") + "\n```\n"
+    }
+
 /** A reply as Markdown, with code blocks drawn here so each gets a Copy button. */
 @Composable
-private fun HermesReply(content: String) {
+private fun HermesReply(reply: String) {
+    val content = remember(reply) { fenceCodeLines(reply) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         var last = 0
         for (match in codeFence.findAll(content)) {
