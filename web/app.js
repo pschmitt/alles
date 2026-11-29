@@ -669,16 +669,22 @@ const localDay = () => {
 };
 const isOverdue = task => task.due?.date?.slice(0, 10) < localDay();
 
+let dashboardBuilder = null;
+
 function renderToday(content) {
-  const {briefing, shortcuts, tasks} = snapshot;
+  const {briefing, shortcuts} = snapshot;
   if (firstToday) { content.classList.add("first-load"); firstToday = false; }
 
   const toolbar = node("div", null, "today-toolbar");
   toolbar.append(node("time", briefing.dateLabel));
   if (editingHome && !canWrite("home")) editingHome = false;
+  if (dashboardBuilder && dashboardBuilder.user !== username) dashboardBuilder = null;
   if (online() || managingHome) {
     toolbar.append(button(managingHome ? "Done" : "Edit", () => {
-      if (editingHome) {
+      if (dashboardBuilder) {
+        dashboardBuilder = null;
+        managingHome = false;
+      } else if (editingHome) {
         editingHome = false;
         void refresh().catch(() => {});
       } else {
@@ -692,18 +698,36 @@ function renderToday(content) {
     content.append(homeEditor({user: username, tiles: snapshot.shortcuts, admin: snapshot.user.admin}));
     return;
   }
+  if (dashboardBuilder) {
+    content.append(dashboardBuilder.element);
+    return;
+  }
   if (managingHome) {
     const actions = node("div", null, "dashboard-edit-actions");
     const layout = button("Edit dashboard", editDashboard, "button", "edit");
     layout.disabled = !online();
     actions.append(layout);
+    if (canWrite("home")) {
+      const add = button("Add bookmark", () => editBookmark(), "button", "plus");
+      add.disabled = !online() || (snapshot.bookmarks?.length ?? 0) >= 100;
+      actions.append(add);
+      if (snapshot.user.connectors.homeAssistant) {
+        const tiles = button("Edit tiles", () => { editingHome = true; render(); }, "button", "edit");
+        tiles.disabled = !online();
+        actions.append(tiles);
+      }
+    }
     content.append(actions);
   }
 
   const layout = dashboardSections();
-  const titleFor = section => layout.find(entry => entry.section === section)?.title || dashboardLabels[section];
+  const titleFor = section => snapshot.homeLayout?.find(entry => entry.kind === section)?.title
+    || (snapshot.homeLayout ? null : layout.find(entry => entry.section === section)?.title)
+    || dashboardLabels[section];
   const head = node("header", null, "briefing");
-  const briefingTitle = layout.find(entry => entry.section === "briefing")?.title;
+  const briefingTitle = snapshot.homeLayout
+    ? snapshot.homeLayout.find(entry => entry.kind === "briefing")?.title
+    : layout.find(entry => entry.section === "briefing")?.title;
   if (briefingTitle) head.append(sectionTitle(briefingTitle));
   const greeting = node("h1", null, "greeting");
   for (const line of briefing.greeting.split(/,\s+/).map((part, index, all) => index < all.length - 1 ? `${part},` : part)) {
@@ -732,17 +756,8 @@ function renderToday(content) {
   const tiles = node("div", null, "tiles");
   for (const {section, visible} of overviewCards()) {
     if (!visible) continue;
-    if (section === "weather" && briefing.weather) {
-      const {condition, temperature, unit} = briefing.weather;
-      tiles.append(tile("div", /sun|clear/i.test(condition) ? "sun" : "cloud", temperature == null ? "—" : `${Math.round(temperature)}${unit ?? "°"}`, condition, "sun"));
-    } else if (section === "tasks" && snapshot.user.connectors.todoist) {
-      const open = tasks.filter(task => !queued.has(task.id));
-      const overdue = open.filter(isOverdue).length;
-      tiles.append(tile("a", "tasks", String(open.length), overdue ? `${overdue} overdue` : open.length === 1 ? "task due today" : "tasks due today", "sky", "/tasks"));
-    } else if (section === "peopleAtHome" && briefing.people.length) {
-      const home = briefing.people.filter(person => person.home).length;
-      tiles.append(tile("div", "home", `${home}/${briefing.people.length}`, "people at home", "coral"));
-    }
+    const card = overviewTile(section, queued);
+    if (card) tiles.append(card);
   }
   if (tiles.children.length) {
     const overview = node("section");
@@ -801,7 +816,23 @@ function renderToday(content) {
     sections.aroundTheHouse = section;
   }
   const manageContent = managingHome && canWrite("home");
-  for (const {section, visible} of layout) {
+  if (snapshot.homeLayout) {
+    const queuedShortcuts = queuedShortcutIds();
+    for (const section of snapshot.homeLayout.filter(entry => entry.visible)) {
+      const panel = sections[section.kind];
+      const grid = node("div", null, "home-layout-cards");
+      for (const item of section.cards.filter(card => card.visible)) {
+        const card = homeLayoutTile(item, queued, queuedShortcuts, manageContent);
+        if (card) grid.append(card);
+      }
+      if (!panel && !grid.children.length) continue;
+      const group = node("section", null, "home-layout-section");
+      if (panel) group.append(panel);
+      else group.append(sectionTitle(section.title || dashboardLabels[section.id] || "Section"));
+      if (grid.children.length) group.append(grid);
+      rest.append(group);
+    }
+  } else for (const {section, visible} of layout) {
     if (!visible) continue;
     if (["bookmarks", "shortcuts"].includes(section) && snapshot.dashboardItems?.length) {
       const group = mixedTileSection(section, titleFor(section), manageContent);
@@ -826,6 +857,48 @@ function tile(tag, iconName, value, label, slot, href) {
   text.append(node("div", value, "tile-value"), node("div", label, "tile-label"));
   result.append(icon(iconName), text);
   return result;
+}
+
+function overviewTile(section, queued) {
+  const {briefing, tasks, user} = snapshot;
+  if (section === "weather" && briefing.weather) {
+    const {condition, temperature, unit} = briefing.weather;
+    return tile("div", /sun|clear/i.test(condition) ? "sun" : "cloud",
+      temperature == null ? "—" : `${Math.round(temperature)}${unit ?? "°"}`, condition, "sun");
+  }
+  if (section === "tasks" && user.connectors.todoist) {
+    const open = tasks.filter(task => !queued.has(task.id));
+    const overdue = open.filter(isOverdue).length;
+    return tile("a", "tasks", String(open.length),
+      overdue ? `${overdue} overdue` : open.length === 1 ? "task due today" : "tasks due today", "sky", "/tasks");
+  }
+  if (section === "peopleAtHome" && briefing.people.length) {
+    const home = briefing.people.filter(person => person.home).length;
+    return tile("div", "home", `${home}/${briefing.people.length}`, "people at home", "coral");
+  }
+  return null;
+}
+
+function homeLayoutTile(card, queued, queuedShortcuts, managing) {
+  if (card.kind === "overview") return overviewTile(card.id, queued);
+  const item = dashboardItemData(card);
+  if (!item) return null;
+  if (card.kind === "shortcut") {
+    return tabInfo("home") && snapshot.user.connectors.homeAssistant
+      ? homeShortcutTile(item, queuedShortcuts)
+      : null;
+  }
+  if (item.kind !== "website" || !/^https?:\/\//i.test(item.target)) return null;
+  const link = bookmarkLink(item, true);
+  if (managing && online()) attachMenu(link, () => [
+    {label: "Edit bookmark", icon: "edit", run: () => editBookmark(item)},
+    {label: "Remove bookmark", icon: "trash", danger: true, run: async () => {
+      if (await confirmDialog("Remove bookmark?", item.title, "Remove")) {
+        await saveBookmarks(list => list.filter(bookmark => bookmark.id !== item.id));
+      }
+    }},
+  ], item.title);
+  return link;
 }
 
 const onStates = new Set(["on", "open", "playing", "home", "unlocked", "heat", "cool", "auto"]);
@@ -916,24 +989,8 @@ function mixedTileSection(group, title, managing) {
   const grid = node("div", null, "shortcuts");
   const queued = queuedShortcutIds();
   for (const entry of dashboardItems().filter(item => item.group === group)) {
-    const item = dashboardItemData(entry);
-    if (!item) continue;
-    if (entry.kind === "shortcut") {
-      if (tabInfo("home") && snapshot.user.connectors.homeAssistant) {
-        grid.append(homeShortcutTile(item, queued));
-      }
-    } else if (item.kind === "website" && /^https?:\/\//i.test(item.target)) {
-      const link = bookmarkLink(item, true);
-      if (managing && online()) attachMenu(link, () => [
-        {label: "Edit bookmark", icon: "edit", run: () => editBookmark(item)},
-        {label: "Remove bookmark", icon: "trash", danger: true, run: async () => {
-          if (await confirmDialog("Remove bookmark?", item.title, "Remove")) {
-            await saveBookmarks(list => list.filter(bookmark => bookmark.id !== item.id));
-          }
-        }},
-      ], item.title);
-      grid.append(link);
-    }
+    const card = homeLayoutTile(entry, new Set(), queued, managing);
+    if (card) grid.append(card);
   }
   if (!grid.children.length && !managing) return null;
   section.append(head, grid);
@@ -948,7 +1005,7 @@ async function saveBookmarks(change) {
   try {
     const stored = await saveProfile(user, {bookmarks});
     if (username === user && snapshot?.profileVersion <= stored.version) {
-      snapshot = {...snapshot, bookmarks: stored.bookmarks, dashboardItems: stored.dashboardItems ?? snapshot.dashboardItems, profileVersion: stored.version};
+      snapshot = {...snapshot, bookmarks: stored.bookmarks, homeLayout: stored.homeLayout ?? snapshot.homeLayout, dashboardItems: stored.dashboardItems ?? snapshot.dashboardItems, profileVersion: stored.version};
       render();
     }
   } finally {
@@ -1026,7 +1083,24 @@ function dashboardSections() {
   return [...today, {section: "shortcuts", visible: visible && !tabInfo("home")?.hidden}];
 }
 
-function dashboardDragHandle(dialog, item, group, move) {
+function effectiveHomeLayout() {
+  if (snapshot.homeLayout) return structuredClone(snapshot.homeLayout);
+  const itemOrder = dashboardItems();
+  return dashboardSections().map(({section, visible, title}) => {
+    const kind = ["overview", "bookmarks", "shortcuts"].includes(section) ? "cards" : section;
+    let cards = itemOrder.filter(item => item.group === section).map(({kind, id}) => ({kind, id, visible: true}));
+    if (section === "overview") {
+      cards = overviewCards().map(({section, visible}) => ({kind: "overview", id: section, visible}));
+    }
+    return {id: section, kind, title: title ?? "", visible, cards};
+  });
+}
+
+function homeCardTitle(card) {
+  return card.kind === "overview" ? overviewLabels[card.id] : dashboardItemData(card)?.title;
+}
+
+function homeDropHandle(item, lookup, place) {
   const handle = node("span", null, "dashboard-grip");
   handle.append(icon("grip"));
   handle.title = "Drag to reorder";
@@ -1034,60 +1108,58 @@ function dashboardDragHandle(dialog, item, group, move) {
   handle.addEventListener("pointerdown", event => {
     if (!event.isPrimary || event.button !== 0) return;
     const start = event.clientY;
-    const pointer = event.pointerId;
     const listeners = new AbortController();
     const options = {signal: listeners.signal};
-    const peers = [...group.children].filter(row => row !== item);
     const rect = item.getBoundingClientRect();
-    let y = start;
-    let preview, marker, frame, position;
+    let x = event.clientX, y = start;
+    let preview, marker, frame, target, index;
 
     function update() {
       preview.style.transform = `translate3d(${rect.left}px, ${rect.top + y - start}px, 0)`;
       marker?.classList.remove("grocery-drop-before", "grocery-drop-end");
-      position = peers.findIndex(row => {
+      target = lookup(document.elementFromPoint(x, y));
+      if (!target) return;
+      const peers = [...target.children].filter(row => row.dataset.draggable && row !== item);
+      index = peers.findIndex(row => {
         const bounds = row.getBoundingClientRect();
         return y < bounds.top + bounds.height / 2;
       });
-      if (position < 0) position = peers.length;
-      marker = peers[position] ?? peers.at(-1);
-      marker?.classList.add(position === peers.length ? "grocery-drop-end" : "grocery-drop-before");
+      if (index < 0) index = peers.length;
+      marker = peers[index] ?? target;
+      marker.classList.add(index === peers.length ? "grocery-drop-end" : "grocery-drop-before");
     }
-
     function scroll() {
-      if (!item.isConnected || !dialog.open) { finish(false); return; }
-      const bounds = dialog.getBoundingClientRect();
-      const edge = 42;
-      const delta = y < bounds.top + edge ? Math.max(-14, (y - bounds.top - edge) / 3)
-        : y > bounds.bottom - edge ? Math.min(14, (y - bounds.bottom + edge) / 3) : 0;
+      if (!item.isConnected) { finish(false); return; }
+      const edge = 65;
+      const delta = y < edge ? Math.max(-14, (y - edge) / 3)
+        : y > innerHeight - edge ? Math.min(14, (y - innerHeight + edge) / 3) : 0;
       if (delta) {
-        dialog.scrollTop += delta;
+        window.scrollBy(0, delta);
         update();
       }
       frame = requestAnimationFrame(scroll);
     }
-
     function finish(commit) {
       listeners.abort();
       cancelAnimationFrame(frame);
       marker?.classList.remove("grocery-drop-before", "grocery-drop-end");
       item.classList.remove("grocery-dragging");
       preview?.remove();
-      if (commit && preview && item.isConnected) move(position);
+      if (commit && preview && target?.isConnected) place(target, index);
     }
-
-    handle.setPointerCapture(pointer);
+    handle.setPointerCapture(event.pointerId);
     handle.addEventListener("pointermove", change => {
-      if (change.pointerId !== pointer) return;
+      if (change.pointerId !== event.pointerId) return;
+      x = change.clientX;
       y = change.clientY;
       if (!preview) {
-        if (Math.abs(y - start) < 5) return;
+        if (Math.hypot(x - event.clientX, y - start) < 5) return;
         preview = item.cloneNode(true);
         preview.classList.add("grocery-drag-preview");
         preview.style.width = `${rect.width}px`;
         preview.inert = true;
         preview.setAttribute("aria-hidden", "true");
-        dialog.append(preview);
+        document.body.append(preview);
         item.classList.add("grocery-dragging");
         if (event.pointerType === "touch") navigator.vibrate?.(12);
         frame = requestAnimationFrame(scroll);
@@ -1095,10 +1167,10 @@ function dashboardDragHandle(dialog, item, group, move) {
       update();
     }, options);
     handle.addEventListener("pointerup", end => {
-      if (end.pointerId === pointer) finish(true);
+      if (end.pointerId === event.pointerId) finish(true);
     }, options);
     handle.addEventListener("lostpointercapture", end => {
-      if (end.pointerId === pointer) finish(false);
+      if (end.pointerId === event.pointerId) finish(false);
     }, options);
     window.addEventListener("blur", () => finish(false), options);
   });
@@ -1108,167 +1180,178 @@ function dashboardDragHandle(dialog, item, group, move) {
 function editDashboard() {
   const user = username;
   const version = snapshot.profileVersion;
-  const draft = dashboardSections().map(entry => ({...entry}));
-  const cards = overviewCards().map(entry => ({...entry}));
-  const initialItems = JSON.stringify(dashboardItems());
-  const items = JSON.parse(initialItems);
-  const groups = ["bookmarks", "shortcuts"];
-  const dialog = node("dialog", null, "sheet");
-  dialog.setAttribute("aria-label", "Edit dashboard");
-  const form = node("form", null, "sheet-body");
-  const rows = node("div");
-  const errors = node("p", null, "dashboard-error");
-  errors.setAttribute("role", "alert");
-  errors.hidden = true;
-  const actions = node("div", null, "sheet-actions");
-  const cancel = button("Cancel", () => dialog.close());
-  const save = node("button", "Save", "button primary");
-  save.type = "submit";
-  actions.append(node("span", null, "spacer"), cancel, save);
-  form.append(node("h2", "Edit dashboard", "sheet-head"),
-    node("p", "Choose what appears on Home and in what order.", "muted"), rows, errors, actions);
-  dialog.append(form);
+  const draft = effectiveHomeLayout();
+  const inventory = [
+    ...Object.keys(overviewLabels).map(id => ({kind: "overview", id, visible: true})),
+    ...dashboardItems().map(({kind, id}) => ({kind, id, visible: true})),
+  ].filter(homeCardTitle);
+  const editor = node("div", null, "home-layout-editor");
+  const heading = node("h2", "Edit dashboard");
+  const sections = node("div", null, "home-layout-sort-sections");
+  const actions = node("div", null, "home-layout-actions");
+  const error = node("p", null, "dashboard-error");
+  error.setAttribute("role", "alert");
+  error.hidden = true;
   let saving = false;
-  let stale = false;
-
-  function draw() {
-    rows.replaceChildren();
-    drawGroup("Sections", draft, dashboardLabels, true);
-    drawGroup("Overview cards", cards, overviewLabels, false);
-    const itemRows = node("div", null, "dashboard-groups");
-    rows.append(itemRows);
-    drawItems(itemRows);
-  }
-
-  function drawItems(itemRows, focusedEntry, control) {
-    itemRows.replaceChildren();
-    if (!items.some(dashboardItemData)) return;
-    itemRows.append(node("h3", "Tile groups"));
-    for (const group of groups) drawItemsInGroup(itemRows, group, focusedEntry, control);
-  }
-
-  function drawItemsInGroup(itemRows, group, focusedEntry, control) {
-    const titleFor = key => draft.find(entry => entry.section === key)?.title?.trim() || dashboardLabels[key];
-    const list = items.filter(entry => entry.group === group && dashboardItemData(entry));
-    const tileList = node("div");
-    itemRows.append(node("h4", titleFor(group)), tileList);
-    for (const [index, entry] of list.entries()) {
-      const name = dashboardItemData(entry).title;
-      const row = node("div", null, "dashboard-row dashboard-item dashboard-sortable");
-      const move = (to, focus = false) => {
-        if (to === index) return;
-        const positions = list.map(item => items.indexOf(item));
-        list.splice(to, 0, ...list.splice(index, 1));
-        positions.forEach((position, order) => { items[position] = list[order]; });
-        drawItems(itemRows, focus ? entry : null, to < index ? "up" : "down");
-      };
-      const up = iconButton("up", `Move ${name} up`, () => move(index - 1, true));
-      const down = iconButton("down", `Move ${name} down`, () => move(index + 1, true));
-      up.disabled = index === 0;
-      down.disabled = index === list.length - 1;
-      const select = node("select");
-      select.setAttribute("aria-label", `Group for ${name}`);
-      for (const key of groups) {
-        const option = node("option", titleFor(key));
-        option.value = key;
-        select.append(option);
-      }
-      select.value = group;
-      select.onchange = () => {
-        items.splice(items.indexOf(entry), 1);
-        entry.group = select.value;
-        items.push(entry);
-        drawItems(itemRows, entry, "group");
-      };
-      if (list.length > 1) row.append(dashboardDragHandle(dialog, row, tileList, move));
-      row.append(node("span", name), up, down, select);
-      tileList.append(row);
-      if (entry === focusedEntry) {
-        const preferred = control === "up" ? up : down;
-        (control === "group" ? select : preferred.disabled ? (preferred === up ? down : up) : preferred).focus();
-      }
-    }
-  }
-
-  function drawGroup(heading, entries, labels, rename) {
-    const group = node("div");
-    rows.append(node("h3", heading), group);
-    drawGroupRows(group, entries, labels, rename);
-  }
-
-  function drawGroupRows(group, entries, labels, rename, focusIndex, direction) {
-    group.replaceChildren();
-    entries.forEach((entry, index) => {
-      const title = labels[entry.section];
-      const item = node("div", null, "dashboard-sortable");
-      const row = node("div", null, "dashboard-row");
-      const label = node("label");
-      const checkbox = node("input");
-      checkbox.type = "checkbox";
-      checkbox.checked = entry.visible;
-      checkbox.onchange = () => { entry.visible = checkbox.checked; };
-      label.append(checkbox, document.createTextNode(title));
-      const move = (next, focus = false) => {
-        if (next === index) return;
-        entries.splice(next, 0, ...entries.splice(index, 1));
-        drawGroupRows(group, entries, labels, rename, focus ? next : null, next - index);
-      };
-      const up = iconButton("up", `Move ${title} up`, () => move(index - 1, true));
-      const down = iconButton("down", `Move ${title} down`, () => move(index + 1, true));
-      up.disabled = index === 0;
-      down.disabled = index === entries.length - 1;
-      row.append(dashboardDragHandle(dialog, item, group, move), label, up, down);
-      item.append(row);
-      if (rename) {
-        const input = node("input", null, "dashboard-title");
-        input.type = "text";
-        input.placeholder = "Custom title";
-        input.setAttribute("aria-label", `Custom title for ${title}`);
-        input.value = entry.title ?? "";
-        input.oninput = () => {
-          entry.title = input.value;
-          if (groups.includes(entry.section)) drawItems(rows.lastElementChild);
-        };
-        item.append(input);
-      }
-      group.append(item);
-      if (index === focusIndex) {
-        const preferUp = direction < 0;
-        (preferUp && !up.disabled || down.disabled ? up : down).focus();
-      }
-    });
-  }
-  draw();
-  form.onsubmit = async event => {
-    event.preventDefault();
-    if (saving || stale) return;
-    saving = save.disabled = cancel.disabled = true;
-    rows.inert = true;
-    errors.hidden = true;
+  const close = () => { dashboardBuilder = null; managingHome = false; render(); };
+  const cancel = button("Cancel", close, "button");
+  const add = button("Add section", () => {
+    draft.push({id: `section-${crypto.randomUUID()}`, kind: "cards", title: "", visible: true, cards: []});
+    draw(draft.at(-1).id);
+  }, "button", "plus");
+  const save = button("Save layout", async () => {
+    if (saving) return;
+    sections.inert = actions.inert = saving = true;
+    error.hidden = true;
     try {
-      const changes = {mergedDashboard: draft, overviewCards: cards};
-      if (JSON.stringify(items) !== initialItems) changes.dashboardItems = items;
-      const stored = await saveProfile(user, changes, version);
+      const stored = await saveProfile(user, {homeLayout: draft}, version);
       if (username === user && snapshot?.profileVersion <= stored.version) {
-        snapshot = {...snapshot, mergedDashboard: stored.mergedDashboard ?? draft, overviewCards: stored.overviewCards ?? cards, dashboardItems: stored.dashboardItems ?? snapshot.dashboardItems, profileVersion: stored.version};
-        render();
+        snapshot = {...snapshot, homeLayout: stored.homeLayout, profileVersion: stored.version};
       }
-      dialog.close();
+      close();
       void refresh().catch(() => {});
-    } catch (error) {
-      stale = error.status === 409;
-      errors.textContent = stale ? "The profile changed. Reopen Edit dashboard to try again." : error.message;
-      errors.hidden = false;
-      if (stale) void refresh().catch(() => {});
+    } catch (failure) {
+      error.textContent = failure.status === 409
+        ? "The profile changed. Reopen Edit dashboard to try again."
+        : failure.message;
+      error.hidden = false;
+      if (failure.status === 409) {
+        save.disabled = true;
+        void refresh().catch(() => {});
+      }
     } finally {
-      saving = cancel.disabled = rows.inert = false;
-      save.disabled = stale;
+      sections.inert = actions.inert = saving = false;
     }
-  };
-  dialog.addEventListener("cancel", event => { if (saving) event.preventDefault(); });
-  dialog.addEventListener("close", () => dialog.remove(), {once: true});
-  document.body.append(dialog);
-  dialog.showModal();
+  }, "button primary", "check");
+  actions.append(add, cancel, save);
+  editor.append(heading, actions, error, sections);
+
+  const titleOf = section => section.title || dashboardLabels[section.id] || "New section";
+  const itemKey = card => `${card.kind}:${card.id}`;
+
+  function draw(focusTitle) {
+    sections.replaceChildren();
+    const placed = new Set(draft.flatMap(section => section.cards.map(itemKey)));
+    const available = inventory.filter(card => !placed.has(itemKey(card)));
+    for (const [index, section] of draft.entries()) {
+      const row = node("section", null, "home-layout-edit-section dashboard-sortable");
+      row.dataset.draggable = "section";
+      const top = node("div", null, "home-layout-edit-heading");
+      const title = node("input");
+      title.type = "text";
+      title.placeholder = dashboardLabels[section.id] || "Section title";
+      title.setAttribute("aria-label", "Section title");
+      title.value = section.title;
+      title.oninput = () => { section.title = title.value; };
+      title.onchange = () => {
+        for (const option of sections.querySelectorAll("select option")) {
+          if (option.value === section.id) option.textContent = titleOf(section);
+        }
+      };
+      const move = next => {
+        if (next === index) return;
+        draft.splice(next, 0, ...draft.splice(index, 1));
+        draw();
+      };
+      top.append(homeDropHandle(row, hit => hit?.closest(".home-layout-sort-sections") === sections ? sections : null,
+        (_, next) => move(next)), title);
+      addMoveButtons(top, titleOf(section), index, draft.length, move);
+      top.append(layoutVisibility(section, "Show section"));
+      if (!dashboardLabels[section.id] && section.kind === "cards") {
+        top.append(iconButton("trash", `Remove ${titleOf(section)}`, () => {
+          draft.splice(index, 1);
+          draw();
+        }));
+      }
+      row.append(top);
+      const cards = node("div", null, "home-layout-edit-cards dashboard-sortable");
+      cards.dataset.homeSection = section.id;
+      for (const [position, card] of section.cards.entries()) {
+        const name = homeCardTitle(card) || "Unavailable card";
+        const entry = node("div", null, "home-layout-edit-card dashboard-sortable");
+        entry.dataset.draggable = "card";
+        const moveCard = (target, next) => {
+          const destination = draft.find(candidate => candidate.id === target);
+          if (!destination || (destination === section && next === position)) return;
+          section.cards.splice(position, 1);
+          destination.cards.splice(next, 0, card);
+          draw();
+        };
+        entry.append(homeDropHandle(entry, hit => hit?.closest("[data-home-section]"),
+          (target, next) => moveCard(target.dataset.homeSection, next)));
+        const preview = homeLayoutTile(card, queuedTaskIds(), queuedShortcutIds(), false);
+        const label = node("span", name, "home-layout-card-name");
+        if (preview) {
+          preview.inert = true;
+          preview.setAttribute("aria-hidden", "true");
+          label.append(preview);
+        }
+        entry.append(label, layoutVisibility(card, `Show ${name}`));
+        addMoveButtons(entry, name, position, section.cards.length, next => moveCard(section.id, next));
+        const destination = node("select");
+        destination.setAttribute("aria-label", `Move ${name} to section`);
+        for (const candidate of draft) {
+          const option = node("option", titleOf(candidate));
+          option.value = candidate.id;
+          destination.append(option);
+        }
+        destination.value = section.id;
+        destination.onchange = () => moveCard(destination.value,
+          draft.find(candidate => candidate.id === destination.value)?.cards.length ?? 0);
+        entry.append(destination, iconButton("trash", `Unplace ${name}`, () => {
+          section.cards.splice(position, 1);
+          draw();
+        }));
+        cards.append(entry);
+      }
+      if (!cards.children.length) cards.append(node("p", "Drop cards here", "muted home-layout-drop-hint"));
+      if (available.length) {
+        const picker = node("select");
+        picker.setAttribute("aria-label", `Add card to ${titleOf(section)}`);
+        const placeholder = node("option", "Add card");
+        placeholder.value = "";
+        picker.append(placeholder);
+        for (const card of available) {
+          const option = node("option", homeCardTitle(card));
+          option.value = itemKey(card);
+          picker.append(option);
+        }
+        picker.onchange = () => {
+          const card = available.find(candidate => itemKey(candidate) === picker.value);
+          if (card) section.cards.push({...card});
+          draw();
+        };
+        cards.append(picker);
+      }
+      row.append(cards);
+      sections.append(row);
+      if (section.id === focusTitle) title.focus();
+    }
+  }
+
+  function addMoveButtons(row, name, index, size, move) {
+    const up = iconButton("up", `Move ${name} up`, () => move(index - 1));
+    const down = iconButton("down", `Move ${name} down`, () => move(index + 1));
+    up.disabled = index === 0;
+    down.disabled = index === size - 1;
+    row.append(up, down);
+  }
+
+  function layoutVisibility(item, name) {
+    const label = node("label", null, "home-layout-visibility");
+    const checkbox = node("input");
+    checkbox.type = "checkbox";
+    checkbox.checked = item.visible;
+    checkbox.setAttribute("aria-label", name);
+    checkbox.onchange = () => { item.visible = checkbox.checked; };
+    label.title = name;
+    label.append(checkbox);
+    return label;
+  }
+
+  dashboardBuilder = {user, element: editor};
+  draw();
+  render();
 }
 
 function renderHomeShortcuts(content, title) {

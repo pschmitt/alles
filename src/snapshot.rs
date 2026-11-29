@@ -17,7 +17,7 @@ use crate::connectors::home_assistant::EntityState;
 use crate::connectors::todoist::{Section, Task};
 use crate::error::ApiResult;
 use crate::profile::{
-    Bookmark, Dashboard, DashboardItem, MergedDashboard, OverviewCards, Settings, Tile,
+    Bookmark, Dashboard, DashboardItem, HomeLayout, MergedDashboard, OverviewCards, Settings, Tile,
     TodayDashboard,
 };
 use crate::state::AppState;
@@ -34,6 +34,8 @@ pub struct Snapshot {
     pub merged_dashboard: MergedDashboard,
     pub overview_cards: OverviewCards,
     pub dashboard_items: Vec<DashboardItem>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub home_layout: Option<HomeLayout>,
     pub tasks: Vec<Task>,
     pub groceries: Option<Vec<Task>>,
     pub grocery_sections: Vec<Section>,
@@ -207,6 +209,7 @@ pub async fn build(state: &AppState, username: &str) -> ApiResult<Snapshot> {
         } else {
             Vec::new()
         },
+        home_layout: profile.profile.home_layout,
         health,
         settings: profile.profile.settings,
         tabs: visible_tabs,

@@ -49,9 +49,8 @@ import androidx.compose.ui.unit.dp
 import dev.pschmitt.alles.net.AllesApi
 import dev.pschmitt.alles.net.Bookmark
 import dev.pschmitt.alles.net.BookmarkKind
-import dev.pschmitt.alles.net.DashboardItem
-import dev.pschmitt.alles.net.DashboardItemKind
-import dev.pschmitt.alles.net.HomeSection
+import dev.pschmitt.alles.net.HomeCardKind
+import dev.pschmitt.alles.net.HomeLayoutCard
 import dev.pschmitt.alles.net.Profile
 import dev.pschmitt.alles.net.ProfileUpdate
 import dev.pschmitt.alles.net.Snapshot
@@ -74,10 +73,11 @@ internal fun Bookmarks(
     readOnly: Boolean,
     onMessage: (String) -> Unit,
     onProfileChanged: () -> Unit,
-    mixedItems: List<DashboardItem>? = null,
+    mixedItems: List<HomeLayoutCard>? = null,
     showAddBookmark: Boolean = true,
+    showHeading: Boolean = true,
     onEditTiles: (() -> Unit)? = null,
-    shortcutTile: @Composable (String) -> Unit = {},
+    renderCard: @Composable (HomeLayoutCard) -> Unit = {},
 ) {
     val context = LocalContext.current
     val username = snapshot.user.username
@@ -116,36 +116,38 @@ internal fun Bookmarks(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-            if (!readOnly && showAddBookmark) {
-                TextButton(
-                    onClick = {
-                        draft = Bookmark(UUID.randomUUID().toString(), "", BookmarkKind.Website, "")
-                    },
-                    enabled = canEdit && bookmarks.size < 100,
-                ) {
-                    Icon(Icons.Rounded.Add, null, Modifier.size(18.dp))
-                    Text("Add bookmark", Modifier.padding(start = 4.dp))
+        if (showHeading)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                if (!readOnly && showAddBookmark) {
+                    TextButton(
+                        onClick = {
+                            draft =
+                                Bookmark(UUID.randomUUID().toString(), "", BookmarkKind.Website, "")
+                        },
+                        enabled = canEdit && bookmarks.size < 100,
+                    ) {
+                        Icon(Icons.Rounded.Add, null, Modifier.size(18.dp))
+                        Text("Add bookmark", Modifier.padding(start = 4.dp))
+                    }
+                }
+                if (!readOnly && onEditTiles != null) {
+                    TextButton(onClick = onEditTiles, enabled = editable) { Text("Edit tiles") }
                 }
             }
-            if (!readOnly && onEditTiles != null) {
-                TextButton(onClick = onEditTiles, enabled = editable) { Text("Edit tiles") }
-            }
-        }
         val entries =
             mixedItems
                 ?: bookmarks.map {
-                    DashboardItem(DashboardItemKind.Bookmark, it.id, HomeSection.Bookmarks)
+                    HomeLayoutCard(HomeCardKind.Bookmark, it.id)
                 }
         val visible = entries.filter { entry ->
-            entry.kind == DashboardItemKind.Shortcut || bookmarks.any { it.id == entry.id }
+            entry.kind != HomeCardKind.Bookmark || bookmarks.any { it.id == entry.id }
         }
         visible.chunked(2).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { item ->
-                    if (item.kind == DashboardItemKind.Shortcut) {
-                        Box(Modifier.weight(1f)) { shortcutTile(item.id) }
+                    if (item.kind != HomeCardKind.Bookmark) {
+                        Box(Modifier.weight(1f)) { renderCard(item) }
                     } else {
                         val index = bookmarks.indexOfFirst { it.id == item.id }
                         val bookmark = bookmarks[index]

@@ -16,8 +16,8 @@ All `/api/v1` routes except `/auth/token` need `Authorization: Bearer
 | `PATCH` | `/api/v1/tasks/{id}` | Edit it: `{content?, description?, dueString?, priority?, labels?}`; `dueString` takes natural language, `"no date"` clears it |
 | `POST` | `/api/v1/tasks/{id}/comments` | `{content}`: comment on the task |
 | `POST` | `/api/v1/auth/impersonate` | Admin only, `{username}` issues a one-hour session for a configured non-admin account. Use `/auth/logout` with the temporary token to revoke it. |
-| `GET` | `/api/v1/users/{username}/profile` | That user or an admin: `{username, version, updatedAt, updatedBy, shortcuts, bookmarks, dashboard, todayDashboard, mergedDashboard?, overviewCards, dashboardItems, settings, tabs, availableTabs}` |
-| `PUT` | `/api/v1/users/{username}/profile` | That user or an admin: `{version, shortcuts?, bookmarks?, dashboard?, todayDashboard?, mergedDashboard?, overviewCards?, dashboardItems?, settings?, tabs?}` replaces the given sections; only admins may change `tabs.access`; a stale `version` answers 409 |
+| `GET` | `/api/v1/users/{username}/profile` | That user or an admin: `{username, version, updatedAt, updatedBy, shortcuts, bookmarks, dashboard, todayDashboard, mergedDashboard?, overviewCards, dashboardItems, homeLayout?, settings, tabs, availableTabs}` |
+| `PUT` | `/api/v1/users/{username}/profile` | That user or an admin: `{version, shortcuts?, bookmarks?, dashboard?, todayDashboard?, mergedDashboard?, overviewCards?, dashboardItems?, homeLayout?, settings?, tabs?}` replaces the given sections; only admins may change `tabs.access`; a stale `version` answers 409 |
 | `GET` | `/api/v1/users/{username}/avatar` | That user or an admin: `{url, uploaded}` |
 | `PUT` | `/api/v1/users/{username}/avatar` | That user or an admin: the photo as the body (PNG, JPEG, WebP or GIF, up to 512 KB) |
 | `DELETE` | `/api/v1/users/{username}/avatar` | That user or an admin: drop the photo; Gravatar or Home Assistant take over |
@@ -67,6 +67,15 @@ default. `dashboardItems` is an ordered list of `{kind, id, group}` entries.
 `kind` is `bookmark` or `shortcut`, and `group` is `bookmarks` or `shortcuts`.
 Each existing item may appear once. Unlisted items follow the placed items
 in their original group.
+
+An explicitly saved `homeLayout` is an ordered list of
+`{id, kind, title, visible, cards}` sections. The section kind is `briefing`,
+`nextUp`, `quickActions`, `aroundTheHouse`, or `cards`. Each card is a
+`{kind, id, visible}` object. Card kinds are `bookmark`, `shortcut`, and
+`overview`. For an overview card, the ID is `weather`, `tasks`, or
+`peopleAtHome`. Section IDs are unique, and a card can be placed once.
+The snapshot includes the layout after the first save. Clients use the
+previous dashboard preferences until then.
 
 A profile’s `bookmarks` is an ordered list of `{id, title, kind, target}`.
 `website` targets are HTTP or HTTPS URLs. `androidApp` targets are Android

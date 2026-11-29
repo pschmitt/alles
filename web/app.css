@@ -982,3 +982,40 @@ video::cue { font: 500 clamp(1rem, 2.6vw, 1.6rem)/1.35 var(--body); color: #fff;
 .dashboard-grip:hover, .dashboard-grip:active { color: var(--lime); }
 .dashboard-grip:active { cursor: grabbing; }
 .dashboard-sortable.grocery-drag-preview { position: fixed; }
+
+.home-layout-section + .home-layout-section { margin-top: 1.75rem; }
+.home-layout-cards {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .75rem;
+}
+.home-layout-cards > .tile { min-height: 9rem; }
+.home-layout-editor { display: grid; gap: .85rem; margin-block: 1rem; }
+.home-layout-editor > h2 { margin: 0; }
+.home-layout-actions { display: flex; flex-wrap: wrap; gap: .65rem; }
+.home-layout-edit-section {
+  border: 1px solid var(--outline); border-radius: var(--radius-l); padding: .75rem;
+  background: var(--surface); margin-bottom: .75rem;
+}
+.home-layout-edit-heading, .home-layout-edit-card {
+  display: flex; align-items: center; flex-wrap: wrap; gap: .3rem;
+}
+.home-layout-edit-heading input[type="text"] { flex: 1; min-width: 6rem; }
+.home-layout-edit-cards {
+  min-height: 3rem; margin-top: .5rem; border: 1px dashed var(--outline); border-radius: var(--radius-m);
+  padding: .35rem; display: grid; gap: .35rem;
+}
+.home-layout-edit-card { border-radius: var(--radius-m); background: var(--surface-high); padding: .25rem; }
+.home-layout-card-name { flex: 1; min-width: 6rem; overflow-wrap: anywhere; font-weight: 600; }
+.home-layout-card-name > :is(.tile, .shortcut) {
+  min-height: 0; background: transparent; padding: .25rem 0; gap: .4rem; flex-direction: row; align-items: center;
+}
+.home-layout-card-name > .shortcut { display: flex; }
+.home-layout-card-name > .shortcut > :not(.glyph),
+.home-layout-card-name > .tile .tile-label { display: none; }
+.home-layout-card-name > .shortcut .glyph { width: 1.75rem; height: 1.75rem; border-radius: .5rem; }
+.home-layout-card-name > .shortcut .glyph .icon { width: 1rem; height: 1rem; }
+.home-layout-card-name > .tile .tile-value { font-size: .9rem; }
+.home-layout-card-name > .tile .icon { width: 1rem; height: 1rem; }
+.home-layout-edit-card select { max-width: 100%; }
+.home-layout-visibility { display: grid; place-items: center; min-width: 2rem; min-height: 2.75rem; }
+.home-layout-visibility input { accent-color: var(--lime); }
+.home-layout-drop-hint { margin: .25rem .5rem; }

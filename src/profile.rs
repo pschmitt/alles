@@ -42,6 +42,8 @@ pub struct Profile {
     pub overview_cards: OverviewCards,
     #[serde(default)]
     pub dashboard_items: Vec<DashboardItem>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home_layout: Option<HomeLayout>,
     #[serde(default)]
     pub settings: Settings,
     /// Which tabs the user gets and may change (see `access.rs`).
@@ -162,6 +164,99 @@ pub struct DashboardItem {
 enum DashboardItemKind {
     Bookmark,
     Shortcut,
+}
+
+/// The ordered dashboard sections and their independently placed cards.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(transparent)]
+pub struct HomeLayout(Vec<HomeLayoutSection>);
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct HomeLayoutSection {
+    id: String,
+    kind: HomeSectionKind,
+    title: String,
+    visible: bool,
+    cards: Vec<HomeLayoutCard>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "camelCase")]
+enum HomeSectionKind {
+    Briefing,
+    NextUp,
+    QuickActions,
+    AroundTheHouse,
+    Cards,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct HomeLayoutCard {
+    kind: HomeCardKind,
+    id: String,
+    visible: bool,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "camelCase")]
+enum HomeCardKind {
+    Bookmark,
+    Shortcut,
+    Overview,
+}
+
+impl HomeLayoutCard {
+    fn exists(&self, bookmarks: &[Bookmark], shortcuts: &[Tile]) -> bool {
+        match self.kind {
+            HomeCardKind::Bookmark => bookmarks.iter().any(|item| item.id == self.id),
+            HomeCardKind::Shortcut => shortcuts.iter().any(|item| item.id == self.id),
+            HomeCardKind::Overview => {
+                matches!(self.id.as_str(), "weather" | "tasks" | "peopleAtHome")
+            }
+        }
+    }
+}
+
+impl HomeLayout {
+    fn validate(&mut self, bookmarks: &[Bookmark], shortcuts: &[Tile]) -> ApiResult<()> {
+        let mut ids = HashSet::new();
+        let mut panels = HashSet::new();
+        let mut cards = HashSet::new();
+        if self.0.len() > MAX_TILES {
+            return Err(ApiError::BadRequest("Too many dashboard sections.".into()));
+        }
+        for section in &mut self.0 {
+            section.title = section.title.trim().to_owned();
+            if section.title.chars().count() > 80 {
+                return Err(ApiError::BadRequest(
+                    "Section titles must be 80 characters or fewer.".into(),
+                ));
+            }
+            if section.id.is_empty()
+                || section.id.len() > 80
+                || !section
+                    .id
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+                || !ids.insert(section.id.as_str())
+                || (section.kind != HomeSectionKind::Cards && !panels.insert(section.kind))
+            {
+                return Err(ApiError::BadRequest(
+                    "Use a unique ID for each dashboard section.".into(),
+                ));
+            }
+            if section.cards.iter().any(|card| {
+                !card.exists(bookmarks, shortcuts) || !cards.insert((card.kind, card.id.as_str()))
+            }) {
+                return Err(ApiError::BadRequest(
+                    "Use each existing dashboard card at most once.".into(),
+                ));
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
@@ -334,6 +429,8 @@ pub struct Update {
     #[serde(default)]
     pub dashboard_items: Option<Vec<DashboardItem>>,
     #[serde(default)]
+    pub home_layout: Option<HomeLayout>,
+    #[serde(default)]
     pub settings: Option<Settings>,
     #[serde(default)]
     pub tabs: Option<crate::access::Tabs>,
@@ -382,6 +479,7 @@ pub async fn load(state: &AppState, username: &str) -> ApiResult<Stored> {
         merged_dashboard: None,
         overview_cards: OverviewCards::default(),
         dashboard_items: Vec::new(),
+        home_layout: None,
         settings: Settings::default(),
         tabs: Default::default(),
     };
@@ -544,6 +642,61 @@ pub async fn save(
         DashboardItemKind::Bookmark => next.bookmarks.iter().any(|b| b.id == item.id),
         DashboardItemKind::Shortcut => next.shortcuts.iter().any(|s| s.id == item.id),
     });
+    if let Some(mut layout) = update.home_layout {
+        layout.validate(&next.bookmarks, &next.shortcuts)?;
+        next.home_layout = Some(layout);
+    }
+    if let Some(layout) = &mut next.home_layout {
+        for section in &mut layout.0 {
+            section
+                .cards
+                .retain(|card| card.exists(&next.bookmarks, &next.shortcuts));
+        }
+        let newly_added = next
+            .bookmarks
+            .iter()
+            .filter(|item| {
+                !current
+                    .profile
+                    .bookmarks
+                    .iter()
+                    .any(|old| old.id == item.id)
+            })
+            .map(|item| (HomeCardKind::Bookmark, &item.id, "bookmarks"))
+            .chain(
+                next.shortcuts
+                    .iter()
+                    .filter(|item| {
+                        !current
+                            .profile
+                            .shortcuts
+                            .iter()
+                            .any(|old| old.id == item.id)
+                    })
+                    .map(|item| (HomeCardKind::Shortcut, &item.id, "shortcuts")),
+            );
+        for (kind, id, default_section) in newly_added {
+            if layout
+                .0
+                .iter()
+                .flat_map(|section| &section.cards)
+                .any(|card| card.kind == kind && card.id == *id)
+            {
+                continue;
+            }
+            if let Some(section) = layout
+                .0
+                .iter_mut()
+                .find(|section| section.id == default_section)
+            {
+                section.cards.push(HomeLayoutCard {
+                    kind,
+                    id: id.clone(),
+                    visible: true,
+                });
+            }
+        }
+    }
     if let Some(mut tabs) = update.tabs {
         if !admin && tabs.access != current.profile.tabs.access {
             return Err(ApiError::Denied(
@@ -936,6 +1089,7 @@ mod tests {
             today_dashboard,
             merged_dashboard: None,
             overview_cards: OverviewCards::default(),
+            home_layout: None,
             settings: Settings {
                 notification_mode: Some(NotificationMode::Unifiedpush),
                 location_sharing: true,
@@ -951,6 +1105,38 @@ mod tests {
         let json = serde_json::to_string(&profile).unwrap();
         assert!(json.contains("\"notificationMode\":\"unifiedpush\""));
         assert_eq!(serde_json::from_str::<Profile>(&json).unwrap(), profile);
+    }
+
+    #[test]
+    fn home_layout_accepts_mixed_groups_and_rejects_duplicates() {
+        let bookmark = Bookmark {
+            id: "docs".into(),
+            title: "Documentation".into(),
+            kind: BookmarkKind::Website,
+            target: "https://example.com/".into(),
+        };
+        let shortcut = tile(ShortcutAction::Script {
+            entity_id: "script.bedtime".into(),
+        });
+        let mut layout: HomeLayout = serde_json::from_value(serde_json::json!([
+            {"id":"evening","kind":"cards","title":"  Evening  ","visible":true,"cards":[
+                {"kind":"shortcut","id":shortcut.id,"visible":true},
+                {"kind":"overview","id":"peopleAtHome","visible":false}
+            ]},
+            {"id":"briefing","kind":"briefing","title":"","visible":true,"cards":[
+                {"kind":"bookmark","id":"docs","visible":true}
+            ]}
+        ]))
+        .unwrap();
+        let bookmarks = [bookmark];
+        let shortcuts = [shortcut];
+        assert!(layout.validate(&bookmarks, &shortcuts).is_ok());
+        assert_eq!(layout.0[0].title, "Evening");
+        let json = serde_json::to_string(&layout).unwrap();
+        assert_eq!(layout, serde_json::from_str::<HomeLayout>(&json).unwrap());
+        let duplicate = layout.0[0].cards[0].clone();
+        layout.0[1].cards.push(duplicate);
+        assert!(layout.validate(&bookmarks, &shortcuts).is_err());
     }
 
     #[test]

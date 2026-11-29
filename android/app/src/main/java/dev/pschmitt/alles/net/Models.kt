@@ -43,6 +43,7 @@ data class Snapshot(
     val mergedDashboard: List<DashboardSection<TodaySection>>? = null,
     val overviewCards: List<DashboardSection<OverviewCard>>? = null,
     val dashboardItems: List<DashboardItem>? = null,
+    val homeLayout: List<HomeLayoutSection>? = null,
     /** The tabs the user has; null from servers that predate access levels. */
     val tabs: List<TabInfo>? = null,
     val bookmarks: List<Bookmark> = emptyList(),
@@ -136,6 +137,7 @@ data class Profile(
     val mergedDashboard: List<DashboardSection<TodaySection>>? = null,
     val overviewCards: List<DashboardSection<OverviewCard>>? = null,
     val dashboardItems: List<DashboardItem>? = null,
+    val homeLayout: List<HomeLayoutSection>? = null,
 )
 
 /** `access`: tab to `off`, `read` or `write` (a missing entry means write); `hidden`: tab ids. */
@@ -157,16 +159,17 @@ data class ProfileUpdate(
     val mergedDashboard: List<DashboardSection<TodaySection>>? = null,
     val overviewCards: List<DashboardSection<OverviewCard>>? = null,
     val dashboardItems: List<DashboardItem>? = null,
+    val homeLayout: List<HomeLayoutSection>? = null,
 )
 
 @Serializable
 data class DashboardSection<S>(val section: S, val visible: Boolean, val title: String? = null)
 
 @Serializable
-enum class OverviewCard(val label: String) {
-    @SerialName("weather") Weather("Weather"),
-    @SerialName("tasks") Tasks("Tasks"),
-    @SerialName("peopleAtHome") PeopleAtHome("People at home"),
+enum class OverviewCard(val id: String, val label: String) {
+    @SerialName("weather") Weather("weather", "Weather"),
+    @SerialName("tasks") Tasks("tasks", "Tasks"),
+    @SerialName("peopleAtHome") PeopleAtHome("peopleAtHome", "People at home"),
 }
 
 fun defaultOverviewCards() = OverviewCard.entries.map { DashboardSection(it, visible = true) }
@@ -189,6 +192,34 @@ fun Snapshot.dashboardItemOrder(placed: List<DashboardItem>): List<DashboardItem
     val keys = placed.mapTo(mutableSetOf()) { it.kind to it.id }
     return placed + defaults.filterNot { (it.kind to it.id) in keys }
 }
+
+@Serializable
+enum class HomeSectionKind {
+    @SerialName("briefing") Briefing,
+    @SerialName("nextUp") NextUp,
+    @SerialName("quickActions") QuickActions,
+    @SerialName("aroundTheHouse") AroundTheHouse,
+    @SerialName("cards") Cards,
+}
+
+@Serializable
+enum class HomeCardKind {
+    @SerialName("bookmark") Bookmark,
+    @SerialName("shortcut") Shortcut,
+    @SerialName("overview") Overview,
+}
+
+@Serializable
+data class HomeLayoutCard(val kind: HomeCardKind, val id: String, val visible: Boolean = true)
+
+@Serializable
+data class HomeLayoutSection(
+    val id: String,
+    val kind: HomeSectionKind,
+    val title: String,
+    val visible: Boolean,
+    val cards: List<HomeLayoutCard>,
+)
 
 @Serializable
 enum class HomeSection {

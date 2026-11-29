@@ -55,7 +55,11 @@ import androidx.compose.ui.unit.sp
 import dev.pschmitt.alles.data.AppState
 import dev.pschmitt.alles.net.AllesApi
 import dev.pschmitt.alles.net.DashboardItemKind
+import dev.pschmitt.alles.net.HomeCardKind
+import dev.pschmitt.alles.net.HomeLayoutCard
+import dev.pschmitt.alles.net.HomeLayoutSection
 import dev.pschmitt.alles.net.HomeSection
+import dev.pschmitt.alles.net.HomeSectionKind
 import dev.pschmitt.alles.net.OverviewCard
 import dev.pschmitt.alles.net.Profile
 import dev.pschmitt.alles.net.Snapshot
@@ -102,6 +106,7 @@ fun TodayScreen(
     val username = snapshot?.user?.username
     var editing by rememberSaveable(username) { mutableStateOf(false) }
     var editingTiles by rememberSaveable(username) { mutableStateOf(false) }
+    var editingBookmarks by rememberSaveable(username) { mutableStateOf(false) }
     var tileProfile by remember(username) { mutableStateOf<Profile?>(null) }
     LaunchedEffect(editTileRequest) {
         if (editTileRequest > 0) {
@@ -130,12 +135,16 @@ fun TodayScreen(
     val layout =
         dashboardLayout(
             snapshot,
-            labelFor = TodaySection::label,
             api = api,
             online = state.online,
             allowed = editing,
+            onClosed = { editing = false },
             onChanged = { scope.launch { onRefresh() } },
         )
+    layout.editor?.let { editor ->
+        editor()
+        return
+    }
     PullToRefreshBox(
         isRefreshing = refreshing,
         onRefresh = {
@@ -198,7 +207,11 @@ fun TodayScreen(
                     if (state.online || editing) {
                         TextButton(
                             onClick = {
-                                if (editingTiles) editingTiles = false else editing = !editing
+                                when {
+                                    editingTiles -> editingTiles = false
+                                    editingBookmarks -> editingBookmarks = false
+                                    else -> editing = !editing
+                                }
                             }
                         ) {
                             Text(if (editing) "Done" else "Edit")
@@ -224,6 +237,20 @@ fun TodayScreen(
                 }
                 return@LazyColumn
             }
+            if (editingBookmarks && canManageHome) {
+                item {
+                    Bookmarks(
+                        title = "Bookmarks",
+                        snapshot = snapshot,
+                        api = api,
+                        editable = state.online,
+                        readOnly = false,
+                        onMessage = onMessage,
+                        onProfileChanged = { scope.launch { onRefresh() } },
+                    )
+                }
+                return@LazyColumn
+            }
             if (editing) {
                 item {
                     Row(
@@ -232,6 +259,20 @@ fun TodayScreen(
                     ) {
                         TextButton(onClick = layout.open, enabled = state.online) {
                             Text("Edit dashboard")
+                        }
+                    }
+                }
+            }
+            if (editing && canManageHome && layout.custom != null) {
+                item {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = { editingBookmarks = true }, enabled = state.online) {
+                            Text("Add bookmark")
+                        }
+                        if (snapshot.user.connectors.homeAssistant) {
+                            TextButton(onClick = { editingTiles = true }, enabled = state.online) {
+                                Text("Edit tiles")
+                            }
                         }
                     }
                 }
@@ -257,39 +298,71 @@ fun TodayScreen(
             val next = snapshot.briefing.nextTask?.takeUnless { it.id in state.pendingTaskIds }
             val quick =
                 snapshot.shortcuts.filter { it.pinned }.ifEmpty { snapshot.shortcuts.take(3) }
+            fun overviewAvailable(card: OverviewCard): Boolean =
+                when (card) {
+                    OverviewCard.Weather -> snapshot.briefing.weather != null
+                    OverviewCard.Tasks -> snapshot.user.connectors.todoist
+                    OverviewCard.PeopleAtHome -> snapshot.briefing.people.isNotEmpty()
+                }
             val cards =
                 layout.cards
-                    .filter { (card, visible) ->
-                        visible &&
-                            when (card) {
-                                OverviewCard.Weather -> snapshot.briefing.weather != null
-                                OverviewCard.Tasks -> snapshot.user.connectors.todoist
-                                OverviewCard.PeopleAtHome -> snapshot.briefing.people.isNotEmpty()
-                            }
-                    }
+                    .filter { it.visible && overviewAvailable(it.section) }
                     .map { it.section }
-            val filtered =
-                layout.sections.filter {
-                    it.visible &&
-                        when (it.section) {
-                            TodaySection.Briefing -> true
-                            TodaySection.NextUp -> next != null
-                            TodaySection.Overview -> cards.isNotEmpty()
-                            TodaySection.QuickActions -> quick.isNotEmpty()
-                            TodaySection.AroundTheHouse ->
-                                snapshot.briefing.people.isNotEmpty() ||
-                                    snapshot.briefing.highlights.isNotEmpty()
-                            TodaySection.Bookmarks ->
-                                manageContent ||
-                                    if (mixed) !mixedGroups[HomeSection.Bookmarks].isNullOrEmpty()
-                                    else snapshot.bookmarks.isNotEmpty()
-                            TodaySection.Shortcuts ->
-                                if (mixed)
-                                    !mixedGroups[HomeSection.Shortcuts].isNullOrEmpty() ||
-                                        (manageContent && hasTiles)
-                                else hasTiles
-                        }
+            fun panelAvailable(section: TodaySection?): Boolean =
+                when (section) {
+                    null -> Unit
+                    TodaySection.Briefing -> true
+                    TodaySection.NextUp -> next != null
+                    TodaySection.Overview -> cards.isNotEmpty()
+                    TodaySection.QuickActions -> quick.isNotEmpty()
+                    TodaySection.AroundTheHouse ->
+                        snapshot.briefing.people.isNotEmpty() ||
+                            snapshot.briefing.highlights.isNotEmpty()
+                    TodaySection.Bookmarks ->
+                        manageContent ||
+                            if (mixed) !mixedGroups[HomeSection.Bookmarks].isNullOrEmpty()
+                            else snapshot.bookmarks.isNotEmpty()
+                    TodaySection.Shortcuts ->
+                        if (mixed)
+                            !mixedGroups[HomeSection.Shortcuts].isNullOrEmpty() ||
+                                (manageContent && hasTiles)
+                        else hasTiles
+                    null -> false
                 }
+            val filtered =
+                layout.custom
+                    ?.filter { it.visible }
+                    ?.mapNotNull { group ->
+                        val panel = group.kind.panel?.takeIf(::panelAvailable)
+                        val visibleCards =
+                            group.cards.filter { card ->
+                                card.visible &&
+                                    when (card.kind) {
+                                        HomeCardKind.Bookmark ->
+                                            snapshot.bookmarks.any { it.id == card.id }
+                                        HomeCardKind.Shortcut ->
+                                            hasTiles && snapshot.shortcuts.any { it.id == card.id }
+                                        HomeCardKind.Overview ->
+                                            OverviewCard.entries.any {
+                                                it.id == card.id && overviewAvailable(it)
+                                            }
+                                    }
+                            }
+                        if (panel == null && visibleCards.isEmpty()) null
+                        else
+                            DisplaySection(
+                                group.id,
+                                panel,
+                                group.title.takeIf(String::isNotBlank),
+                                group,
+                                visibleCards,
+                            )
+                    }
+                    ?: layout.sections
+                        .filter { it.visible && panelAvailable(it.section) }
+                        .map {
+                            DisplaySection(it.section.id, it.section, it.title)
+                        }
             if (filtered.isEmpty()) {
                 item {
                     Text(
@@ -300,16 +373,17 @@ fun TodayScreen(
                     )
                 }
             }
-            for ((section, _, customTitle) in filtered) {
-                val title = customTitle ?: section.label()
+            for ((key, section, customTitle, group, placedCards) in filtered) {
+                val title = customTitle ?: section?.label() ?: group?.defaultTitle ?: "Section"
                 if (
-                    mixed &&
+                    group == null &&
+                        mixed &&
                         (section == TodaySection.Bookmarks || section == TodaySection.Shortcuts)
                 ) {
                     val group =
                         if (section == TodaySection.Bookmarks) HomeSection.Bookmarks
                         else HomeSection.Shortcuts
-                    item(key = section) {
+                    item(key = key) {
                         Bookmarks(
                             title = title,
                             snapshot = snapshot,
@@ -318,15 +392,15 @@ fun TodayScreen(
                             readOnly = !manageContent,
                             onMessage = onMessage,
                             onProfileChanged = { scope.launch { onRefresh() } },
-                            mixedItems = mixedGroups[group].orEmpty(),
+                            mixedItems = mixedGroups[group].orEmpty().map { it.toLayoutCard() },
                             showAddBookmark = group == HomeSection.Bookmarks,
                             onEditTiles =
                                 if (group == HomeSection.Shortcuts && hasTiles) {
                                     { editingTiles = true }
                                 } else null,
-                            shortcutTile = { id ->
+                            renderCard = { card ->
                                 snapshot.shortcuts
-                                    .find { it.id == id }
+                                    .find { it.id == card.id }
                                     ?.let {
                                         TodayShortcut(it, state, wide = false, onShortcut)
                                     }
@@ -336,10 +410,10 @@ fun TodayScreen(
                     continue
                 }
                 when (section) {
-                    TodaySection.Briefing -> item(key = section) { Briefing(snapshot, customTitle) }
+                    TodaySection.Briefing -> item(key = key) { Briefing(snapshot, customTitle) }
                     TodaySection.NextUp ->
                         next?.let {
-                            item(key = section) {
+                            item(key = key) {
                                 NextUp(
                                     title = title,
                                     time = next.time,
@@ -349,14 +423,14 @@ fun TodayScreen(
                             }
                         }
                     TodaySection.Overview ->
-                        item(key = section) {
+                        item(key = key) {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 customTitle?.let { SectionLabel(it) }
                                 Tiles(snapshot, state, cards, onOpenTasks)
                             }
                         }
                     TodaySection.AroundTheHouse ->
-                        item(key = section) {
+                        item(key = key) {
                             People(
                                 title,
                                 snapshot.briefing.people,
@@ -365,7 +439,7 @@ fun TodayScreen(
                             )
                         }
                     TodaySection.Bookmarks ->
-                        item(key = section) {
+                        item(key = key) {
                             Bookmarks(
                                 title = title,
                                 snapshot = snapshot,
@@ -377,7 +451,7 @@ fun TodayScreen(
                             )
                         }
                     TodaySection.Shortcuts -> {
-                        item(key = section) {
+                        item(key = key) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     title,
@@ -415,7 +489,7 @@ fun TodayScreen(
                         }
                     }
                     TodaySection.QuickActions ->
-                        item(key = TodaySection.QuickActions) {
+                        item(key = key) {
                             SectionLabel(title, modifier = Modifier.padding(top = 8.dp))
                             Spacer(Modifier.height(10.dp))
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -449,12 +523,62 @@ fun TodayScreen(
                             }
                         }
                 }
+                if (placedCards.isNotEmpty()) {
+                    item(key = "cards:$key") {
+                        Bookmarks(
+                            title = title,
+                            snapshot = snapshot,
+                            api = api,
+                            editable = manageContent && state.online,
+                            readOnly = !manageContent,
+                            onMessage = onMessage,
+                            onProfileChanged = { scope.launch { onRefresh() } },
+                            mixedItems = placedCards,
+                            showAddBookmark = false,
+                            showHeading = section == null,
+                            renderCard = { card ->
+                                when (card.kind) {
+                                    HomeCardKind.Overview -> {
+                                        val overview =
+                                            OverviewCard.entries.first { it.id == card.id }
+                                        Tiles(snapshot, state, listOf(overview), onOpenTasks)
+                                    }
+                                    HomeCardKind.Shortcut ->
+                                        snapshot.shortcuts
+                                            .find { it.id == card.id }
+                                            ?.let {
+                                                TodayShortcut(it, state, wide = false, onShortcut)
+                                            }
+                                    HomeCardKind.Bookmark -> Unit
+                                }
+                            },
+                        )
+                    }
+                }
             }
         }
     }
 }
 
-private fun TodaySection.label(): String =
+private data class DisplaySection(
+    val id: String,
+    val panel: TodaySection?,
+    val title: String?,
+    val group: HomeLayoutSection? = null,
+    val cards: List<HomeLayoutCard> = emptyList(),
+)
+
+private val HomeSectionKind.panel: TodaySection?
+    get() =
+        when (this) {
+            HomeSectionKind.Briefing -> TodaySection.Briefing
+            HomeSectionKind.NextUp -> TodaySection.NextUp
+            HomeSectionKind.QuickActions -> TodaySection.QuickActions
+            HomeSectionKind.AroundTheHouse -> TodaySection.AroundTheHouse
+            HomeSectionKind.Cards -> null
+        }
+
+internal fun TodaySection.label(): String =
     when (this) {
         TodaySection.Briefing -> "Briefing"
         TodaySection.NextUp -> "Next up"

@@ -28,20 +28,21 @@ follow-up questions.
 Home brings together your briefing, tasks overview, Quick actions, Around
 the house, bookmarks, and Home Assistant tiles. Existing `/home` links open the same dashboard.
 
-Choose **Edit**, then **Edit dashboard**. Under **Sections**, use the
-checkboxes to show or hide sections and the custom title field to rename
-them. Drag the handle or use the arrows to reorder sections, overview cards,
-and tiles within a group. Clear a custom title to restore the default.
+Choose **Edit**, then **Edit dashboard** to edit the layout on Home.
+Add a section and give it a title, or rename or hide an existing one. Drag
+the handles to rearrange sections or move cards inside or between sections.
+The arrows and **Move to section** controls provide the same options with
+a keyboard or touch.
 
-Under **Overview cards**, choose whether Weather, Tasks, and People at home
-appear and in what order. You can keep the People at home count while hiding
-the Around the house section.
+Any section can contain bookmarks, Home Assistant tiles, and the Weather,
+Tasks, or People at home cards. Use **Add card** to place an available card,
+**Unplace** to take it off the dashboard, or the checkbox to hide it and
+keep its place. You can keep People at home while hiding Around the house.
+Removing a custom section makes its cards available for other sections.
 
-Use **Tile groups** to move bookmarks and Home Assistant tiles between the
-two groups and reorder items within a group. Rename the groups under
-**Sections** to describe what you put in them. New bookmarks start in
-Bookmarks, and new Home Assistant tiles start in Home Assistant tiles.
-Hidden sections keep their items. **Save** syncs the layout between web and Android.
+**Save layout** syncs the layout between web and Android. New bookmarks and
+Home Assistant tiles start in their original sections. If you hide a section,
+its cards stay there until you move them or show the section again.
 
 In edit mode, choose **Edit tiles** to add, change, reorder, or remove Home
 Assistant tiles. A tile can toggle an entity, run a script, or activate a
