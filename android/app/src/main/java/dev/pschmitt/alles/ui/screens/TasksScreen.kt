@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,6 +24,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -432,12 +432,20 @@ fun TasksScreen(
                     )
                 }
                 for ((section, heading) in sectionNames) {
+                    val sectionItems = groceriesBySection[section].orEmpty()
                     item(key = groceryHeaderKey(section)) {
                         if (section != null) {
                             SectionLabel(heading, modifier = Modifier.padding(top = 12.dp))
+                            if (sectionItems.isEmpty()) {
+                                Text(
+                                    "Empty section",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Alles.Muted,
+                                )
+                            }
                         }
                     }
-                    items(groceriesBySection[section].orEmpty(), key = { it.id }) { task ->
+                    items(sectionItems, key = { it.id }) { task ->
                         val canMove = !readOnly && task.id in itemSections
                         if (drop?.before == task.id) GroceryDropLine()
                         TaskRow(
@@ -536,7 +544,8 @@ fun TasksScreen(
             )
         }
 
-        if (!readOnly && groceries != null && adding) {
+        val canAdd = !readOnly && (groceries != null || !groceriesOnly)
+        if (canAdd && adding) {
             val focus = remember { FocusRequester() }
             AlertDialog(
                 onDismissRequest = { adding = false },
@@ -556,7 +565,7 @@ fun TasksScreen(
                     LaunchedEffect(Unit) { focus.requestFocus() }
                 },
                 confirmButton = {
-                    if (!groceriesOnly) {
+                    if (groceries != null && !groceriesOnly) {
                         TextButton(onClick = { addGrocery = !addGrocery }) {
                             Text(
                                 if (addGrocery) "Add a task instead"
@@ -567,19 +576,7 @@ fun TasksScreen(
                 },
                 dismissButton = { TextButton(onClick = { adding = false }) { Text("Cancel") } },
             )
-        } else if (!readOnly && !groceriesOnly && adding) {
-            QuickAdd(
-                onSubmit = {
-                    onAdd(it, false)
-                    adding = false
-                },
-                modifier =
-                    Modifier.align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .imePadding()
-                        .padding(start = 20.dp, end = 20.dp, bottom = 100.dp),
-            )
-        } else if (!readOnly && (groceries != null || !groceriesOnly)) {
+        } else if (canAdd) {
             val label = if (groceries != null) "Add grocery item" else "Add task"
             Box(
                 contentAlignment = Alignment.Center,
@@ -588,7 +585,7 @@ fun TasksScreen(
                         .navigationBarsPadding()
                         .padding(end = 20.dp, bottom = 100.dp)
                         .size(68.dp)
-                        .clip(RoundedCornerShape(24.dp))
+                        .clip(CircleShape)
                         .background(Alles.Lime)
                         .pressable(
                             onClick = {
@@ -600,7 +597,7 @@ fun TasksScreen(
             ) {
                 Icon(
                     Icons.Rounded.Add,
-                    contentDescription = null,
+                    contentDescription = label,
                     tint = Alles.Ink,
                     modifier = Modifier.size(30.dp),
                 )

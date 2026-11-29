@@ -296,13 +296,16 @@ a.tile:active { transform: scale(.98); }
 
 /* ---------- Tasks ---------- */
 .grocery-group { position: relative; margin-top: 1rem; }
-.grocery-fab.button {
+.tasks-fab.button {
   position: fixed; z-index: 20; right: var(--gutter); bottom: var(--gutter);
   width: 3.75rem; height: 3.75rem; padding: 0; justify-content: center;
-  border-radius: 1.25rem; box-shadow: 0 10px 28px #0007;
+  border-radius: 50%; box-shadow: 0 10px 28px #0007;
 }
-.grocery-fab .icon { width: 1.65rem; height: 1.65rem; }
-#view:has(.grocery-fab) { padding-bottom: 4.75rem; }
+.tasks-fab .icon { width: 1.65rem; height: 1.65rem; }
+#view:has(.tasks-fab) { padding-bottom: 4.75rem; }
+.grocery-section-empty { margin: .2rem 0 .4rem; font-size: .875rem; }
+.task-add-sheet { gap: .8rem; }
+.task-add-sheet > .button.ghost { justify-self: start; }
 [data-grocery-task], [data-grocery-task] .task-body { cursor: grab; user-select: none; }
 .grocery-drag-preview {
   position: fixed; inset: 0 auto auto 0; z-index: 1000; pointer-events: none;
@@ -890,9 +893,8 @@ video::cue { font: 500 clamp(1rem, 2.6vw, 1.6rem)/1.35 var(--body); color: #fff;
 @keyframes spin { to { transform: rotate(1turn); } }
 
 /* ---------- Phones: top bar, floating pill navigation ---------- */
-.grocery-fab + .composer-line { margin-top: 1rem; }
 @media (max-width: 860px) {
-  .grocery-fab.button { bottom: calc(var(--nav-height) + 1.5rem + env(safe-area-inset-bottom)); }
+  .tasks-fab.button { bottom: calc(var(--nav-height) + 1.5rem + env(safe-area-inset-bottom)); }
   .app, .app.rail-collapsed { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "main"; }
   .app.rail-collapsed .nav a[aria-current="page"] .label { opacity: 1; }
   .rail { position: fixed; z-index: 30; inset: auto .75rem calc(.75rem + env(safe-area-inset-bottom)) .75rem; height: var(--nav-height); padding: .4rem; border: 1px solid var(--outline); border-radius: 999px; background: color-mix(in srgb, var(--surface-high) 88%, transparent); backdrop-filter: blur(18px) saturate(150%); box-shadow: 0 18px 50px rgb(0 0 0 / .55); }

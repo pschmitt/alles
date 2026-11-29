@@ -1106,7 +1106,7 @@ function renderTasks(content) {
     const known = new Set(sections.map(section => section.id));
     const unsectioned = groceries.filter(task => !known.has(task.sectionId));
     const section = node("section", null, "task-group");
-    section.append(sectionTitle("Groceries", groceries.length));
+    section.append(sectionTitle("Groceries"));
     const groups = [{id: null, name: "No section", tasks: unsectioned}, ...sections.map(({id, name}) =>
       ({id, name, tasks: groceries.filter(task => task.sectionId === id)}))];
     for (const group of groups) {
@@ -1116,22 +1116,26 @@ function renderTasks(content) {
     }
     if (!groceries.length) section.append(node("p", "No grocery items.", "muted"));
     content.append(section);
-    if (canWrite("tasks")) content.append(iconButton("plus", "Add grocery item", groceryAddSheet, "button primary grocery-fab"));
   }
-  if (canWrite("tasks") && !snapshot.groceriesOnly) content.append(taskComposer());
+  if (canWrite("tasks") && (Array.isArray(snapshot.groceries) || !snapshot.groceriesOnly)) {
+    const hasGroceries = Array.isArray(snapshot.groceries);
+    const hasTasks = !snapshot.groceriesOnly;
+    content.append(iconButton("plus", hasGroceries ? "Add grocery item" : "Add task",
+      () => taskAddSheet(hasGroceries, hasTasks), "button primary tasks-fab"));
+  }
   const groups = [["overdue", "Overdue", open.filter(isOverdue)], ["today", "Today", open.filter(task => !isOverdue(task))]];
   for (const [id, heading, group] of groups) {
     if (!group.length) continue;
     content.append(taskSection(id, heading, group));
   }
-  if (!snapshot.groceriesOnly && !open.length) content.append(empty("check", "All clear.", "Nothing is due today. Add a task above when something comes up."));
+  if (!snapshot.groceriesOnly && !open.length) content.append(empty("check", "All clear.", "Nothing is due today."));
   if (openTaskId && !document.querySelector("dialog.task-sheet")) void taskSheet(openTaskId);
 }
 
 function taskSection(id, heading, tasks, headingTag, grocery) {
   const section = node("section", null, "task-group");
   section.dataset.group = id;
-  section.append(sectionTitle(heading, tasks.length, headingTag));
+  section.append(sectionTitle(heading, grocery ? null : tasks.length, headingTag));
   if (grocery) {
     section.classList.add("grocery-group");
     section.dataset.sectionId = grocery.group.id ?? "";
@@ -1139,25 +1143,46 @@ function taskSection(id, heading, tasks, headingTag, grocery) {
   const list = node("ul", null, "task-list");
   for (const task of tasks) list.append(taskRow(task, grocery));
   section.append(list);
+  if (grocery?.group.id && !tasks.length) section.append(node("p", "Empty section", "muted grocery-section-empty"));
   return section;
 }
 
-function groceryAddSheet() {
+function taskAddSheet(hasGroceries, hasTasks) {
   const dialog = node("dialog", null, "sheet");
-  dialog.setAttribute("aria-label", "Add grocery item");
-  const body = node("div", null, "sheet-body");
+  const body = node("div", null, "sheet-body task-add-sheet");
   const head = node("div", null, "sheet-head");
-  head.append(node("h2", "Add grocery item"), iconButton("plus", "Close", () => dialog.close(), "icon-button close"));
-  const form = taskComposer(true, () => dialog.close());
-  form.querySelector("input").autofocus = true;
-  body.append(head, form);
+  const title = node("h2");
+  head.append(title, iconButton("plus", "Close", () => dialog.close(), "icon-button close"));
+  body.append(head);
+  let groceries = hasGroceries;
+  let form;
+  const switchMode = hasGroceries && hasTasks
+    ? button("", () => { groceries = !groceries; setMode(); }, "button ghost") : null;
+  function setMode() {
+    title.textContent = groceries ? "Add grocery item" : "Add task";
+    dialog.setAttribute("aria-label", title.textContent);
+    const next = taskComposer(groceries, () => dialog.close());
+    const input = next.querySelector("input");
+    input.autofocus = true;
+    if (form) {
+      input.value = form.querySelector("input").value;
+      form.replaceWith(next);
+      input.focus();
+    } else {
+      body.append(next);
+    }
+    form = next;
+    if (switchMode) switchMode.textContent = groceries ? "Add a task instead" : "Add a grocery item instead";
+  }
+  setMode();
+  if (switchMode) body.append(switchMode);
   dialog.append(body);
   dialog.addEventListener("close", () => dialog.remove(), {once: true});
   document.body.append(dialog);
   dialog.showModal();
 }
 
-function taskComposer(groceries = false, onAdded) {
+function taskComposer(groceries, onAdded) {
   const form = node("form", null, "composer-line");
   const input = node("input");
   input.setAttribute("aria-label", groceries ? "New grocery item" : "New task");
