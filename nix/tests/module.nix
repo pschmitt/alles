@@ -48,6 +48,11 @@ pkgs.testers.runNixOSTest {
     machine.succeed("curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:7781/api/v1/snapshot | grep 401")
     machine.wait_for_unit("nginx.service")
     machine.succeed("curl -sf http://alles.example.org/healthz | grep ok")
+    machine.succeed(
+        "head -c 2M /dev/zero | curl -s -o /dev/null -w '%{http_code}' "
+        "-H 'Content-Type: application/json' --data-binary @- "
+        "http://alles.example.org/api/v1/chat/messages | grep 401"
+    )
     machine.systemctl("stop alles.service")
     machine.succeed("curl -s -o /dev/null -w '%{http_code}' http://alles.example.org/admin | grep 502")
     machine.succeed("curl -s http://alles.example.org/admin | grep 'Alles is restarting'")

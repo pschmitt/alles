@@ -29,7 +29,7 @@ All `/api/v1` routes except `/auth/token` need `Authorization: Bearer
 | `GET` | `/api/v1/chat/conversations/{id}/messages` | A conversation's messages |
 | `DELETE` | `/api/v1/chat/conversations/{id}` | Delete a conversation |
 | `POST` | `/api/v1/chat/conversations/{id}/archive` | `{archived}`: archive or bring back; a new reply also brings it back |
-| `POST` | `/api/v1/chat/messages` | `{id, conversationId, content}`; replies as SSE `delta` events, then `done` |
+| `POST` | `/api/v1/chat/messages` | `{id, conversationId, content, attachments?}`; replies as SSE `delta` events, then `done` |
 | `GET` | `/api/v1/tv` | TV read access: `{watching, requests, downloads, upcoming, unavailable, canRequest, jellyfinUrl, access}`, see [tv.md](tv.md) |
 | `GET` | `/api/v1/tv/search?q=` | TV read access: Seerr search, `[{mediaType, tmdbId, title, year, overview, poster, availability}]` |
 | `GET` | `/api/v1/tv/library?q=` | TV read access: movies, shows and episodes in the user's Jellyfin matching `q`, as TV items |
@@ -94,3 +94,10 @@ for selectors, properties, and action commands.
 in batches of up to 100, ordered by id. Each entry contains
 an `id` and a `payload` with the same shape as a push notification. Pass the
 last processed id as the next cursor. Entries expire after six hours by default.
+
+## Chat attachments
+
+Each optional item in `attachments` is `{"name":"notes.txt","data":"…"}`,
+where `data` is standard padded base64. An attachment-only message uses an
+empty `content` string. The [chat upload limits](web.md#chat-uploads) apply.
+History responses include the filenames in the message text.

@@ -41,7 +41,10 @@ pub fn router(state: AppState) -> Router {
             "/chat/conversations/{id}/messages",
             get(crate::chat::messages),
         )
-        .route("/chat/messages", post(crate::chat::send))
+        .route(
+            "/chat/messages",
+            post(crate::chat::send).layer(axum::extract::DefaultBodyLimit::max(7 * 1024 * 1024)),
+        )
         .route("/notifications", get(crate::push::inbox))
         .route("/push/vapid", get(vapid))
         .route("/push/subscriptions", post(subscribe).delete(unsubscribe))

@@ -397,6 +397,13 @@ a.tile:active { transform: scale(.98); }
 .composer:focus-within { border-color: var(--lime); box-shadow: 0 0 0 4px rgb(200 240 49 / .12); }
 .composer textarea { flex: 1; min-width: 0; min-height: 2.75rem; max-height: 12rem; padding: .65rem 0; border: 0; background: transparent; outline: none; resize: none; line-height: 1.45; field-sizing: content; }
 .composer textarea::placeholder { color: var(--muted); }
+.chat-composer .composer { padding-inline-start: .4rem; }
+.chat-composer .composer > .icon-button { flex-shrink: 0; }
+.chat-attachments:not([hidden]) { display: flex; flex-wrap: wrap; gap: .35rem; margin: .5rem .75rem 0; }
+.chat-attachment { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; gap: .25rem; padding-inline-start: .75rem; border: 1px solid var(--outline); border-radius: 1.5rem; }
+.chat-attachment > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-attachment > .icon-button { flex-shrink: 0; }
+
 .send { width: 2.75rem; height: 2.75rem; border: 0; border-radius: 50%; background: var(--lime); color: var(--ink); display: grid; place-items: center; transition: transform .2s var(--ease-spring), opacity .2s; }
 .send:disabled { opacity: .35; cursor: default; transform: scale(.9); }
 .send:not(:disabled):active { transform: scale(.88); }

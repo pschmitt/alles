@@ -112,6 +112,8 @@ in
           proxyPass = "http://${cfg.settings.listen}";
           recommendedProxySettings = true;
           extraConfig = ''
+            # Chat uploads include base64 overhead for up to 5 MiB of files.
+            client_max_body_size 7m;
             # Server-sent events (live updates, chat replies): no buffering.
             proxy_buffering off;
             proxy_read_timeout 1h;

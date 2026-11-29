@@ -15,6 +15,7 @@ use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 
 use crate::auth::CurrentUser;
+use crate::chat_attachments::{Upload, prepare};
 use crate::connectors::hermes::ChatMessage;
 use crate::error::{ApiError, ApiResult};
 use crate::events::Event;
@@ -141,6 +142,8 @@ pub struct SendRequest {
     pub id: uuid::Uuid,
     pub conversation_id: uuid::Uuid,
     pub content: String,
+    #[serde(default)]
+    attachments: Vec<Upload>,
 }
 
 #[derive(Serialize)]
@@ -163,10 +166,10 @@ pub async fn send(
         .hermes_for(&user.username)
         .cloned()
         .ok_or(ApiError::NotConfigured("hermes"))?;
-    let content = req.content.trim().to_owned();
-    if content.is_empty() || content.len() > MAX_MESSAGE {
+    let text = req.content.trim();
+    if (text.is_empty() && req.attachments.is_empty()) || text.len() > MAX_MESSAGE {
         return Err(ApiError::BadRequest(
-            "message must be 1-8000 characters".into(),
+            "Add a message of up to 8000 bytes or attach a file.".into(),
         ));
     }
     let conversation_id = req.conversation_id.to_string();
@@ -178,8 +181,11 @@ pub async fn send(
             .bind(&conversation_id)
             .fetch_optional(&state.db)
             .await?;
+    if exists.as_ref().is_some_and(|owner| owner != &user.username) {
+        return Err(ApiError::Forbidden);
+    }
+    let (content, attachment_prompt) = prepare(text, req.attachments).await?;
     match exists {
-        Some(owner) if owner != user.username => return Err(ApiError::Forbidden),
         Some(_) => {}
         None => {
             let title: String = content.chars().take(60).collect();
@@ -197,13 +203,14 @@ pub async fn send(
     }
 
     let inserted = sqlx::query(
-        "INSERT INTO messages (id, conversation_id, role, content, created_at) VALUES (?, ?, 'user', ?, ?) \
-         ON CONFLICT(id) DO NOTHING",
+        "INSERT INTO messages (id, conversation_id, role, content, created_at, attachment_prompt)
+         VALUES (?, ?, 'user', ?, ?, ?) ON CONFLICT(id) DO NOTHING",
     )
     .bind(&message_id)
     .bind(&conversation_id)
     .bind(&content)
     .bind(now)
+    .bind(attachment_prompt.map(|parts| parts.to_string()))
     .execute(&state.db)
     .await?
     .rows_affected();
@@ -228,12 +235,30 @@ pub async fn send(
     } else {
         let history = sqlx::query_as::<_, Message>(
             "SELECT * FROM (SELECT id, conversation_id, role, content, created_at FROM messages \
-             WHERE conversation_id = ? ORDER BY created_at DESC LIMIT ?) ORDER BY created_at",
+             WHERE conversation_id = ? ORDER BY created_at DESC, id DESC LIMIT ?) ORDER BY created_at, id",
         )
         .bind(&conversation_id)
         .bind(HISTORY)
         .fetch_all(&state.db)
         .await?;
+        // Forward one attachment turn at a time to bound upstream requests.
+        let attachment = sqlx::query_as::<_, (String, String)>(
+            "SELECT id, attachment_prompt FROM messages
+             WHERE conversation_id = ? AND attachment_prompt IS NOT NULL
+               AND (created_at, id) <= (?, ?)
+             ORDER BY created_at DESC, id DESC LIMIT 1",
+        )
+        .bind(&conversation_id)
+        .bind(now)
+        .bind(&message_id)
+        .fetch_optional(&state.db)
+        .await?;
+        let mut attachment = attachment
+            .map(|(id, parts)| {
+                serde_json::from_str::<serde_json::Value>(&parts).map(|parts| (id, parts))
+            })
+            .transpose()
+            .map_err(|error| ApiError::Internal(error.into()))?;
         let display_name = state
             .config
             .users
@@ -242,10 +267,10 @@ pub async fn send(
             .unwrap_or_default();
         let mut prompt = vec![ChatMessage {
             role: "system",
-            content: format!(
+            content: serde_json::json!(format!(
                 "You are Hermes, answering inside the alles app on {display_name}'s phone. \
                  Keep replies short and mobile friendly; use Markdown sparingly."
-            ),
+            )),
         }];
         prompt.extend(history.into_iter().map(|m| ChatMessage {
             role: if m.role == "assistant" {
@@ -253,7 +278,11 @@ pub async fn send(
             } else {
                 "user"
             },
-            content: m.content,
+            content: if attachment.as_ref().is_some_and(|(id, _)| *id == m.id) {
+                attachment.take().expect("matching attachment").1
+            } else {
+                serde_json::Value::String(m.content)
+            },
         }));
         tokio::spawn(generate(
             state.clone(),
@@ -284,7 +313,7 @@ async fn generate(
     hermes: std::sync::Arc<crate::connectors::hermes::Hermes>,
     username: String,
     conversation_id: String,
-    prompt: Vec<ChatMessage>,
+    prompt: Vec<ChatMessage<serde_json::Value>>,
     tx: mpsc::Sender<StreamEvent>,
 ) {
     let mut text = String::new();

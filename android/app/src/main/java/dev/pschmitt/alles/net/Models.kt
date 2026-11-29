@@ -430,7 +430,14 @@ data class ChatMessage(
 )
 
 @Serializable
-data class SendMessage(val id: String, val conversationId: String, val content: String)
+data class SendMessage(
+    val id: String,
+    val conversationId: String,
+    val content: String,
+    val attachments: List<ChatUpload> = emptyList(),
+)
+
+@Serializable data class ChatUpload(val name: String, val data: String)
 
 @Serializable
 data class PushSubscription(val endpoint: String, val p256dh: String, val auth: String)

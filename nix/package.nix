@@ -4,6 +4,8 @@
 {
   lib,
   craneLib,
+  makeWrapper,
+  poppler-utils,
 }:
 
 let
@@ -37,6 +39,10 @@ let
     // {
       inherit cargoArtifacts;
       doCheck = false;
+      nativeBuildInputs = [ makeWrapper ];
+      postInstall = ''
+        wrapProgram "$out/bin/alles-server" --prefix PATH : ${lib.makeBinPath [ poppler-utils ]}
+      '';
       meta = {
         description = "Server for the alles app";
         homepage = "https://github.com/pschmitt/alles";

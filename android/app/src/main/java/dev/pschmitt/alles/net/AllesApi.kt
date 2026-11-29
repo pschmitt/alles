@@ -423,7 +423,13 @@ class AllesApi(private val session: SessionStore) {
                                 val error =
                                     when {
                                         response != null && !response.isSuccessful ->
-                                            ApiException(response.code, "stream failed")
+                                            ApiException(
+                                                response.code,
+                                                runCatching { response.peekBody(1024).string() }
+                                                    .getOrNull()
+                                                    ?.takeIf { it.isNotBlank() }
+                                                    ?: "Stream failed (${response.code}).",
+                                            )
                                         else -> t ?: IOException("stream failed")
                                     }
                                 channel.close(error)

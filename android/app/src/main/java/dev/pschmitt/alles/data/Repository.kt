@@ -9,6 +9,7 @@ import dev.pschmitt.alles.data.db.MessageEntity
 import dev.pschmitt.alles.data.db.PendingAction
 import dev.pschmitt.alles.net.AllesApi
 import dev.pschmitt.alles.net.ApiException
+import dev.pschmitt.alles.net.ChatUpload
 import dev.pschmitt.alles.net.LiveEvent
 import dev.pschmitt.alles.net.Profile
 import dev.pschmitt.alles.net.ProfileSettings
@@ -22,6 +23,7 @@ import dev.pschmitt.alles.net.TvOverview
 import dev.pschmitt.alles.shortcuts.ShortcutPublisher
 import dev.pschmitt.alles.sync.SyncWorker
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -419,17 +421,48 @@ class Repository(
         conversationId: String,
         text: String,
         messageId: String = UUID.randomUUID().toString(),
-    ) {
+        attachments: List<ChatUpload> = emptyList(),
+    ): Boolean {
+        val display =
+            if (attachments.isEmpty()) text
+            else {
+                listOf(text, "Attachments: " + attachments.joinToString(", ") { it.name.trim() })
+                    .filter { it.isNotEmpty() }
+                    .joinToString("\n\n")
+            }
+        val uploaded = attachments.isNotEmpty()
+        var accepted = false
         val now = now()
-        db.chat()
-            .putMessages(
-                listOf(MessageEntity(messageId, conversationId, "user", text, now, pending = true))
-            )
-        db.chat().addConversation(ConversationEntity(conversationId, text.take(60), now))
+        if (!uploaded) {
+            db.chat()
+                .putMessages(
+                    listOf(
+                        MessageEntity(
+                            messageId,
+                            conversationId,
+                            "user",
+                            display,
+                            now,
+                            pending = true,
+                        )
+                    )
+                )
+            db.chat().addConversation(ConversationEntity(conversationId, display.take(60), now))
+        }
         _failedMessages.update { it - messageId }
         _drafts.update { it + (conversationId to "") }
         try {
-            api.sendMessage(SendMessage(messageId, conversationId, text)).collect { event ->
+            api.sendMessage(SendMessage(messageId, conversationId, text, attachments)).collect {
+                event ->
+                if (uploaded && !accepted) {
+                    db.chat()
+                        .putMessages(
+                            listOf(MessageEntity(messageId, conversationId, "user", display, now))
+                        )
+                    db.chat()
+                        .addConversation(ConversationEntity(conversationId, display.take(60), now))
+                    accepted = true
+                }
                 when (event.type) {
                     "delta" ->
                         _drafts.update {
@@ -442,7 +475,13 @@ class Repository(
                             db.chat()
                                 .putMessages(
                                     listOf(
-                                        MessageEntity(messageId, conversationId, "user", text, now),
+                                        MessageEntity(
+                                            messageId,
+                                            conversationId,
+                                            "user",
+                                            display,
+                                            now,
+                                        ),
                                         MessageEntity(
                                             reply.id,
                                             reply.conversationId,
@@ -454,17 +493,24 @@ class Repository(
                                 )
                         }
                     "error" -> {
-                        _failedMessages.update { it + messageId }
+                        if (!uploaded) _failedMessages.update { it + messageId }
                         _messages.tryEmit(event.errorText ?: "Hermes is unavailable")
                     }
                 }
             }
-        } catch (_: Exception) {
-            _failedMessages.update { it + messageId }
-            markOffline()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            if (!uploaded) _failedMessages.update { it + messageId }
+            if (error !is ApiException || error.serverDown) markOffline()
+            if (uploaded) {
+                val reason = (error as? ApiException)?.readable
+                _messages.tryEmit(reason ?: "Could not send the attachments. Try again.")
+            }
         } finally {
             _drafts.update { it - conversationId }
         }
+        return !uploaded || accepted
     }
 
     suspend fun retry(message: MessageEntity) =

@@ -1,5 +1,11 @@
 package dev.pschmitt.alles.ui.screens
 
+import android.content.ContentResolver
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.util.Base64
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -31,10 +37,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.ChatBubble
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -50,8 +59,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mikepenz.markdown.m3.Markdown
@@ -59,14 +70,20 @@ import dev.pschmitt.alles.R
 import dev.pschmitt.alles.data.Repository
 import dev.pschmitt.alles.data.db.ConversationEntity
 import dev.pschmitt.alles.data.db.MessageEntity
+import dev.pschmitt.alles.net.ChatUpload
 import dev.pschmitt.alles.net.readOnlyText
 import dev.pschmitt.alles.ui.components.Divider
 import dev.pschmitt.alles.ui.components.ItemMenu
 import dev.pschmitt.alles.ui.components.MenuEntry
 import dev.pschmitt.alles.ui.components.pressable
 import dev.pschmitt.alles.ui.theme.Alles
+import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun ChatScreen(
@@ -281,8 +298,12 @@ fun ChatScreen(
             )
         } else {
             Composer(
+                conversationId = id,
                 enabled = draft == null,
-                onSend = { text -> scope.launch { repository.send(id, text) } },
+                onSend = { text, messageId, attachments ->
+                    repository.send(id, text, messageId, attachments)
+                },
+                onMessage = onMessage,
                 modifier =
                     Modifier.navigationBarsPadding()
                         .imePadding()
@@ -346,48 +367,195 @@ private fun Typing() {
     }
 }
 
+private const val chatUploadLimit = 5 * 1024 * 1024
+private const val chatFileLimit = 4
+private val chatFileExtensions =
+    setOf("png", "jpg", "jpeg", "gif", "webp", "pdf", "txt", "md", "csv", "tsv", "json", "log")
+
+private data class ChatFile(val uri: Uri, val name: String)
+
 @Composable
-private fun Composer(enabled: Boolean, onSend: (String) -> Unit, modifier: Modifier = Modifier) {
-    var text by rememberSaveable { mutableStateOf("") }
-    val send = {
-        if (text.isNotBlank() && enabled) {
-            onSend(text.trim())
-            text = ""
+private fun Composer(
+    conversationId: String,
+    enabled: Boolean,
+    onSend: suspend (String, String, List<ChatUpload>) -> Boolean,
+    onMessage: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var text by rememberSaveable(conversationId) { mutableStateOf("") }
+    var messageId by
+        rememberSaveable(conversationId) { mutableStateOf(UUID.randomUUID().toString()) }
+    var files by remember(conversationId) { mutableStateOf(emptyList<ChatFile>()) }
+    var sending by remember(conversationId) { mutableStateOf(false) }
+    var picking by remember(conversationId) { mutableStateOf(false) }
+    val resolver = LocalContext.current.contentResolver
+    val scope = rememberCoroutineScope()
+    val picker =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+            val selection = uris.distinct().filter { uri -> files.none { it.uri == uri } }
+            if (selection.isNotEmpty()) {
+                if (files.size + selection.size > chatFileLimit) {
+                    onMessage("Attach up to 4 files totaling 5 MiB or less.")
+                } else {
+                    picking = true
+                    scope.launch {
+                        try {
+                            val picked =
+                                withContext(Dispatchers.IO) {
+                                    selection.map { uri ->
+                                        ChatFile(uri, attachmentName(resolver, uri))
+                                    }
+                                }
+                            files = files + picked
+                            messageId = UUID.randomUUID().toString()
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (error: Exception) {
+                            onMessage(error.message ?: "Could not open the attachment.")
+                        } finally {
+                            picking = false
+                        }
+                    }
+                }
+            }
+        }
+    val ready = enabled && !sending && !picking
+    val canSend = ready && (text.isNotBlank() || files.isNotEmpty())
+    val send: () -> Unit = {
+        if (canSend) {
+            sending = true
+            scope.launch {
+                try {
+                    val attachments = withContext(Dispatchers.IO) { readChatFiles(resolver, files) }
+                    val caption = text.trim()
+                    if (attachments.isEmpty()) text = ""
+                    if (onSend(caption, messageId, attachments)) {
+                        files = emptyList()
+                        text = ""
+                        messageId = UUID.randomUUID().toString()
+                    }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    onMessage(error.message ?: "Could not send the attachments.")
+                } finally {
+                    sending = false
+                }
+            }
         }
     }
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier.fillMaxWidth()) {
-        OutlinedTextField(
-            value = text,
-            onValueChange = { text = it },
-            placeholder = { Text("Ask Hermes anything") },
-            shape = RoundedCornerShape(28.dp),
-            maxLines = 5,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-            keyboardActions = KeyboardActions(onSend = { send() }),
-            colors =
-                OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = Alles.Surface,
-                    unfocusedContainerColor = Alles.Surface,
-                    focusedBorderColor = Alles.Lime,
-                    unfocusedBorderColor = Alles.Outline,
-                ),
-            modifier = Modifier.weight(1f),
-        )
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier =
-                Modifier.padding(start = 8.dp)
-                    .size(56.dp)
-                    .clip(CircleShape)
-                    .background(if (enabled) Alles.Lime else Alles.Faint)
-                    .pressable(onClick = send, label = "Send", enabled = enabled),
-        ) {
-            Icon(
-                Icons.AutoMirrored.Rounded.ArrowForward,
-                contentDescription = "Send",
-                tint = Alles.Ink,
-            )
+    Column(modifier.fillMaxWidth()) {
+        if (files.isNotEmpty()) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(files, key = { it.uri.toString() }) { file ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier =
+                            Modifier.widthIn(max = 240.dp)
+                                .border(1.dp, Alles.Outline, CircleShape)
+                                .padding(start = 12.dp),
+                    ) {
+                        Text(
+                            file.name,
+                            color = Alles.Text,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        IconButton(
+                            onClick = {
+                                files = files - file
+                                messageId = UUID.randomUUID().toString()
+                            },
+                            enabled = ready,
+                        ) {
+                            Icon(
+                                Icons.Rounded.Close,
+                                contentDescription = "Remove ${file.name}",
+                                tint = Alles.Muted,
+                            )
+                        }
+                    }
+                }
+            }
         }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            IconButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = ready) {
+                Icon(
+                    Icons.Rounded.AttachFile,
+                    contentDescription = "Attach files",
+                    tint = Alles.Text,
+                )
+            }
+            OutlinedTextField(
+                value = text,
+                onValueChange = {
+                    text = it
+                    messageId = UUID.randomUUID().toString()
+                },
+                enabled = !sending,
+                placeholder = { Text("Ask Hermes anything") },
+                shape = RoundedCornerShape(28.dp),
+                maxLines = 5,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { send() }),
+                colors =
+                    OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = Alles.Surface,
+                        unfocusedContainerColor = Alles.Surface,
+                        focusedBorderColor = Alles.Lime,
+                        unfocusedBorderColor = Alles.Outline,
+                    ),
+                modifier = Modifier.weight(1f),
+            )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier =
+                    Modifier.padding(start = 8.dp)
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .background(if (canSend) Alles.Lime else Alles.Faint)
+                        .pressable(onClick = send, label = "Send", enabled = canSend),
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Rounded.ArrowForward,
+                    contentDescription = "Send",
+                    tint = Alles.Ink,
+                )
+            }
+        }
+    }
+}
+
+private fun attachmentName(resolver: ContentResolver, uri: Uri): String {
+    val name =
+        resolver
+            .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+            ?.trim() ?: throw IOException("Could not read the attachment name.")
+    if (name.substringAfterLast('.', "").lowercase() !in chatFileExtensions) {
+        throw IOException("Unsupported attachment: $name.")
+    }
+    return name
+}
+
+private fun readChatFiles(resolver: ContentResolver, files: List<ChatFile>): List<ChatUpload> {
+    var remaining = chatUploadLimit
+    return files.map { file ->
+        val bytes = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        val stream =
+            resolver.openInputStream(file.uri) ?: throw IOException("Could not open ${file.name}.")
+        stream.use {
+            while (true) {
+                val count = it.read(buffer)
+                if (count < 0) break
+                remaining -= count
+                if (remaining < 0) throw IOException("Attach up to 4 files totaling 5 MiB or less.")
+                bytes.write(buffer, 0, count)
+            }
+        }
+        ChatUpload(file.name, Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP))
     }
 }
 

@@ -13,6 +13,7 @@ mod auth;
 mod avatar;
 mod briefing;
 mod chat;
+mod chat_attachments;
 mod config;
 mod connectors;
 mod db;

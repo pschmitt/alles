@@ -29,9 +29,9 @@ when the network returns.
   bookmarks and order across devices. [Web and admin](docs/web.md#bookmarks)
 - **Tasks**: today's and overdue Todoist tasks, plus a shared Groceries
   checklist with sortable Todoist sections and optional grocery-only access. [Server](docs/server.md#shared-groceries)
-- **Chat with Hermes**: streamed replies over SSE, history on the server,
-  cached on the device; a reply that finishes after you left arrives as a
-  notification.
+- **Chat with Hermes**: attach pictures and documents on web and Android.
+  Replies stream live and can finish with a notification after you leave.
+  [Chat uploads](docs/web.md#chat-uploads)
 - **Offline first**: the app renders from its Room copy of the last snapshot
   and queues actions in an outbox with client-generated ids, so a retried
   upload never runs twice. See [docs/sync.md](docs/sync.md).
@@ -114,7 +114,7 @@ Then install the app, sign in, and pick a UnifiedPush distributor when asked.
 | [API](docs/api.md) | The `/api/v1` endpoints the app uses |
 | [Sync](docs/sync.md) | Snapshot, outbox and how offline works |
 | [Push](docs/push.md) | Live events, push delivery, rich notifications, device targeting, and deep links |
-| [Web and admin](docs/web.md) | Browser app, dashboard customization, bookmarks, admin access, impersonation, and location requests |
+| [Web and admin](docs/web.md) | Browser app, dashboard customization, bookmarks, chat uploads, admin access, impersonation, and location requests |
 | [TV](docs/tv.md) | Playback, file downloads, details dialogs, and request and torrent controls |
 | [Android app](docs/android.md) | Building, signing, releases, F-Droid |
 

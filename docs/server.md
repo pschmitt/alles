@@ -3,6 +3,15 @@
 `alles-server` is one binary with a TOML configuration and a SQLite database.
 It listens on loopback; put a TLS reverse proxy in front of it.
 
+## Chat uploads
+
+Picture uploads require a Hermes gateway with inline image support and a
+vision-capable model. The Nix package provides Poppler's `pdftotext` for
+searchable PDF uploads. For a standalone Cargo build, install
+`pdftotext` on the server's `PATH`. Set a custom proxy's request-body limit
+to at least 7 MiB for the chat messages endpoint. The NixOS module sets this
+limit for its nginx proxy.
+
 ## Configuration
 
 [`examples/config.toml`](../examples/config.toml) lists every key. Credentials

@@ -1,5 +1,7 @@
 # Android app
 
+See [Chat uploads](web.md#chat-uploads) for supported files and upload limits.
+
 The app lives in [`android/`](../android): Kotlin, Jetpack Compose with
 Material 3, Room, WorkManager, OkHttp (SSE) and the UnifiedPush connector.
 `minSdk` is 29.

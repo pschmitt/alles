@@ -8,9 +8,9 @@ use serde_json::json;
 use crate::config::HermesConfig;
 
 #[derive(Debug, Clone, Serialize)]
-pub struct ChatMessage {
+pub struct ChatMessage<T = String> {
     pub role: &'static str,
-    pub content: String,
+    pub content: T,
 }
 
 pub struct Hermes {
@@ -116,7 +116,7 @@ impl Hermes {
     /// Stream the reply's text deltas.
     pub async fn stream(
         &self,
-        messages: Vec<ChatMessage>,
+        messages: Vec<ChatMessage<serde_json::Value>>,
         user: &str,
     ) -> anyhow::Result<impl Stream<Item = anyhow::Result<String>> + use<>> {
         let response = self
