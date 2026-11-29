@@ -90,16 +90,17 @@ class PlayerActivity : ComponentActivity() {
                 }
                 if (locked) {
                     LockedTab(app.privateTabs, section)
-                } else PlayerScreen(
-                    session = session,
-                    title = intent.getStringExtra(EXTRA_TITLE).orEmpty(),
-                    subtitle = intent.getStringExtra(EXTRA_SUBTITLE),
-                    inPip = inPip,
-                    landscape = landscape,
-                    onClose = ::close,
-                    onPip = if (protected) null else ::enterPip,
-                    onRotate = ::rotate,
-                )
+                } else
+                    PlayerScreen(
+                        session = session,
+                        title = intent.getStringExtra(EXTRA_TITLE).orEmpty(),
+                        subtitle = intent.getStringExtra(EXTRA_SUBTITLE),
+                        inPip = inPip,
+                        landscape = landscape,
+                        onClose = ::close,
+                        onPip = if (protected) null else ::enterPip,
+                        onRotate = ::rotate,
+                    )
             }
         }
     }
@@ -129,9 +130,11 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun enterPip() {
-        if (intent.getBooleanExtra(EXTRA_STASH, false) &&
-            PrivateTabs.Section.Stash in AllesApplication.from(this).privateTabs.required.value
-        ) return
+        if (
+            intent.getBooleanExtra(EXTRA_STASH, false) &&
+                PrivateTabs.Section.Stash in AllesApplication.from(this).privateTabs.required.value
+        )
+            return
         if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
         runCatching {
             enterPictureInPictureMode(
@@ -174,6 +177,7 @@ class PlayerActivity : ComponentActivity() {
 
         fun stashIntent(context: Context, id: String, title: String) =
             intent(context, id, title, null, "").putExtra(EXTRA_STASH, true)
+
         private const val EXTRA_IMPERSONATION = "impersonating"
         private const val EXTRA_FROM_START = "fromStart"
         private const val EXTRA_URL = "url"

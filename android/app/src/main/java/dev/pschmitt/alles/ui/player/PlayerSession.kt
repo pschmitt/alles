@@ -24,14 +24,14 @@ import dev.pschmitt.alles.net.TvItem
 import dev.pschmitt.alles.net.TvPlayRequest
 import dev.pschmitt.alles.net.TvPlayback
 import dev.pschmitt.alles.net.TvTrack
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** The "Up next" card: [left] counts down from 10 once the video ended. */
 data class UpNext(val item: TvItem, val ended: Boolean, val left: Int = 10)
@@ -208,12 +208,24 @@ class PlayerSession(
 
     private suspend fun loadSaved(id: String): Boolean {
         val user = repository.state.first().snapshot?.user ?: return false
-        if (repository.session.token.value == null ||
-            (stash && (repository.impersonating || user.username != "pschmitt" || !user.admin || !user.connectors.stash))
-        ) return false
-        val library = MediaDownloads.Library(repository.session.serverUrl, user.username, if (stash) "stash" else "tv")
-        val file = withContext(Dispatchers.IO) { downloads.localFile(MediaDownloads.Key(library, id)) }
-            ?: return false
+        if (
+            repository.session.token.value == null ||
+                (stash &&
+                    (repository.impersonating ||
+                        user.username != "pschmitt" ||
+                        !user.admin ||
+                        !user.connectors.stash))
+        )
+            return false
+        val library =
+            MediaDownloads.Library(
+                repository.session.serverUrl,
+                user.username,
+                if (stash) "stash" else "tv",
+            )
+        val file =
+            withContext(Dispatchers.IO) { downloads.localFile(MediaDownloads.Key(library, id)) }
+                ?: return false
         playingLocal = true
         startStandalone(MediaItem.fromUri(Uri.fromFile(file)))
         return true

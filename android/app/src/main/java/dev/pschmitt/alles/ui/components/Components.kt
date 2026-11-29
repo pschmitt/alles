@@ -158,7 +158,9 @@ fun PillNav(
                             .clip(RoundedCornerShape(26.dp))
                             .background(background)
                             .pressable(onClick = { onSelect(tab) }, label = tab.label)
-                            .padding(horizontal = if (compact) 0.dp else if (selected) 18.dp else 14.dp),
+                            .padding(
+                                horizontal = if (compact) 0.dp else if (selected) 18.dp else 14.dp
+                            ),
                 ) {
                     Icon(
                         tab.icon,

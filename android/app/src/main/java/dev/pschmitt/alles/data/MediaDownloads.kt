@@ -52,7 +52,10 @@ class MediaDownloads(context: Context, private val scope: CoroutineScope) {
         }
 
     private fun directory(library: Library) =
-        File(root, digest(listOf(library.server, library.username, library.service).joinToString("\n")))
+        File(
+            root,
+            digest(listOf(library.server, library.username, library.service).joinToString("\n")),
+        )
 
     private fun directory(key: Key) = File(directory(key.library), digest(key.id))
 
@@ -72,9 +75,14 @@ class MediaDownloads(context: Context, private val scope: CoroutineScope) {
             .getOrNull()
 
     fun entries(library: Library): List<Entry> =
-        directory(library).listFiles().orEmpty().filterNot { it.name.endsWith(".partial") }.mapNotNull { folder ->
-            read(folder)?.takeIf { file(folder, it) != null }
-        }.sortedBy { it.title.lowercase() }
+        directory(library)
+            .listFiles()
+            .orEmpty()
+            .filterNot { it.name.endsWith(".partial") }
+            .mapNotNull { folder ->
+                read(folder)?.takeIf { file(folder, it) != null }
+            }
+            .sortedBy { it.title.lowercase() }
 
     @Synchronized
     fun start(key: Key, title: String, link: suspend () -> TvDownloadLink) {
@@ -86,23 +94,31 @@ class MediaDownloads(context: Context, private val scope: CoroutineScope) {
             try {
                 val ticket = link()
                 require(ticket.url.startsWith('/') && !ticket.url.startsWith("//"))
-                val suffix = ticket.filename.substringAfterLast('.', "")
-                    .takeIf { it.matches(Regex("[A-Za-z0-9]{1,12}")) }
+                val suffix =
+                    ticket.filename.substringAfterLast('.', "").takeIf {
+                        it.matches(Regex("[A-Za-z0-9]{1,12}"))
+                    }
                 val filename = if (suffix == null) "original" else "original.$suffix"
                 runInterruptible(Dispatchers.IO) {
                     pending.deleteRecursively()
                     check(pending.mkdirs()) { "Couldn't create the download directory." }
-                    val request = Request.Builder().url(key.library.server.trimEnd('/') + ticket.url).build()
+                    val request =
+                        Request.Builder().url(key.library.server.trimEnd('/') + ticket.url).build()
                     client.newCall(request).execute().use { response ->
                         if (response.code != 200) throw IOException("Couldn't download this file.")
                         val body = response.body
-                        val received = File(pending, filename).outputStream().buffered().use { output ->
-                            body.byteStream().use { it.copyTo(output) }
-                        }
-                        if (received == 0L || (body.contentLength() >= 0 && body.contentLength() != received))
+                        val received =
+                            File(pending, filename).outputStream().buffered().use { output ->
+                                body.byteStream().use { it.copyTo(output) }
+                            }
+                        if (
+                            received == 0L ||
+                                (body.contentLength() >= 0 && body.contentLength() != received)
+                        )
                             throw IOException("The download was incomplete.")
                     }
-                    File(pending, "info.json").writeText(Json.encodeToString(Entry(key.id, title, filename)))
+                    File(pending, "info.json")
+                        .writeText(Json.encodeToString(Entry(key.id, title, filename)))
                     check(pending.renameTo(published)) { "Couldn't save the download." }
                 }
                 _status.update { it - key }
