@@ -59,7 +59,7 @@ when the network returns.
   media, Transmission downloads, and Seerr requests, and see what Sonarr and
   Radarr expect next. Android keeps originals in app storage for offline playback.
   [TV](docs/tv.md)
-- **Private Stash library**. Search, play, and download scenes in a separate tab.
+- **Private Stash library**. Search, preview, play, and download scenes in a separate tab.
   Android can require biometrics for Stash and Admin. [Stash](docs/stash.md)
 - **Tabs and access**: an admin decides per user which tabs they get and
   whether they are read only; users can hide the tabs they don't use.

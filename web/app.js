@@ -460,6 +460,7 @@ function forgetAccount() {
   sentRequests = [];
   disposeLocationMaps($("#view"));
   tvDetailsDialog?.close();
+  stopStashPreview?.();
   stashDialog?.close();
   void stashPlayer?.close();
   $("#view").replaceChildren();
@@ -635,6 +636,7 @@ function renderView(content) {
   markNav();
   renderedView = view;
   if (view !== "stash" || !tabInfo("stash")) {
+    stopStashPreview?.();
     stashDialog?.close();
     void stashPlayer?.close();
   }
@@ -3156,6 +3158,7 @@ const openExternal = url => window.open(url, "_blank", "noopener,noreferrer");
 
 let stashDialog;
 let stashPlayer;
+let stopStashPreview;
 
 function renderStash(content) {
   const library = node("section", null, "stash-library");
@@ -3177,6 +3180,7 @@ function renderStash(content) {
 
   let pending;
   async function load(query, page) {
+    stopStashPreview?.();
     pending?.abort();
     const request = new AbortController();
     pending = request;
@@ -3229,6 +3233,7 @@ function stashCard(scene) {
   const details = button(null, () => openStashScene(scene), "card-text");
   const subtitle = scene.durationSeconds == null ? "" : clockTime(scene.durationSeconds);
   const card = mediaCardFrame(scene.title, subtitle, scene.thumbnail, "wide", play, details, true);
+  if (scene.thumbnail) wireStashPreview(play, scene.thumbnail.replace("/thumb/", "/preview/"));
   attachMenu(card, () => [
     {label: "Play", icon: "play", run: () => run(() => playStashScene(scene))},
     {label: "Details", icon: "film", run: () => openStashScene(scene)},
@@ -3237,17 +3242,57 @@ function stashCard(scene) {
   return card;
 }
 
+function wireStashPreview(poster, url) {
+  let timer;
+  let preview;
+  const stop = () => {
+    clearTimeout(timer);
+    if (preview) {
+      const video = preview;
+      preview = undefined;
+      video.pause();
+      video.removeAttribute("src");
+      video.load();
+      video.remove();
+    }
+    if (stopStashPreview === stop) stopStashPreview = undefined;
+  };
+  poster.addEventListener("pointerenter", event => {
+    if (event.pointerType !== "mouse" || reducedMotion.matches || !online() || stashPlayer || stashDialog?.open) return;
+    stopStashPreview?.();
+    stopStashPreview = stop;
+    timer = setTimeout(() => {
+      if (!poster.isConnected || document.hidden || reducedMotion.matches) { stop(); return; }
+      const video = node("video", null, "stash-preview");
+      preview = video;
+      video.muted = true;
+      video.playsInline = true;
+      video.loop = true;
+      video.setAttribute("aria-hidden", "true");
+      video.addEventListener("playing", () => video.classList.add("playing"), {once: true});
+      video.addEventListener("error", stop, {once: true});
+      video.src = url;
+      poster.querySelector(".art").append(video);
+      video.play().catch(() => { if (preview === video) stop(); });
+    }, 300);
+  });
+  poster.addEventListener("pointerleave", stop);
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden) stopStashPreview?.(); });
+reducedMotion.addEventListener("change", () => { if (reducedMotion.matches) stopStashPreview?.(); });
+
 async function playStashScene(scene) {
   if (!online()) { toast("Playing needs a connection.", "info"); return; }
   if (stashPlayer) return;
+  stopStashPreview?.();
   stashDialog?.close();
-  const player = new Player(async () => {
-    const {url} = await json(`/stash/scenes/${encodeURIComponent(scene.id)}/play`, {method: "POST"});
+  const player = new Player(async ({itemId}) => {
+    const {url} = await json(`/stash/scenes/${encodeURIComponent(itemId)}/play`, {method: "POST"});
     return {url, title: scene.title, backdrop: scene.thumbnail, kind: "hls", startMs: 0,
-      durationMs: (scene.durationSeconds ?? 0) * 1000};
+      durationMs: (scene.durationSeconds ?? 0) * 1000, subtitles: [], audio: []};
   }, () => { if (stashPlayer === player) stashPlayer = undefined; });
   stashPlayer = player;
-  await player.open();
+  await player.open({itemId: scene.id});
 }
 
 async function downloadStashScene(scene) {
@@ -3256,6 +3301,7 @@ async function downloadStashScene(scene) {
 }
 
 function openStashScene(scene) {
+  stopStashPreview?.();
   stashDialog?.close();
   const dialog = node("dialog", null, "sheet tv-dialog");
   dialog.setAttribute("aria-label", "Stash details");

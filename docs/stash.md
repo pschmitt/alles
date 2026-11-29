@@ -2,8 +2,9 @@
 
 The Stash tab is available to the `pschmitt` administrator when the server has
 a Stash connection. Browse thumbnail cards in **Recently added** and **Library**,
-or search from the tab. Select a thumbnail to play the scene or open its
-info to download the original. Scene results stay inside the tab, outside the
+or search from the tab. On the web, hover over a thumbnail to play its muted
+preview if Stash has generated one. Select the thumbnail to play the scene or
+open its info to download the original. Scene results stay inside the tab, outside the
 command palette and global search.
 
 On Android, **Downloads** shows the scenes saved to app-private storage. Open a

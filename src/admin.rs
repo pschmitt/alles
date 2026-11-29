@@ -364,6 +364,10 @@ mod tests {
             .route("/scene/42/screenshot", get(|| async {
                 ([(axum::http::header::CONTENT_TYPE, "image/jpeg")], "mock JPEG")
             }))
+            .route("/scene/42/preview", get(|headers: axum::http::HeaderMap| async move {
+                assert_eq!(headers["range"], "bytes=0-3");
+                (StatusCode::PARTIAL_CONTENT, [("content-type", "video/mp4"), ("content-range", "bytes 0-3/20")], "clip")
+            }))
             .route("/scene/42/stream.m3u8", get(|| async {
                 "#EXTM3U\n#EXTINF:5,\n/scene/42/stream.m3u8/0.ts?example=fixture\n#EXT-X-ENDLIST\n"
             }));
@@ -418,6 +422,21 @@ mod tests {
         let wrong = app
             .clone()
             .oneshot(thumb_request(&thumbnail.replace("/42", "/43")))
+            .await
+            .unwrap();
+        assert_eq!(wrong.status(), StatusCode::NOT_FOUND);
+        let preview = thumbnail.replace("/thumb/", "/preview/");
+        let request = Request::get(&preview)
+            .header("range", "bytes=0-3")
+            .body(Body::empty())
+            .unwrap();
+        let clip = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(clip.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(clip.headers()["cache-control"], "private, no-store");
+        assert_eq!(clip.headers()["content-range"], "bytes 0-3/20");
+        let wrong = app
+            .clone()
+            .oneshot(thumb_request(&preview.replace("/42", "/43")))
             .await
             .unwrap();
         assert_eq!(wrong.status(), StatusCode::NOT_FOUND);

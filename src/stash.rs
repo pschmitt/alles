@@ -41,7 +41,7 @@ enum TicketScope {
         scene: u64,
         filename: Option<String>,
     },
-    Thumbnails(Vec<u64>),
+    Artwork(Vec<u64>),
 }
 
 impl Stash {
@@ -254,7 +254,7 @@ async fn search(
         &state,
         stash,
         user.session_id,
-        TicketScope::Thumbnails(scenes.iter().map(|(id, _, _)| *id).collect()),
+        TicketScope::Artwork(scenes.iter().map(|(id, _, _)| *id).collect()),
         Duration::from_secs(3600),
     )
     .await?;
@@ -421,13 +421,18 @@ async fn media(
     }
     crate::access::require(&state, OWNER, Tab::Stash, Access::Read).await?;
     let (scene, filename) = match ticket.scope {
-        TicketScope::Thumbnails(scenes) => {
-            let scene = path
-                .strip_prefix("thumb/")
-                .and_then(|id| id.parse::<u64>().ok())
+        TicketScope::Artwork(scenes) => {
+            let (kind, id) = path.split_once('/').ok_or(ApiError::NotFound)?;
+            let scene = id
+                .parse::<u64>()
+                .ok()
                 .filter(|id| scenes.contains(id))
                 .ok_or(ApiError::NotFound)?;
-            return thumbnail(stash, scene).await;
+            return match kind {
+                "thumb" => thumbnail(stash, scene).await,
+                "preview" => preview(stash, scene, headers.get(header::RANGE)).await,
+                _ => Err(ApiError::NotFound),
+            };
         }
         TicketScope::Media { scene, filename } => (scene, filename),
     };
@@ -512,6 +517,25 @@ async fn thumbnail(stash: &Stash, scene: u64) -> ApiResult<Response> {
             )
         });
     if reply.status() != StatusCode::OK || !image {
+        return Err(ApiError::NotFound);
+    }
+    crate::tv::file_response(reply, None).map_err(|error| ApiError::Internal(error.into()))
+}
+
+async fn preview(stash: &Stash, scene: u64, range: Option<&HeaderValue>) -> ApiResult<Response> {
+    let mut request = stash.request(reqwest::Method::GET, &format!("scene/{scene}/preview"));
+    if let Some(range) = range {
+        request = request.header(header::RANGE, range);
+    }
+    let reply = request.send().await.map_err(upstream_error)?;
+    let video = reply
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|mime| matches!(mime, "video/mp4" | "video/webm"));
+    if reply.status() != StatusCode::RANGE_NOT_SATISFIABLE
+        && (!matches!(reply.status(), StatusCode::OK | StatusCode::PARTIAL_CONTENT) || !video)
+    {
         return Err(ApiError::NotFound);
     }
     crate::tv::file_response(reply, None).map_err(|error| ApiError::Internal(error.into()))
