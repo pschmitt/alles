@@ -1526,7 +1526,7 @@ function editTaskSections() {
   const dialog = node("dialog", null, "sheet");
   dialog.setAttribute("aria-label", "Edit task sections");
   const form = node("form", null, "sheet-body");
-  const rows = node("div");
+  const rows = node("div", null, "dashboard-sortable");
   const errors = node("p", "", "dashboard-error");
   errors.setAttribute("role", "alert");
   const save = node("button", "Save", "button primary");
@@ -1538,6 +1538,7 @@ function editTaskSections() {
     available.forEach((entry, index) => {
       const title = taskSectionLabels[entry.section];
       const item = node("div", null, "dashboard-sortable");
+      item.dataset.draggable = "section";
       const row = node("div", null, "dashboard-row");
       const label = node("label");
       const checkbox = node("input");
@@ -1554,7 +1555,8 @@ function editTaskSections() {
       const down = iconButton("down", `Move ${title} down`, () => move(index + 1, true));
       up.disabled = index === 0;
       down.disabled = index === available.length - 1;
-      row.append(dashboardDragHandle(dialog, item, rows, move), label, up, down);
+      row.append(homeDropHandle(item, hit => rows.contains(hit) ? rows : null,
+        (_, next) => move(next)), label, up, down);
       item.append(row);
       rows.append(item);
       if (index === focus) (up.disabled ? down : up).focus();
