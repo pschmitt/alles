@@ -1,6 +1,5 @@
 package dev.pschmitt.alles.ui.screens
 
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,6 +20,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -65,6 +65,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -343,14 +344,6 @@ fun TasksScreen(
             it.section in availableSections
         }
     val visibleSections = taskLayout.filter { it.visible }
-    val visibleTasks = visibleSections.flatMap {
-        when (it.section) {
-            "overdue" -> overdue
-            "today" -> due
-            else -> emptyList()
-        }
-    }
-    val done = visibleTasks.count { it.id in state.pendingTaskIds }
     var editingSections by rememberSaveable { mutableStateOf(false) }
     if (editingSections) {
         val user = state.snapshot?.user?.username
@@ -451,21 +444,14 @@ fun TasksScreen(
                     verticalAlignment = Alignment.Bottom,
                     modifier = Modifier.padding(top = 40.dp),
                 ) {
-                    Column(Modifier.weight(1f)) {
-                        SectionLabel("Todoist")
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            if (groceriesOnly) "Tasks" else "Today",
-                            style = MaterialTheme.typography.displayMedium,
-                            color = Alles.Text,
-                        )
-                    }
-                    if (!groceriesOnly)
-                        Text(
-                            "$done/${visibleTasks.size}",
-                            style = MaterialTheme.typography.displayMedium,
-                            color = Alles.Outline,
-                        )
+                    // The page is "Tasks"; Today and Overdue are sections below, in the chosen
+                    // order.
+                    Text(
+                        "Tasks",
+                        style = MaterialTheme.typography.displayMedium,
+                        color = Alles.Text,
+                        modifier = Modifier.weight(1f),
+                    )
                     if (
                         state.snapshot?.user?.connectors?.todoist == true && taskLayout.isNotEmpty()
                     ) {
@@ -481,9 +467,7 @@ fun TasksScreen(
                         }
                     }
                 }
-                Spacer(Modifier.height(18.dp))
-                if (!groceriesOnly)
-                    Progress(if (visibleTasks.isEmpty()) 0f else done.toFloat() / visibleTasks.size)
+                Spacer(Modifier.height(8.dp))
             }
             if (readOnly) {
                 item {
@@ -559,10 +543,10 @@ fun TasksScreen(
                 }
                 if (entry.section == "overdue" && overdue.isNotEmpty()) {
                     item {
-                        SectionLabel(
+                        SectionHeading(
                             "Overdue",
-                            color = Alles.Coral,
-                            modifier = Modifier.padding(top = 16.dp, bottom = 2.dp),
+                            overdue.count { it.id !in state.pendingTaskIds },
+                            Alles.Coral,
                         )
                     }
                     items(overdue, key = { it.id }) {
@@ -578,10 +562,7 @@ fun TasksScreen(
                 }
                 if (entry.section == "today" && due.isNotEmpty()) {
                     item {
-                        SectionLabel(
-                            "Today",
-                            modifier = Modifier.padding(top = 16.dp, bottom = 2.dp),
-                        )
+                        SectionHeading("Today", due.count { it.id !in state.pendingTaskIds })
                     }
                     items(due, key = { it.id }) {
                         TaskRow(
@@ -782,21 +763,16 @@ private fun TaskSectionEditor(
     )
 }
 
+/** A section's name with how many of its tasks are still open, as on the web. */
 @Composable
-private fun Progress(fraction: Float) {
-    Box(
-        Modifier.fillMaxWidth()
-            .height(10.dp)
-            .clip(RoundedCornerShape(5.dp))
-            .background(Alles.SurfaceHigh)
+private fun SectionHeading(title: String, open: Int, color: Color = Alles.Muted) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.padding(top = 16.dp, bottom = 2.dp),
     ) {
-        Box(
-            Modifier.fillMaxWidth(fraction)
-                .height(10.dp)
-                .clip(RoundedCornerShape(5.dp))
-                .background(Alles.Lime)
-                .animateContentSize()
-        )
+        SectionLabel(title, color = color)
+        Spacer(Modifier.width(8.dp))
+        Text("$open", style = MaterialTheme.typography.labelMedium, color = Alles.Faint)
     }
 }
 

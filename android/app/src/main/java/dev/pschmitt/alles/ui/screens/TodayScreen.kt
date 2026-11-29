@@ -105,7 +105,6 @@ fun TodayScreen(
     impersonating: Boolean = false,
     onOpenTasks: () -> Unit,
     onSettings: () -> Unit,
-    onAdmin: (() -> Unit)?,
     onSearch: () -> Unit,
     onMessage: (String) -> Unit,
     personMenu: (dev.pschmitt.alles.net.Person) -> List<MenuEntry>,
@@ -359,7 +358,6 @@ fun TodayScreen(
                         onSettings = onSettings,
                         onSignOut = onSignOut,
                         impersonating = impersonating,
-                        onAdmin = onAdmin,
                     )
                 }
             }
@@ -962,8 +960,8 @@ private fun ProfileButton(
     onSettings: () -> Unit,
     onSignOut: () -> Unit,
     impersonating: Boolean,
-    onAdmin: (() -> Unit)?,
 ) {
+    // Admin has its own tab; the menu keeps to the account.
     var open by remember { mutableStateOf(false) }
     Box {
         Avatar(
@@ -980,15 +978,6 @@ private fun ProfileButton(
                     onSettings()
                 },
             )
-            if (onAdmin != null) {
-                DropdownMenuItem(
-                    text = { Text("Admin") },
-                    onClick = {
-                        open = false
-                        onAdmin()
-                    },
-                )
-            }
             DropdownMenuItem(
                 text = { Text(if (impersonating) "Stop impersonating" else "Sign out") },
                 onClick = {

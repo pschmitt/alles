@@ -515,7 +515,6 @@ function updateAccount() {
     account.classList.remove("has-photo");
     face(account, name, user?.avatar);
   }
-  $("#menu-admin").hidden = !user?.admin;
   $("#account-name").textContent = name;
   $("#account-user").textContent = user ? `@${user.username}` : "";
 }
@@ -2870,7 +2869,8 @@ function commentView(comment) {
 }
 
 /* ---------- Chat ---------- */
-const chatMarkdown = markdownit({html: false, linkify: true});
+// As in chat apps, a single line break in a reply stays a line break.
+const chatMarkdown = markdownit({html: false, linkify: true, breaks: true});
 chatMarkdown.renderer.rules.image = (tokens, index) => chatMarkdown.utils.escapeHtml(tokens[index].content);
 const chatThumbnailLoads = new WeakMap();
 let chatThumbnailObserver;
@@ -6611,7 +6611,6 @@ async function signOut() {
 $("#logout").replaceChildren(icon("logout"), document.createTextNode("Sign out"));
 $("#logout").onclick = () => run(signOut, $("#logout"));
 $("#menu-settings").prepend(icon("sun"));
-$("#menu-admin").prepend(icon("shield"));
 for (const item of document.querySelectorAll("#account-menu a")) item.addEventListener("click", () => $("#account-menu").hidePopover?.());
 decorateNav();
 setUpPalette();

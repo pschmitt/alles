@@ -881,10 +881,16 @@ private fun shortDate(millis: Long): String {
     }
 }
 
-private val MineBubble = Color(0xFF25252D)
+// Yours in a dark lime tint (24 % lime over ink, as on the web), Hermes's in neutral grey.
+private val MineBubble = Color(0xFF394317)
 
 // ``` fences, also an unfinished one while a reply streams in.
 private val codeFence = Regex("```([\\w+#.-]*)[^\\n]*\\n([\\s\\S]*?)(?:\\n```|$)")
+
+// A single line break inside a paragraph: kept as a line break, as in chat apps.
+private val softBreak = Regex("(?<!\\n)\\n(?!\\n)")
+
+private fun hardBreaks(text: String) = text.replace(softBreak, "  \n")
 
 /** A reply as Markdown, with code blocks drawn here so each gets a Copy button. */
 @Composable
@@ -893,12 +899,12 @@ private fun HermesReply(content: String) {
         var last = 0
         for (match in codeFence.findAll(content)) {
             val before = content.substring(last, match.range.first)
-            if (before.isNotBlank()) Markdown(before)
+            if (before.isNotBlank()) Markdown(hardBreaks(before))
             CodeBlock(match.groupValues[1], match.groupValues[2])
             last = match.range.last + 1
         }
         val rest = content.substring(last.coerceAtMost(content.length))
-        if (rest.isNotBlank() || last == 0) Markdown(rest)
+        if (rest.isNotBlank() || last == 0) Markdown(hardBreaks(rest))
     }
 }
 

@@ -533,7 +533,6 @@ private fun Main(
                         impersonating = repository.impersonating,
                         onOpenTasks = { tab = Tab.Tasks },
                         onSettings = { showSettings = true },
-                        onAdmin = { tab = Tab.Admin }.takeIf { isAdmin },
                         onSearch = { showPalette = true },
                         personMenu = { person ->
                             val recipient = recipients.firstOrNull {
