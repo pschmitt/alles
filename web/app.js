@@ -779,8 +779,7 @@ function renderToday(content) {
       }, "chip-button", shortcut.icon);
       chip.dataset.slot = shortcut.color;
       chip.classList.toggle("queued", queuedShortcuts.has(shortcut.id));
-      if (!shortcut.controls?.length) attachMenu(chip, () => tileMenu(shortcut), shortcut.title);
-      else attachTileControls(chip, shortcut);
+      attachTileControls(chip, shortcut);
       row.append(chip);
     }
     section.append(row);
@@ -873,6 +872,14 @@ function overviewTile(section, queued) {
     const overdue = open.filter(isOverdue).length;
     return tile("a", "tasks", String(open.length),
       overdue ? `${overdue} overdue` : open.length === 1 ? "task due today" : "tasks due today", "sky", "/tasks");
+  }
+  if (section === "overdue" && user.connectors.todoist) {
+    const overdue = tasks.filter(task => !queued.has(task.id) && isOverdue(task)).length;
+    return tile("a", "alert", String(overdue), overdue === 1 ? "overdue task" : "overdue tasks", overdue ? "coral" : "sky", "/tasks");
+  }
+  if (section === "groceries" && Array.isArray(snapshot.groceries)) {
+    const open = snapshot.groceries.filter(task => !queued.has(task.id)).length;
+    return tile("a", "cart", String(open), open === 1 ? "grocery item" : "grocery items", "lime", "/tasks");
   }
   if (section === "peopleAtHome" && briefing.people.length) {
     const home = briefing.people.filter(person => person.home).length;
@@ -1044,10 +1051,10 @@ const dashboardLabels = {
   shortcuts: "Home Assistant tiles",
 };
 
-const overviewLabels = {weather: "Weather", tasks: "Tasks", peopleAtHome: "People at home"};
+const overviewLabels = {weather: "Weather", tasks: "Tasks", peopleAtHome: "People at home", overdue: "Overdue tasks", groceries: "Groceries"};
 
 function overviewCards() {
-  return snapshot.overviewCards ?? Object.keys(overviewLabels).map(section => ({section, visible: true}));
+  return snapshot.overviewCards ?? ["weather", "tasks", "peopleAtHome"].map(section => ({section, visible: true}));
 }
 
 function dashboardSections() {
@@ -1315,12 +1322,23 @@ function homeEditView(panels) {
   add.type = "button";
   add.append(icon("plus"), node("span", "Add section"));
   add.disabled = edit.draft.length >= 100;
-  add.onclick = () => {
-    const section = {id: `section-${crypto.randomUUID()}`, kind: "cards", title: "", visible: true, cards: []};
+  const addSection = section => {
     edit.draft.push(section);
-    edit.focus = section.id;
+    if (section.kind === "cards") edit.focus = section.id;
     scheduleHomeSave();
     render();
+  };
+  const blank = () => addSection({id: `section-${crypto.randomUUID()}`, kind: "cards", title: "", visible: true, cards: []});
+  add.onclick = () => {
+    // Briefing and Next up exist once; offer them again after a delete.
+    const missing = ["briefing", "nextUp"].filter(kind => !edit.draft.some(section => section.kind === kind));
+    if (!missing.length) { blank(); return; }
+    const box = add.getBoundingClientRect();
+    contextMenu(box.left + box.width / 2, box.top, [
+      {label: "Tile section", icon: "plus", run: blank},
+      ...missing.map(kind => ({label: dashboardLabels[kind], icon: kind === "briefing" ? "sun" : "clock",
+        run: () => addSection({id: kind, kind, title: "", visible: true, cards: []})})),
+    ], "Add section", {above: true});
   };
   root.append(list, add);
   return root;
@@ -1389,15 +1407,15 @@ function homeEditSection(section, panels, queued, queuedShortcuts) {
     scheduleHomeSave();
     render();
   }, "icon-button small"));
-  if (section.kind === "cards" && !dashboardLabels[section.id]) {
-    bar.append(iconButton("trash", `Remove ${name}`, async () => {
-      if (section.cards.length && !await confirmDialog(`Remove ${name}?`,
-        "Its tiles stay available: add them to another section with +.", "Remove")) return;
-      edit.draft.splice(edit.draft.indexOf(section), 1);
-      scheduleHomeSave();
-      render();
-    }, "icon-button small"));
-  }
+  bar.append(iconButton("trash", `Delete ${name}`, async () => {
+    const panel = section.kind !== "cards";
+    if ((section.cards.length || panel) && !await confirmDialog(`Delete ${name}?`,
+      panel ? "Bring it back any time with Add section."
+        : "Its tiles stay available: add them to another section with Add tile.", "Delete")) return;
+    edit.draft.splice(edit.draft.indexOf(section), 1);
+    scheduleHomeSave();
+    render();
+  }, "icon-button small"));
   box.append(bar);
 
   if (section.kind !== "cards") {
@@ -1560,7 +1578,7 @@ function homeAddSheet(section) {
     render();
   };
   const kindLabel = {overview: "Overview", bookmark: "Bookmark", shortcut: "Home Assistant", person: "Person", highlight: "Highlight"};
-  const kindIcon = card => card.kind === "overview" ? {weather: "sun", tasks: "tasks", peopleAtHome: "home"}[card.id]
+  const kindIcon = card => card.kind === "overview" ? {weather: "sun", tasks: "tasks", peopleAtHome: "home", overdue: "alert", groceries: "cart"}[card.id]
     : card.kind === "bookmark" ? "external" : card.kind === "person" ? "users"
     : card.kind === "highlight" ? homeHighlight(card.id)?.icon || "bolt" : dashboardItemData(card)?.icon ?? "bulb";
   if (available.length) {
@@ -1658,11 +1676,6 @@ function startHomeDrag(event, item, type) {
     document.body.append(lift);
     item.classList.add("home-placeholder");
     root.classList.add("dragging", `dragging-${type}`);
-    if (type === "section") {
-      // Sections collapse to their title bars: keep the dragged bar under the pointer.
-      const after = item.getBoundingClientRect();
-      window.scrollBy(0, after.top + grab.y - origin.y);
-    }
     if (event.pointerType === "touch") navigator.vibrate?.(10);
     position();
     frame = requestAnimationFrame(autoscroll);
@@ -1702,7 +1715,9 @@ function startHomeDrag(event, item, type) {
     const hit = document.elementFromPoint(x, y);
     const grid = hit?.closest(".home-edit-cards")
       ?? hit?.closest(".home-edit-section")?.querySelector(".home-edit-cards");
-    if (!grid || !root.contains(grid)) return;
+    // Briefing and Next up take tiles only when they already have some, so
+    // nothing appears or grows under the pointer while dragging.
+    if (!grid || !root.contains(grid) || !grid.children.length) return;
     let next = null;
     for (const peer of grid.querySelectorAll(":scope > .home-edit-card")) {
       if (peer === item) continue;
@@ -1836,8 +1851,9 @@ function homeShortcutTile(shortcut, queued) {
   return tileButton;
 }
 
+// Holding (or right-clicking) a tile opens its sheet: details, controls and an
+// explicit Run. It never runs the tile itself.
 function attachTileControls(tile, shortcut) {
-  if (!shortcut.controls?.length || !canWrite("home")) return;
   tile.setAttribute("aria-haspopup", "dialog");
   let timer, origin, fired = false;
   const cancel = () => { clearTimeout(timer); timer = undefined; };
@@ -1923,7 +1939,24 @@ function showTileControls(shortcut, trigger) {
   head.append(iconButton("plus", "Close", () => dialog.close(), "icon-button close"));
   body.append(head);
 
-  const commands = shortcut.controls.filter(control => control.min == null);
+  // What the tile does, and an explicit way to do it for scripts and scenes.
+  const kind = shortcut.action?.kind;
+  const what = {toggle: "Toggles", script: "Runs", scene: "Activates", service: "Calls", todoist_quick_add: "Adds"}[kind];
+  if (what && shortcut.action) {
+    const info = node("div", null, "tile-controls-info");
+    info.append(node("span", `${what} ${describeAction(shortcut.action)}`, "muted"));
+    if (kind !== "toggle") {
+      info.append(button(kind === "scene" ? "Activate" : "Run", () => {
+        if (username !== controlUser) { dialog.close(); return; }
+        navigator.vibrate?.(10);
+        enqueue("run_shortcut", {shortcutId: shortcut.id});
+        dialog.close();
+      }, "button primary", kind === "scene" ? "sparkle" : "play"));
+    }
+    body.append(info);
+  }
+  const writable = canWrite("home");
+  const commands = writable ? shortcut.controls.filter(control => control.min == null) : [];
   if (commands.length) {
     const row = node("div", null, "tile-controls-commands");
     const commandIcon = {open: "up", close: "down", stop: "stop"};
@@ -1934,7 +1967,7 @@ function showTileControls(shortcut, trigger) {
     body.append(row);
   }
 
-  for (const control of shortcut.controls.filter(entry => entry.min != null)) {
+  for (const control of writable ? shortcut.controls.filter(entry => entry.min != null) : []) {
     if (control.id === "color") { body.append(colorControl(control, value => send(control, value))); continue; }
     const unit = control.id === "temperature" ? " K" : "%";
     const wrap = node("div", null, `tile-slider tile-slider-${control.id}`);
@@ -6117,26 +6150,6 @@ async function saveOwnTiles(change, message) {
     await refresh().catch(() => {});
   }
   if (message) toast(message);
-}
-function tileMenu(shortcut) {
-  const connected = online();
-  return [
-    ...(shortcut.controls?.length && canWrite("home") ? [
-      {label: "Controls", icon: shortcut.icon, run: () => showTileControls(shortcut)},
-    ] : []),
-    {label: "Run", icon: shortcut.icon, run: () => enqueue("run_shortcut", {shortcutId: shortcut.id})},
-    "-",
-    {label: "Edit tile…", icon: "bulb", disabled: !connected, run: () => editTile({user: username, tile: bareTile(shortcut), admin: snapshot.user.admin,
-      onSave: tile => saveOwnTiles(list => list.map(item => item.id === tile.id ? tile : item), "Tile saved"),
-      onDelete: () => saveOwnTiles(list => list.filter(item => item.id !== shortcut.id), "Tile removed")})},
-    {label: shortcut.pinned ? "Unpin" : "Pin", icon: "sun", disabled: !connected,
-      run: () => saveOwnTiles(list => list.map(item => item.id === shortcut.id ? {...item, pinned: !item.pinned} : item))},
-    "-",
-    {label: "Remove from Home", icon: "trash", danger: true, disabled: !connected, run: async () => {
-      if (!await confirmDialog(`Remove ${shortcut.title}?`, "The tile disappears from Home on all your devices.", "Remove")) return;
-      await saveOwnTiles(list => list.filter(item => item.id !== shortcut.id), "Tile removed");
-    }},
-  ];
 }
 function taskMenu(task, grocery) {
   const connected = online();

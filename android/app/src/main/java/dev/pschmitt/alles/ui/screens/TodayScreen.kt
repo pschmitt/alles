@@ -33,6 +33,8 @@ import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.ShoppingCart
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -114,26 +116,26 @@ fun TodayScreen(
     val snapshot = state.snapshot
     val canManageHome = snapshot.canWrite("home")
     val username = snapshot?.user?.username
-    var controlTarget by remember(username) { mutableStateOf<Pair<String, String>?>(null) }
+    var controlTarget by remember(username) { mutableStateOf<String?>(null) }
     var tileEditing by remember(username) { mutableStateOf<Pair<Profile, Tile>?>(null) }
-    val controlTile =
-        snapshot?.shortcuts?.firstOrNull { (it.id to it.controlEntity) == controlTarget }
+    val controlTile = snapshot?.shortcuts?.firstOrNull { it.id == controlTarget }
     val controlEntity = controlTile?.controlEntity
-    if (
-        canManageHome &&
-            controlTile != null &&
-            controlEntity != null &&
-            controlTile.controls.isNotEmpty()
-    ) {
+    // Holding a tile opens its sheet: details, controls and an explicit Run, never the action.
+    if (controlTile != null) {
         TileControlsDialog(
             controlTile,
+            writable = canManageHome && controlEntity != null,
             onDismiss = { controlTarget = null },
+            onRun = {
+                controlTarget = null
+                onShortcut(controlTile.id)
+            },
             onToggle =
                 if (controlTile.action?.get("kind")?.toString()?.trim('"') == "toggle") {
                     { onShortcut(controlTile.id) }
                 } else null,
             onEdit =
-                if (state.online && username != null) {
+                if (canManageHome && state.online && username != null) {
                     {
                         controlTarget = null
                         scope.launch {
@@ -151,7 +153,7 @@ fun TodayScreen(
                     }
                 } else null,
         ) { control, value ->
-            onTileControl(controlTile.id, controlEntity, control, value)
+            controlEntity?.let { onTileControl(controlTile.id, it, control, value) }
         }
     }
     tileEditing?.let { (profile, tile) ->
@@ -187,8 +189,7 @@ fun TodayScreen(
         )
     }
     val openControls: (String) -> Unit = { id ->
-        controlTarget =
-            snapshot?.shortcuts?.firstOrNull { it.id == id }?.controlEntity?.let { id to it }
+        controlTarget = id
     }
     var editing by rememberSaveable(username) { mutableStateOf(false) }
     var saved by remember(username) { mutableStateOf<Profile?>(null) }
@@ -211,6 +212,8 @@ fun TodayScreen(
                     OverviewCard.Weather -> snap.briefing.weather != null
                     OverviewCard.Tasks -> snap.user.connectors.todoist
                     OverviewCard.PeopleAtHome -> snap.briefing.people.isNotEmpty()
+                    OverviewCard.Overdue -> snap.user.connectors.todoist
+                    OverviewCard.Groceries -> snap.groceries != null
                     null -> false
                 }
             HomeCardKind.Person -> snap.briefing.people.any { it.entityId == card.id }
@@ -402,6 +405,8 @@ fun TodayScreen(
                     OverviewCard.Weather -> snapshot.briefing.weather != null
                     OverviewCard.Tasks -> snapshot.user.connectors.todoist
                     OverviewCard.PeopleAtHome -> snapshot.briefing.people.isNotEmpty()
+                    OverviewCard.Overdue -> snapshot.user.connectors.todoist
+                    OverviewCard.Groceries -> snapshot.groceries != null
                 }
             val cards =
                 layout.cards
@@ -597,13 +602,7 @@ fun TodayScreen(
                                                 .pressable(
                                                     onClick = { onShortcut(shortcut.id) },
                                                     label = shortcut.title,
-                                                    onLongClick =
-                                                        if (
-                                                            canManageHome &&
-                                                                shortcut.controls.isNotEmpty()
-                                                        ) {
-                                                            { openControls(shortcut.id) }
-                                                        } else null,
+                                                    onLongClick = { openControls(shortcut.id) },
                                                 )
                                                 .padding(horizontal = 18.dp),
                                     ) {
@@ -681,10 +680,7 @@ private fun TodayShortcut(
         wide = wide,
         menu = listOf(MenuEntry("Run", iconFor(shortcut.icon), onClick = run)),
         onClick = run,
-        onLongClick =
-            if (state.snapshot.canWrite("home") && shortcut.controls.isNotEmpty()) {
-                { openControls(shortcut.id) }
-            } else null,
+        onLongClick = { openControls(shortcut.id) },
         compact = compact,
     )
 }
@@ -784,6 +780,36 @@ private fun Tiles(
                         big = "$home/${briefing.people.size}",
                         small = "people at home",
                         modifier = Modifier.weight(1f),
+                    )
+                }
+                OverviewCard.Overdue -> {
+                    val overdue = briefing.tasksOverdue
+                    StatTile(
+                        compact = compact,
+                        icon = {
+                            Icon(
+                                Icons.Rounded.Warning,
+                                null,
+                                tint = if (overdue > 0) Alles.Coral else Alles.Sky,
+                            )
+                        },
+                        big = overdue.toString(),
+                        small = if (overdue == 1) "overdue task" else "overdue tasks",
+                        modifier =
+                            Modifier.weight(1f)
+                                .pressable(onClick = onOpenTasks, label = "Open tasks"),
+                    )
+                }
+                OverviewCard.Groceries -> {
+                    val open = snapshot.groceries.orEmpty().count { it.id !in state.pendingTaskIds }
+                    StatTile(
+                        compact = compact,
+                        icon = { Icon(Icons.Rounded.ShoppingCart, null, tint = Alles.Lime) },
+                        big = open.toString(),
+                        small = if (open == 1) "grocery item" else "grocery items",
+                        modifier =
+                            Modifier.weight(1f)
+                                .pressable(onClick = onOpenTasks, label = "Open groceries"),
                     )
                 }
             }

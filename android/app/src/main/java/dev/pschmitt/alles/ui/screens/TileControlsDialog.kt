@@ -35,6 +35,8 @@ import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -87,6 +89,8 @@ import kotlin.math.roundToInt
 internal fun TileControlsDialog(
     shortcut: Shortcut,
     onDismiss: () -> Unit,
+    writable: Boolean = true,
+    onRun: (() -> Unit)? = null,
     onToggle: (() -> Unit)? = null,
     onEdit: (() -> Unit)? = null,
     send: (String, Int?) -> Unit,
@@ -171,7 +175,57 @@ internal fun TileControlsDialog(
                 }
             }
 
-            val commands = shortcut.controls.filter { it.min == null }
+            // What the tile does, and an explicit way to do it for scripts and scenes.
+            val kind = shortcut.action?.get("kind")?.toString()?.trim('"')
+            val target =
+                shortcut.action?.let { action ->
+                    fun field(name: String) = action[name]?.toString()?.trim('"')
+                    when (kind) {
+                        "service" -> "${field("domain")}.${field("service")}"
+                        "todoist_quick_add" -> field("text")
+                        else -> field("entity_id")
+                    }
+                }
+            val verb =
+                when (kind) {
+                    "toggle" -> "Toggles"
+                    "script" -> "Runs"
+                    "scene" -> "Activates"
+                    "service" -> "Calls"
+                    "todoist_quick_add" -> "Adds"
+                    else -> null
+                }
+            if (verb != null && target != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "$verb $target",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Alles.Muted,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (kind != "toggle" && onRun != null) {
+                        Spacer(Modifier.width(12.dp))
+                        Button(
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onRun()
+                            },
+                            colors =
+                                ButtonDefaults.buttonColors(
+                                    containerColor = Alles.Lime,
+                                    contentColor = Alles.Ink,
+                                ),
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (kind == "scene") "Activate" else "Run")
+                        }
+                    }
+                }
+            }
+
+            val commands =
+                if (writable) shortcut.controls.filter { it.min == null } else emptyList()
             if (commands.isNotEmpty()) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -219,7 +273,7 @@ internal fun TileControlsDialog(
                 }
             }
 
-            shortcut.controls.forEach { control ->
+            (if (writable) shortcut.controls else emptyList()).forEach { control ->
                 val min = control.min ?: return@forEach
                 val max = control.max ?: return@forEach
                 key(shortcut.id, shortcut.controlEntity, control.id) {

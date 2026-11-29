@@ -74,7 +74,7 @@ An explicitly saved `homeLayout` is an ordered list of
 `compact` for small tiles; it is left out for regular ones. Each card is a
 `{kind, id, visible}` object. Card kinds are `bookmark`, `shortcut`,
 `overview`, `person`, and `highlight`. For an overview card, the ID is
-`weather`, `tasks`, or `peopleAtHome`; for a person, a `person.*` entity; for
+`weather`, `tasks`, `peopleAtHome`, `overdue`, or `groceries`; for a person, a `person.*` entity; for
 a highlight, the entity of one of the user's highlights (the briefing's
 `people[].entityId` and `highlights[].entityId`). Person and highlight cards
 whose entity is no longer configured stay in the layout and are not shown.

@@ -48,8 +48,11 @@ import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -479,6 +482,42 @@ internal fun HomeEditMode(
     var settled by remember { mutableStateOf(0L) }
     var stale by remember { mutableStateOf(false) }
     val scroll = rememberScrollState()
+    var deleting by remember(username) { mutableStateOf<HomeLayoutSection?>(null) }
+    var choosingSection by remember(username) { mutableStateOf(false) }
+    // Briefing and Next up exist once; Add section offers them again after a delete.
+    val missingPanels =
+        listOf(HomeSectionKind.Briefing, HomeSectionKind.NextUp).filter { kind ->
+            draft.none { it.kind == kind }
+        }
+    fun addTileSection() {
+        val id = "section-${UUID.randomUUID()}"
+        update { it + HomeLayoutSection(id, HomeSectionKind.Cards, "", true, emptyList()) }
+        focusSection = id
+    }
+    deleting?.let { section ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Delete ${section.name}?") },
+            text = {
+                Text(
+                    if (section.kind == HomeSectionKind.Cards)
+                        "Its tiles stay available: add them to another section with Add tile."
+                    else "Bring it back any time with Add section."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        deleting = null
+                        update { sections -> sections.filter { it.id != section.id } }
+                    }
+                ) {
+                    Text("Delete", color = Alles.Coral)
+                }
+            },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
+        )
+    }
 
     fun reflow(): Boolean {
         val now = System.nanoTime()
@@ -490,9 +529,12 @@ internal fun HomeEditMode(
 
     fun moveDraggedCard() {
         val dragged = cardDrag?.card ?: return
+        // Briefing and Next up take tiles only when they already have some, so nothing appears
+        // or grows under the finger while dragging.
+        val accepting = draft.filter { it.kind == HomeSectionKind.Cards || it.cards.isNotEmpty() }
         val target =
-            draft.firstOrNull { gridBounds[it.id]?.contains(pointer) == true }?.id
-                ?: draft.firstOrNull { sectionBounds[it.id]?.contains(pointer) == true }?.id
+            accepting.firstOrNull { gridBounds[it.id]?.contains(pointer) == true }?.id
+                ?: accepting.firstOrNull { sectionBounds[it.id]?.contains(pointer) == true }?.id
                 ?: return
         val section = draft.find { it.id == target } ?: return
         val peers = section.cards.filter { it.key != dragged.key }
@@ -694,15 +736,12 @@ internal fun HomeEditMode(
                     Text("Loading…", color = Alles.Muted)
                     return@Column
                 }
-                Column(
-                    verticalArrangement =
-                        Arrangement.spacedBy(if (sectionDrag != null) 8.dp else 14.dp)
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     for (section in draft) {
                         key(section.id) {
                             EditSection(
                                 section = section,
-                                collapsed = sectionDrag != null,
+                                collapsed = false,
                                 placeholder = sectionDrag?.id == section.id,
                                 cardDrag = cardDrag,
                                 focus = focusSection == section.id,
@@ -716,17 +755,16 @@ internal fun HomeEditMode(
                                 onSize = { size ->
                                     updateSection(section.id) { it.copy(size = size) }
                                 },
-                                onRemove =
+                                onRemove = {
                                     if (
-                                        section.kind == HomeSectionKind.Cards &&
-                                            section.defaultTitle == null
-                                    ) {
-                                        {
-                                            update { sections ->
-                                                sections.filter { it.id != section.id }
-                                            }
+                                        section.cards.isEmpty() &&
+                                            section.kind == HomeSectionKind.Cards
+                                    )
+                                        update { sections ->
+                                            sections.filter { it.id != section.id }
                                         }
-                                    } else null,
+                                    else deleting = section
+                                },
                                 onMove = { delta ->
                                     update { sections ->
                                         val at = sections.indexOfFirst { it.id == section.id }
@@ -760,23 +798,41 @@ internal fun HomeEditMode(
                             .clip(RoundedCornerShape(24.dp))
                             .pressable(
                                 onClick = {
-                                    val id = "section-${UUID.randomUUID()}"
-                                    update {
-                                        it +
-                                            HomeLayoutSection(
-                                                id,
-                                                HomeSectionKind.Cards,
-                                                "",
-                                                true,
-                                                emptyList(),
-                                            )
-                                    }
-                                    focusSection = id
+                                    if (missingPanels.isEmpty()) addTileSection()
+                                    else choosingSection = true
                                 },
                                 label = "Add section",
                                 enabled = draft.size < 100,
                             ),
                 ) {
+                    DropdownMenu(choosingSection, { choosingSection = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Tile section") },
+                            onClick = {
+                                choosingSection = false
+                                addTileSection()
+                            },
+                        )
+                        for (kind in missingPanels) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        if (kind == HomeSectionKind.Briefing) "Briefing"
+                                        else "Next up"
+                                    )
+                                },
+                                onClick = {
+                                    choosingSection = false
+                                    val id =
+                                        if (kind == HomeSectionKind.Briefing) "briefing"
+                                        else "nextUp"
+                                    update {
+                                        it + HomeLayoutSection(id, kind, "", true, emptyList())
+                                    }
+                                },
+                            )
+                        }
+                    }
                     Icon(Icons.Rounded.Add, null, tint = Alles.Lime)
                     Spacer(Modifier.width(8.dp))
                     Text(
@@ -1020,6 +1076,8 @@ private val OverviewCard.glyph
             OverviewCard.Weather -> iconFor("cloud")
             OverviewCard.Tasks -> iconFor("tasks")
             OverviewCard.PeopleAtHome -> iconFor("home")
+            OverviewCard.Overdue -> iconFor("alert")
+            OverviewCard.Groceries -> iconFor("cart")
         }
 
 @Composable
@@ -1192,7 +1250,7 @@ private fun EditSection(
                 }
                 onRemove?.let {
                     IconButton(onClick = it) {
-                        Icon(Icons.Rounded.Delete, "Remove ${section.name}", tint = Alles.TextSoft)
+                        Icon(Icons.Rounded.Delete, "Delete ${section.name}", tint = Alles.TextSoft)
                     }
                 }
             }
@@ -1202,8 +1260,7 @@ private fun EditSection(
         if (section.kind != HomeSectionKind.Cards) {
             Box(dim.padding(horizontal = 6.dp)) { panel(section.kind) }
         }
-        val showGrid =
-            section.cards.isNotEmpty() || section.kind == HomeSectionKind.Cards || cardDrag != null
+        val showGrid = section.cards.isNotEmpty() || section.kind == HomeSectionKind.Cards
         if (!showGrid) return@Column
         BoxWithConstraints(dim.fillMaxWidth().padding(horizontal = 6.dp).padding(top = 8.dp)) {
             val gap = 10.dp
@@ -1211,17 +1268,7 @@ private fun EditSection(
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(gap),
                 verticalArrangement = Arrangement.spacedBy(gap),
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .heightIn(
-                            min = if (cardDrag != null && section.cards.isEmpty()) 88.dp else 0.dp
-                        )
-                        .reportBounds(onGrid)
-                        .then(
-                            if (cardDrag != null && section.cards.isEmpty())
-                                Modifier.dashed(Alles.Faint, 22.dp)
-                            else Modifier
-                        ),
+                modifier = Modifier.fillMaxWidth().reportBounds(onGrid),
             ) {
                 for (entry in section.cards) {
                     key(entry.key) {
@@ -1284,14 +1331,6 @@ private fun EditSection(
                         }
                     }
                 }
-            }
-            if (cardDrag != null && section.cards.isEmpty()) {
-                Text(
-                    "Drop here",
-                    color = Alles.Muted,
-                    style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.align(Alignment.Center),
-                )
             }
         }
     }

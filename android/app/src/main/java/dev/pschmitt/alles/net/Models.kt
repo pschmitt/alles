@@ -190,9 +190,14 @@ enum class OverviewCard(val id: String, val label: String) {
     @SerialName("weather") Weather("weather", "Weather"),
     @SerialName("tasks") Tasks("tasks", "Tasks"),
     @SerialName("peopleAtHome") PeopleAtHome("peopleAtHome", "People at home"),
+    @SerialName("overdue") Overdue("overdue", "Overdue tasks"),
+    @SerialName("groceries") Groceries("groceries", "Groceries"),
 }
 
-fun defaultOverviewCards() = OverviewCard.entries.map { DashboardSection(it, visible = true) }
+fun defaultOverviewCards() =
+    listOf(OverviewCard.Weather, OverviewCard.Tasks, OverviewCard.PeopleAtHome).map {
+        DashboardSection(it, visible = true)
+    }
 
 @Serializable
 enum class DashboardItemKind {

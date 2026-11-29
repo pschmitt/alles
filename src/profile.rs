@@ -234,13 +234,14 @@ impl HomeLayoutCard {
             HomeCardKind::Bookmark => bookmarks.iter().any(|item| item.id == self.id),
             HomeCardKind::Shortcut => shortcuts.iter().any(|item| item.id == self.id),
             HomeCardKind::Overview => {
-                matches!(self.id.as_str(), "weather" | "tasks" | "peopleAtHome")
+                matches!(
+                    self.id.as_str(),
+                    "weather" | "tasks" | "peopleAtHome" | "overdue" | "groceries"
+                )
             }
             // People and highlights come from the server config, which can
             // change: keep any well-formed entity, clients skip missing ones.
-            HomeCardKind::Person => {
-                self.id.starts_with("person.") && is_entity_id(&self.id)
-            }
+            HomeCardKind::Person => self.id.starts_with("person.") && is_entity_id(&self.id),
             HomeCardKind::Highlight => is_entity_id(&self.id),
         }
     }
@@ -251,9 +252,12 @@ fn is_entity_id(id: &str) -> bool {
         && id.split_once('.').is_some_and(|(domain, object)| {
             !domain.is_empty()
                 && !object.is_empty()
-                && id
-                    .bytes()
-                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_' || byte == b'.')
+                && id.bytes().all(|byte| {
+                    byte.is_ascii_lowercase()
+                        || byte.is_ascii_digit()
+                        || byte == b'_'
+                        || byte == b'.'
+                })
         })
 }
 

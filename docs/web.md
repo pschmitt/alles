@@ -41,13 +41,14 @@ choose **Done** when you are finished.
 - **Hide**: the eye button hides a section and keeps its place. Hidden
   sections and tiles stay visible, dimmed, while editing.
 - **Remove**: the minus badge takes a tile off Home; it stays available under
-  **Add tile**. The trash button removes a section you added.
+  **Add tile**. The trash button deletes a section; its tiles stay available.
 - **Change**: tap a bookmark or Home Assistant tile to edit or delete it.
 - **Add**: **Add tile** at the end of a section places an available card
   (bookmarks, Home Assistant tiles, people, highlights such as the power
-  draw, and the Weather, Tasks, or People at home cards) or creates a new
-  bookmark or Home Assistant tile there. **Add
-  section** adds a section at the end.
+  draw, and the Weather, Tasks, Overdue tasks, Groceries, or People at home
+  tiles) or creates a new bookmark or Home Assistant tile there. **Add
+  section** adds a section at the end, or brings back Briefing or Next up
+  after you deleted them.
 
 With a keyboard, focus a tile and use the arrow keys: left and right move it
 inside its section, up and down move it to the previous or next section.
@@ -59,11 +60,13 @@ any service.
 
 ### Home Assistant tile controls
 
-Press and hold a light or cover tile to open its controls. On the web, you can
-also right-click the tile or focus it and press Shift+F10. A short press runs
-the tile's configured action.
+Press and hold any Home Assistant tile to open its sheet. On the web, you can
+also right-click the tile or focus it and press Shift+F10. Holding never runs
+the tile: a short press does. The sheet says what the tile does (for example
+"Runs script.bedtime") and has a **Run** or **Activate** button for scripts
+and scenes.
 
-The sheet shows the tile's state and the controls the entity supports. A toggle
+It also shows the tile's state and the controls the entity supports. A toggle
 tile has an on/off switch in its header. Lights can offer a brightness slider,
 color presets (and any other color), or a color temperature slider. Covers can
 offer Open, Stop, and Close buttons and a position slider. Drag anywhere on a

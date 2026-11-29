@@ -78,9 +78,9 @@ place, as in the web app: hold a tile until it lifts and drag it within or
 between sections, drag a section by its handle, tap a section's name to rename
 it, and use the minus badge, the eye and grid buttons, **Add tile** and **Add
 section**. Tapping a bookmark or Home Assistant tile edits it. Changes save on
-their own; **Done** leaves edit mode. Press and hold a light or cover tile for
-its controls sheet, with an on/off switch, sliders, color presets and cover
-buttons. Admins get an
+their own; **Done** leaves edit mode. Press and hold any Home Assistant tile for
+its sheet: what it does, a **Run** button for scripts and scenes, an on/off
+switch, sliders, color presets and cover buttons. Holding never runs it. Admins get an
 **Admin** tab (`alles://admin`) to send notifications, request locations and
 see them on an OpenStreetMap map, and manage anyone's Home tiles and phone
 settings.
