@@ -102,15 +102,20 @@ struct Cache {
 
 pub struct Todoist {
     token: String,
+    groceries_project: Option<String>,
     http: reqwest::Client,
     cache: RwLock<Option<Cache>>,
     health: RwLock<Health>,
 }
 
 impl Todoist {
-    pub fn new(token: String) -> anyhow::Result<Self> {
+    pub fn new(token: String, groceries_project: Option<String>) -> anyhow::Result<Self> {
+        if let Some(id) = &groceries_project {
+            task_id(id).context("invalid Todoist groceries project ID")?;
+        }
         Ok(Self {
             token,
+            groceries_project,
             http: super::http_client(),
             cache: RwLock::default(),
             health: RwLock::new(Health::Down),
@@ -121,9 +126,17 @@ impl Todoist {
         *self.health.read().await
     }
 
-    /// Today's and overdue open tasks; cached for a minute, and the last
+    pub fn groceries_project(&self) -> Option<&str> {
+        self.groceries_project.as_deref()
+    }
+
+    pub fn is_grocery(&self, task: &Task) -> bool {
+        self.groceries_project() == Some(task.project_id.as_str())
+    }
+
+    /// Today's and overdue tasks plus open groceries, cached for a minute. The last
     /// good list is returned while Todoist is unreachable.
-    pub async fn today(&self) -> Vec<Task> {
+    pub async fn open_tasks(&self) -> Vec<Task> {
         if let Some(cache) = self.cache.read().await.as_ref()
             && cache.fetched.elapsed() < FRESH_FOR
         {
@@ -146,14 +159,35 @@ impl Todoist {
 
     /// Fetch now; returns the list and stores it.
     pub async fn refresh(&self) -> anyhow::Result<Vec<Task>> {
+        let mut tasks = self
+            .list("tasks/filter", ("query", "today | overdue"))
+            .await?;
+        if let Some(project) = self.groceries_project() {
+            let groceries = self.list("tasks", ("project_id", project)).await?;
+            tasks.retain(|task| !self.is_grocery(task));
+            tasks.extend(groceries.into_iter().filter(|task| self.is_grocery(task)));
+        }
+        tasks.sort_by(|a, b| {
+            let due = |t: &Task| t.due.as_ref().map(|d| d.date.clone()).unwrap_or_default();
+            due(a).cmp(&due(b)).then(b.priority.cmp(&a.priority))
+        });
+        *self.cache.write().await = Some(Cache {
+            tasks: tasks.clone(),
+            fetched: Instant::now(),
+        });
+        *self.health.write().await = Health::Ok;
+        Ok(tasks)
+    }
+
+    async fn list(&self, path: &str, filter: (&str, &str)) -> anyhow::Result<Vec<Task>> {
         let mut tasks = Vec::new();
         let mut cursor: Option<String> = None;
         for _ in 0..10 {
             let mut request = self
                 .http
-                .get(format!("{API}/tasks/filter"))
+                .get(format!("{API}/{path}"))
                 .bearer_auth(&self.token)
-                .query(&[("query", "today | overdue"), ("limit", "200")]);
+                .query(&[filter, ("limit", "200")]);
             if let Some(cursor) = &cursor {
                 request = request.query(&[("cursor", cursor)]);
             }
@@ -170,15 +204,6 @@ impl Todoist {
                 None => break,
             }
         }
-        tasks.sort_by(|a, b| {
-            let due = |t: &Task| t.due.as_ref().map(|d| d.date.clone()).unwrap_or_default();
-            due(a).cmp(&due(b)).then(b.priority.cmp(&a.priority))
-        });
-        *self.cache.write().await = Some(Cache {
-            tasks: tasks.clone(),
-            fetched: Instant::now(),
-        });
-        *self.health.write().await = Health::Ok;
         Ok(tasks)
     }
 
@@ -203,6 +228,14 @@ impl Todoist {
         }
         self.post("tasks/quick", Some(json!({ "text": text })))
             .await
+    }
+
+    pub async fn add_grocery(&self, project: &str, content: &str) -> anyhow::Result<()> {
+        self.post(
+            "tasks",
+            Some(json!({ "project_id": project, "content": content })),
+        )
+        .await
     }
 
     async fn post(&self, path: &str, body: Option<serde_json::Value>) -> anyhow::Result<()> {
@@ -335,9 +368,14 @@ impl Todoist {
     }
 
     /// A task with its project, open subtasks and comments.
-    pub async fn task(&self, id: &str) -> anyhow::Result<TaskDetail> {
+    pub async fn task(
+        &self,
+        id: &str,
+        allowed_project: Option<&str>,
+    ) -> anyhow::Result<TaskDetail> {
         let id = task_id(id)?;
         let raw: RawTaskWithDate = self.get(&format!("tasks/{id}"), &[]).await?;
+        require_project(&raw.task, allowed_project)?;
         let project_path = format!("projects/{}", raw.task.project_id);
         let parent = [("parent_id", id)];
         let of_task = [("task_id", id)];
@@ -351,7 +389,13 @@ impl Todoist {
             added_at: raw.added_at,
             url: format!("https://app.todoist.com/app/task/{id}"),
             subtasks: subtasks
-                .map(|p| p.results.into_iter().map(Task::from).collect())
+                .map(|p| {
+                    p.results
+                        .into_iter()
+                        .filter(|task| require_project(task, allowed_project).is_ok())
+                        .map(Task::from)
+                        .collect()
+                })
                 .unwrap_or_default(),
             comments: comments?
                 .results
@@ -360,6 +404,12 @@ impl Todoist {
                 .map(Comment::from)
                 .collect(),
         })
+    }
+
+    pub async fn check_project(&self, id: &str, project: &str) -> anyhow::Result<()> {
+        let id = task_id(id)?;
+        let task: RawTask = self.get(&format!("tasks/{id}"), &[]).await?;
+        require_project(&task, Some(project))
     }
 
     pub async fn update(&self, id: &str, update: &TaskUpdate) -> anyhow::Result<()> {
@@ -399,6 +449,13 @@ impl Todoist {
     }
 }
 
+fn require_project(task: &RawTask, project: Option<&str>) -> anyhow::Result<()> {
+    if project.is_some_and(|id| id != task.project_id) {
+        bail!(NotFound);
+    }
+    Ok(())
+}
+
 /// Todoist answered 404: the task is gone or not this user's.
 #[derive(Debug, thiserror::Error)]
 #[error("not found in Todoist")]
@@ -427,6 +484,16 @@ pub async fn watch(account: String, client: Arc<Todoist>, app: AppState) {
                         .map(str::to_owned)
                         .collect();
                     for user in users {
+                        if app.groceries_only(&user)
+                            && last.as_ref().is_some_and(|previous| {
+                                previous
+                                    .iter()
+                                    .filter(|task| client.is_grocery(task))
+                                    .eq(tasks.iter().filter(|task| client.is_grocery(task)))
+                            })
+                        {
+                            continue;
+                        }
                         app.snapshot_changed(&user, "tasks").await;
                     }
                 }
@@ -461,5 +528,23 @@ mod tests {
     fn rejects_path_tricks_in_ids() {
         assert!(task_id("6X7rM8997g3RQmvh").is_ok());
         assert!(task_id("../projects").is_err());
+    }
+
+    #[test]
+    fn project_scope_is_exact_and_private_tasks_return_not_found() {
+        let task: RawTask = serde_json::from_value(json!({
+            "id": "abc",
+            "content": "Milk",
+            "priority": 1,
+            "project_id": "groceries",
+        }))
+        .unwrap();
+        assert!(require_project(&task, None).is_ok());
+        assert!(require_project(&task, Some("groceries")).is_ok());
+        assert!(
+            require_project(&task, Some("private"))
+                .unwrap_err()
+                .is::<NotFound>()
+        );
     }
 }

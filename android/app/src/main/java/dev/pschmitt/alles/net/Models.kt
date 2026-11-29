@@ -30,6 +30,8 @@ data class Snapshot(
     val briefing: Briefing,
     val shortcuts: List<Shortcut> = emptyList(),
     val tasks: List<Task> = emptyList(),
+    val groceries: List<Task>? = null,
+    val groceriesOnly: Boolean = false,
     val health: HealthView = HealthView(),
     /** From the user's profile on the server; every device applies them. */
     val settings: ProfileSettings = ProfileSettings(),

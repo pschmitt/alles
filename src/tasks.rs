@@ -27,7 +27,7 @@ fn todoist<'a>(state: &'a AppState, user: &CurrentUser) -> ApiResult<&'a Todoist
         .ok_or(ApiError::NotConfigured("todoist"))
 }
 
-fn upstream(error: anyhow::Error) -> ApiError {
+pub(crate) fn upstream(error: anyhow::Error) -> ApiError {
     if error.is::<NotFound>() {
         ApiError::NotFound
     } else if error.to_string() == "invalid task id" {
@@ -37,15 +37,40 @@ fn upstream(error: anyhow::Error) -> ApiError {
     }
 }
 
+pub(crate) fn restricted_project<'a>(
+    state: &AppState,
+    username: &str,
+    client: &'a Todoist,
+) -> ApiResult<Option<&'a str>> {
+    if state.groceries_only(username) {
+        return client
+            .groceries_project()
+            .map(Some)
+            .ok_or(ApiError::Forbidden);
+    }
+    Ok(None)
+}
+
+pub(crate) async fn require_task_project(
+    client: &Todoist,
+    id: &str,
+    project: Option<&str>,
+) -> ApiResult<()> {
+    if let Some(project) = project {
+        client.check_project(id, project).await.map_err(upstream)?;
+    }
+    Ok(())
+}
+
 async fn detail(
     State(state): State<AppState>,
     user: CurrentUser,
     Path(id): Path<String>,
 ) -> ApiResult<Json<TaskDetail>> {
     crate::access::require(&state, &user.username, Tab::Tasks, Access::Read).await?;
-    Ok(Json(
-        todoist(&state, &user)?.task(&id).await.map_err(upstream)?,
-    ))
+    let client = todoist(&state, &user)?;
+    let project = restricted_project(&state, &user.username, client)?;
+    Ok(Json(client.task(&id, project).await.map_err(upstream)?))
 }
 
 async fn update(
@@ -57,9 +82,11 @@ async fn update(
     validate(&update).map_err(ApiError::BadRequest)?;
     crate::access::require(&state, &user.username, Tab::Tasks, Access::Write).await?;
     let client = todoist(&state, &user)?;
+    let project = restricted_project(&state, &user.username, client)?;
+    require_task_project(client, &id, project).await?;
     client.update(&id, &update).await.map_err(upstream)?;
     state.snapshot_changed(&user.username, "tasks").await;
-    Ok(Json(client.task(&id).await.map_err(upstream)?))
+    Ok(Json(client.task(&id, project).await.map_err(upstream)?))
 }
 
 fn validate(update: &TaskUpdate) -> Result<(), String> {
@@ -114,10 +141,14 @@ async fn comment(
             "A comment needs 1 to 15000 characters.".into(),
         ));
     }
-    let saved = todoist(&state, &user)?
-        .add_comment(&id, content)
-        .await
-        .map_err(upstream)?;
+    let client = todoist(&state, &user)?;
+    require_task_project(
+        client,
+        &id,
+        restricted_project(&state, &user.username, client)?,
+    )
+    .await?;
+    let saved = client.add_comment(&id, content).await.map_err(upstream)?;
     state.snapshot_changed(&user.username, "tasks").await;
     Ok(Json(saved))
 }

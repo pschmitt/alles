@@ -28,6 +28,8 @@ pub struct Snapshot {
     pub bookmarks: Vec<Bookmark>,
     pub dashboard: Dashboard,
     pub tasks: Vec<Task>,
+    pub groceries: Option<Vec<Task>>,
+    pub groceries_only: bool,
     pub health: HealthView,
     /// Settings from the user's profile, applied by every device.
     pub settings: Settings,
@@ -113,9 +115,20 @@ pub async fn build(state: &AppState, username: &str) -> ApiResult<Snapshot> {
         .filter(|_| level(state, username, tabs, Tab::Tasks) != Access::Off);
     let home_assistant = state.home_assistant_for(username);
     let home_on = level(state, username, tabs, Tab::Home) != Access::Off;
-    let tasks = match todoist {
-        Some(client) => client.today().await,
-        None => Vec::new(),
+    let groceries_only = state.groceries_only(username);
+    let (groceries, tasks) = match todoist {
+        Some(client) => {
+            let (groceries, tasks) = client
+                .open_tasks()
+                .await
+                .into_iter()
+                .partition(|task| client.is_grocery(task));
+            (
+                client.groceries_project().map(|_| groceries),
+                if groceries_only { Vec::new() } else { tasks },
+            )
+        }
+        None => (None, Vec::new()),
     };
     let briefing = crate::briefing::build(state, username, &tasks).await;
     let visible_tabs = crate::access::visible(state, username, tabs);
@@ -163,6 +176,8 @@ pub async fn build(state: &AppState, username: &str) -> ApiResult<Snapshot> {
             Vec::new()
         },
         tasks,
+        groceries,
+        groceries_only,
         dashboard: profile.profile.dashboard,
         health,
         settings: profile.profile.settings,

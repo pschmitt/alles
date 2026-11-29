@@ -74,9 +74,16 @@ impl AppState {
         }
         let mut todoists = HashMap::new();
         for (name, t) in &config.todoist {
+            let groceries_project = match &t.groceries_project_id_file {
+                Some(path) => Some(read_secret(path)?),
+                None => t.groceries_project_id.clone(),
+            };
             todoists.insert(
                 name.clone(),
-                Arc::new(Todoist::new(read_secret(&t.token_file)?)?),
+                Arc::new(Todoist::new(
+                    read_secret(&t.token_file)?,
+                    groceries_project,
+                )?),
             );
         }
         let mut medias = HashMap::new();
@@ -151,6 +158,13 @@ impl AppState {
     pub fn todoist_for(&self, username: &str) -> Option<&Arc<Todoist>> {
         let name = self.config.users.get(username)?.todoist.as_ref()?;
         self.todoists.get(name)
+    }
+
+    pub fn groceries_only(&self, username: &str) -> bool {
+        self.config
+            .users
+            .get(username)
+            .is_some_and(|user| user.todoist_groceries_only)
     }
 
     pub fn media_for(&self, username: &str) -> Option<&Arc<Media>> {

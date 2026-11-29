@@ -276,8 +276,15 @@ class Repository(
     suspend fun closeTask(id: String) =
         enqueue(Kinds.TASK_CLOSE, buildJsonObject { put("taskId", id) }, id)
 
-    suspend fun addTask(text: String) =
-        enqueue(Kinds.TASK_ADD, buildJsonObject { put("text", text) }, null)
+    suspend fun addTask(text: String, groceries: Boolean = false) =
+        enqueue(
+            Kinds.TASK_ADD,
+            buildJsonObject {
+                put("text", text)
+                if (groceries) put("groceries", true)
+            },
+            null,
+        )
 
     /**
      * Upload queued actions in order. Returns false when it stopped on a transient failure (the

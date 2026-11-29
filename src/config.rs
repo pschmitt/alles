@@ -81,6 +81,8 @@ pub struct UserConfig {
     pub home_assistant_token_file: Option<PathBuf>,
     /// Name of the user's `[todoist.<name>]` account.
     pub todoist: Option<String>,
+    #[serde(default)]
+    pub todoist_groceries_only: bool,
     /// Name of the `[hermes.<name>]` endpoint the user chats with.
     pub hermes: Option<String>,
     /// Name of the `[media.<name>]` stack behind the user's TV tab.
@@ -163,6 +165,8 @@ pub struct TransmissionConfig {
 #[serde(deny_unknown_fields)]
 pub struct TodoistConfig {
     pub token_file: PathBuf,
+    pub groceries_project_id: Option<String>,
+    pub groceries_project_id_file: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -306,6 +310,12 @@ impl Config {
     }
 
     pub fn validate(&self) -> anyhow::Result<()> {
+        for (name, account) in &self.todoist {
+            if account.groceries_project_id.is_some() && account.groceries_project_id_file.is_some()
+            {
+                bail!("config: Todoist account {name} has two groceries project ID sources");
+            }
+        }
         if self.users.is_empty() {
             bail!("config: at least one user is required");
         }
@@ -347,6 +357,17 @@ impl Config {
                     .as_ref()
                     .is_some_and(|n| self.todoist.contains_key(n)),
             )?;
+            let groceries = user
+                .todoist
+                .as_ref()
+                .and_then(|account| self.todoist.get(account))
+                .is_some_and(|account| {
+                    account.groceries_project_id.is_some()
+                        || account.groceries_project_id_file.is_some()
+                });
+            if user.todoist_groceries_only && !groceries {
+                bail!("config: user {name} needs a Todoist groceries project");
+            }
             check(
                 "hermes",
                 user.hermes.as_ref(),

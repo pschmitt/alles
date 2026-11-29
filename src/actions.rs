@@ -44,6 +44,8 @@ pub enum Action {
     },
     TaskAdd {
         text: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        groceries: bool,
     },
     HomeToggle {
         #[serde(rename = "entityId")]
@@ -162,10 +164,10 @@ async fn run(state: &AppState, username: &str, action: &Action) -> Result<(), Ap
                 .find(|s| &s.id == shortcut_id)
                 .ok_or(ApiError::NotFound)?;
             match &shortcut.action {
-                ShortcutAction::TodoistQuickAdd { text } => todoist(state, username)?
-                    .quick_add(text)
-                    .await
-                    .map_err(|e| ApiError::Upstream("todoist", e)),
+                ShortcutAction::TodoistQuickAdd { text } => {
+                    crate::access::require(state, username, Tab::Tasks, Access::Write).await?;
+                    add_task(state, username, text, false).await
+                }
                 other => {
                     let (domain, service, data) = shortcut_call(other).ok_or(ApiError::NotFound)?;
                     home_assistant(state, username)?
@@ -195,19 +197,38 @@ async fn run(state: &AppState, username: &str, action: &Action) -> Result<(), Ap
                 .await
                 .map_err(|e| ApiError::Upstream("home_assistant", e))
         }
-        Action::TaskClose { task_id } => todoist(state, username)?
-            .close(task_id)
-            .await
-            .map_err(|e| ApiError::Upstream("todoist", e)),
-        Action::TaskReopen { task_id } => todoist(state, username)?
-            .reopen(task_id)
-            .await
-            .map_err(|e| ApiError::Upstream("todoist", e)),
-        Action::TaskAdd { text } => todoist(state, username)?
-            .quick_add(text)
-            .await
-            .map_err(|e| ApiError::Upstream("todoist", e)),
+        Action::TaskClose { task_id } | Action::TaskReopen { task_id } => {
+            let client = todoist(state, username)?;
+            let project = crate::tasks::restricted_project(state, username, client)?;
+            crate::tasks::require_task_project(client, task_id, project).await?;
+            let result = if matches!(action, Action::TaskClose { .. }) {
+                client.close(task_id).await
+            } else {
+                client.reopen(task_id).await
+            };
+            result.map_err(crate::tasks::upstream)
+        }
+        Action::TaskAdd { text, groceries } => add_task(state, username, text, *groceries).await,
     }
+}
+
+async fn add_task(state: &AppState, username: &str, text: &str, groceries: bool) -> ApiResult<()> {
+    let client = todoist(state, username)?;
+    let result = if groceries || state.groceries_only(username) {
+        let project = client
+            .groceries_project()
+            .ok_or(ApiError::NotConfigured("groceries"))?;
+        let text = text.trim();
+        if text.is_empty() || text.chars().count() > 500 {
+            return Err(ApiError::BadRequest(
+                "A grocery item needs a title of up to 500 characters.".into(),
+            ));
+        }
+        client.add_grocery(project, text).await
+    } else {
+        client.quick_add(text).await
+    };
+    result.map_err(crate::tasks::upstream)
 }
 
 fn todoist<'a>(

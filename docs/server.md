@@ -17,7 +17,7 @@ and the app never holds or chooses an upstream credential.
 | top level | `listen`, `public_url`, `database`, `timezone` |
 | `[oidc]` | Issuer, client id, `client_secret_file`, allowed native redirect URIs |
 | `[home_assistant.<set>]` | A Home Assistant connection: `url`, long-lived `token_file` |
-| `[todoist.<set>]` | A Todoist account: `token_file` |
+| `[todoist.<set>]` | A Todoist account with `token_file` and optional `groceries_project_id` |
 | `[hermes.<set>]` | An OpenAI-compatible endpoint: `base_url`, `api_key_file`, `model`, `briefing` |
 | `[media.<set>]` | A media stack for the TV tab: Jellyfin, Seerr, Sonarr, Radarr, Transmission and `headers_file`, see [tv.md](tv.md) |
 | `[users.<name>]` | Who may sign in (matched on `preferred_username`): `display_name`, optional `admin`, the `home_assistant`, `todoist`, `hermes` and `media` sets they use, `jellyfin_user`, `home_assistant_token_file` (a token of their own Home Assistant user), their `person` entity, `weather_entity`, `highlights`, extra `people` |
@@ -31,6 +31,19 @@ on the same Home Assistant set see each other's presence.
 
 Shortcut actions are `script`, `scene`, `toggle` (an `entity_id`), `service`
 (`domain`, `service`, `data`) and `todoist_quick_add` (`text`).
+
+## Shared groceries
+
+Set `groceries_project_id` to the Todoist project ID in the account's
+`[todoist.<set>]` table, or use `groceries_project_id_file` to read it
+from a runtime file. Point both users at that same account. The
+Groceries section shows open items regardless of when they are due.
+
+Set `todoist_groceries_only = true` in the user table of each person who
+should only access Groceries. Alles scopes task lists, direct task links,
+edits, comments, and completion to that project for those users. Their
+quick-adds also go to Groceries. The Tasks tab's read and write settings
+still apply.
 
 ## Profiles
 

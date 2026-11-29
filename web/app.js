@@ -958,30 +958,41 @@ function renderTasks(content) {
     content.append(empty("tasks", "Todoist is not connected.", "Ask the server operator to add a Todoist token for your account."));
     return;
   }
-  if (canWrite("tasks")) content.append(taskComposer());
-  else content.append(node("p", readOnlyText("tasks"), "muted"));
+  if (!canWrite("tasks")) content.append(node("p", readOnlyText("tasks"), "muted"));
+  if (Array.isArray(snapshot.groceries)) {
+    const groceries = snapshot.groceries.filter(task => !queued.has(task.id));
+    const section = taskSection("groceries", "Groceries", groceries);
+    if (canWrite("tasks")) section.insertBefore(taskComposer(true), section.children[1]);
+    if (!groceries.length) section.append(node("p", "No grocery items.", "muted"));
+    content.append(section);
+  }
+  if (canWrite("tasks") && !snapshot.groceriesOnly) content.append(taskComposer());
   const groups = [["overdue", "Overdue", open.filter(isOverdue)], ["today", "Today", open.filter(task => !isOverdue(task))]];
   for (const [id, heading, group] of groups) {
     if (!group.length) continue;
-    const section = node("section", null, "task-group");
-    section.dataset.group = id;
-    section.append(sectionTitle(heading, group.length));
-    const list = node("ul", null, "task-list");
-    for (const task of group) list.append(taskRow(task));
-    section.append(list);
-    content.append(section);
+    content.append(taskSection(id, heading, group));
   }
-  if (!open.length) content.append(empty("check", "All clear.", "Nothing is due today. Add a task above when something comes up."));
+  if (!snapshot.groceriesOnly && !open.length) content.append(empty("check", "All clear.", "Nothing is due today. Add a task above when something comes up."));
   if (openTaskId && !document.querySelector("dialog.task-sheet")) void taskSheet(openTaskId);
 }
 
-function taskComposer() {
+function taskSection(id, heading, tasks) {
+  const section = node("section", null, "task-group");
+  section.dataset.group = id;
+  section.append(sectionTitle(heading, tasks.length));
+  const list = node("ul", null, "task-list");
+  for (const task of tasks) list.append(taskRow(task));
+  section.append(list);
+  return section;
+}
+
+function taskComposer(groceries = false) {
   const form = node("form", null, "composer-line");
   const input = node("input");
-  input.setAttribute("aria-label", "New task");
-  input.placeholder = "Add a task, e.g. Call the plumber tomorrow at 10";
+  input.setAttribute("aria-label", groceries ? "New grocery item" : "New task");
+  input.placeholder = groceries ? "Add a grocery item" : "Add a task, e.g. Call the plumber tomorrow at 10";
   input.required = true;
-  input.maxLength = 2000;
+  input.maxLength = groceries ? 500 : 2000;
   input.enterKeyHint = "done";
   const submit = node("button", null, "button primary");
   submit.append(icon("plus"), document.createTextNode("Add"));
@@ -990,7 +1001,7 @@ function taskComposer() {
     event.preventDefault();
     const value = input.value.trim();
     if (!value) return;
-    enqueue("task_add", {text: value});
+    enqueue("task_add", groceries ? {text: value, groceries: true} : {text: value});
     input.value = "";
   };
   return form;
@@ -1097,7 +1108,7 @@ async function taskSheet(id) {
   try {
     detail = await json(`/tasks/${encodeURIComponent(id)}`);
   } catch (error) {
-    const cached = snapshot?.tasks.find(task => task.id === id);
+    const cached = [...(snapshot?.tasks ?? []), ...(snapshot?.groceries ?? [])].find(task => task.id === id);
     if (!cached) {
       body.replaceChildren(node("h2", "Task"), error.status === 404
         ? empty("tasks", "This task is gone.", "It was completed or deleted in Todoist.")
@@ -3271,7 +3282,7 @@ function paletteItems(query) {
   }
 
   const closing = queuedTaskIds();
-  for (const task of snapshot?.tasks ?? []) {
+  for (const task of [...(snapshot?.tasks ?? []), ...(snapshot?.groceries ?? [])]) {
     if (closing.has(task.id)) continue;
     add("task", {icon: "tasks", title: task.content, sub: [dueLabel(task.due), ...(task.labels ?? []).map(label => `@${label}`), task.commentCount ? `${task.commentCount} comments` : ""].filter(Boolean).join(" · "),
       kw: task.description ?? "", priority: task.priority, overdue: isOverdue(task),

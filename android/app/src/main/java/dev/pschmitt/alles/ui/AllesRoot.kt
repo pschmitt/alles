@@ -381,7 +381,9 @@ private fun Main(
                         openTaskId = openTaskId,
                         onOpenTask = { openTaskId = it },
                         onComplete = closeTask,
-                        onAdd = { if (!denied("tasks")) scope.launch { repository.addTask(it) } },
+                        onAdd = { text, groceries ->
+                            if (!denied("tasks")) scope.launch { repository.addTask(text, groceries) }
+                        },
                         onMessage = { scope.launch { snackbar.showSnackbar(it) } },
                         onChanged = { scope.launch { repository.refresh() } },
                         readOnly = snapshot.readOnly("tasks"),

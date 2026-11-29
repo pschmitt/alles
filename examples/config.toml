@@ -19,6 +19,7 @@ token_file = "/run/secrets/alles/home-assistant-token"
 
 [todoist.alice]
 token_file = "/run/secrets/alles/todoist/alice"
+# groceries_project_id = "TodoistProjectId"
 
 [hermes.agent]
 base_url = "http://127.0.0.1:8642/v1"
@@ -51,6 +52,8 @@ highlights = [
 
 [users.bob]
 display_name = "Bob"
+# todoist = "alice"
+# todoist_groceries_only = true
 home_assistant = "home"
 hermes = "agent"
 person = "person.bob"

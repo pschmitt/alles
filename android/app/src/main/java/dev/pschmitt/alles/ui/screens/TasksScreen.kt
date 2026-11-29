@@ -69,12 +69,14 @@ fun TasksScreen(
     openTaskId: String?,
     onOpenTask: (String?) -> Unit,
     onComplete: (String) -> Unit,
-    onAdd: (String) -> Unit,
+    onAdd: (String, Boolean) -> Unit,
     onMessage: (String) -> Unit,
     onChanged: () -> Unit,
     readOnly: Boolean = false,
 ) {
     val tasks = state.snapshot?.tasks.orEmpty()
+    val groceries = state.snapshot?.groceries
+    val groceriesOnly = state.snapshot?.groceriesOnly == true
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     fun update(task: Task, change: dev.pschmitt.alles.net.TaskUpdate) {
@@ -145,7 +147,7 @@ fun TasksScreen(
     openTaskId?.let { id ->
         TaskDetailSheet(
             id = id,
-            cached = tasks.firstOrNull { it.id == id },
+            cached = (tasks + groceries.orEmpty()).firstOrNull { it.id == id },
             api = api,
             onComplete = onComplete,
             onDismiss = { onOpenTask(null) },
@@ -174,19 +176,21 @@ fun TasksScreen(
                         SectionLabel("Todoist")
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "Today",
+                            if (groceriesOnly) "Tasks" else "Today",
                             style = MaterialTheme.typography.displayMedium,
                             color = Alles.Text,
                         )
                     }
-                    Text(
-                        "$done/${tasks.size}",
-                        style = MaterialTheme.typography.displayMedium,
-                        color = Alles.Outline,
-                    )
+                    if (!groceriesOnly)
+                        Text(
+                            "$done/${tasks.size}",
+                            style = MaterialTheme.typography.displayMedium,
+                            color = Alles.Outline,
+                        )
                 }
                 Spacer(Modifier.height(18.dp))
-                Progress(if (tasks.isEmpty()) 0f else done.toFloat() / tasks.size)
+                if (!groceriesOnly)
+                    Progress(if (tasks.isEmpty()) 0f else done.toFloat() / tasks.size)
             }
             if (readOnly) {
                 item {
@@ -205,6 +209,36 @@ fun TasksScreen(
                         style = MaterialTheme.typography.bodyLarge,
                         color = Alles.Muted,
                         modifier = Modifier.padding(top = 24.dp),
+                    )
+                }
+            }
+            if (groceries != null) {
+                item {
+                    SectionLabel(
+                        "Groceries",
+                        modifier = Modifier.padding(top = 16.dp, bottom = 2.dp),
+                    )
+                }
+                if (!readOnly) {
+                    item {
+                        QuickAdd(
+                            onSubmit = { onAdd(it, true) },
+                            placeholder = "Add a grocery item",
+                            maxLength = 500,
+                        )
+                    }
+                }
+                if (groceries.isEmpty()) {
+                    item { Text("No grocery items.", color = Alles.Muted) }
+                }
+                items(groceries, key = { it.id }) {
+                    TaskRow(
+                        it,
+                        it.id in state.pendingTaskIds,
+                        false,
+                        onComplete,
+                        onOpenTask,
+                        menuFor(it),
                     )
                 }
             }
@@ -242,7 +276,11 @@ fun TasksScreen(
                     )
                 }
             }
-            if (tasks.isEmpty() && state.snapshot?.user?.connectors?.todoist == true) {
+            if (
+                !groceriesOnly &&
+                    tasks.isEmpty() &&
+                    state.snapshot?.user?.connectors?.todoist == true
+            ) {
                 item {
                     Text(
                         "Nothing due. Enjoy it.",
@@ -254,12 +292,10 @@ fun TasksScreen(
             }
         }
 
-        if (readOnly) {
-            // Nothing to add to: the read-only text above says why.
-        } else if (adding) {
+        if (!readOnly && !groceriesOnly && adding) {
             QuickAdd(
                 onSubmit = {
-                    onAdd(it)
+                    onAdd(it, false)
                     adding = false
                 },
                 modifier =
@@ -268,7 +304,7 @@ fun TasksScreen(
                         .imePadding()
                         .padding(start = 20.dp, end = 20.dp, bottom = 100.dp),
             )
-        } else {
+        } else if (!readOnly && !groceriesOnly) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier =
@@ -391,17 +427,31 @@ private fun TaskRow(
 }
 
 @Composable
-private fun QuickAdd(onSubmit: (String) -> Unit, modifier: Modifier = Modifier) {
+private fun QuickAdd(
+    onSubmit: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    placeholder: String = "Buy filters tomorrow 9am #Home",
+    maxLength: Int = 2000,
+) {
     var text by rememberSaveable { mutableStateOf("") }
+    fun submit() {
+        if (text.isBlank()) return
+        onSubmit(text.trim())
+        text = ""
+    }
     OutlinedTextField(
         value = text,
-        onValueChange = { text = it },
-        placeholder = { Text("Buy filters tomorrow 9am #Home") },
+        onValueChange = { if (it.length <= maxLength) text = it },
+        placeholder = { Text(placeholder) },
+        trailingIcon = {
+            androidx.compose.material3.IconButton(onClick = ::submit, enabled = text.isNotBlank()) {
+                Icon(Icons.Rounded.Add, contentDescription = "Add")
+            }
+        },
         singleLine = true,
         shape = RoundedCornerShape(28.dp),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-        keyboardActions =
-            KeyboardActions(onDone = { if (text.isNotBlank()) onSubmit(text.trim()) }),
+        keyboardActions = KeyboardActions(onDone = { submit() }),
         colors =
             OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = Alles.Surface,
