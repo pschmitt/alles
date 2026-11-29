@@ -204,7 +204,7 @@ internal fun NotificationTargetPicker(
         (platformTargets + individual).firstOrNull { it.id == selected }
             ?: DeviceTarget(selected, "Device unavailable")
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("Send to", style = MaterialTheme.typography.labelLarge)
+        Text("Send to", color = Alles.Text, style = MaterialTheme.typography.labelLarge)
         Box {
             OutlinedButton(
                 onClick = { expanded = true },
@@ -220,7 +220,14 @@ internal fun NotificationTargetPicker(
                     expanded = false
                 }
                 platformTargets.forEach { target ->
-                    DeviceTargetItem(target, target.id == selected) { select(target) }
+                    val available = target.id.isEmpty() || devices.any { it.type == target.id }
+                    DeviceTargetItem(
+                        if (available) target else target.copy(detail = "No registered devices"),
+                        target.id == selected,
+                        enabled = available,
+                    ) {
+                        select(target)
+                    }
                 }
                 if (individual.isNotEmpty()) {
                     Text(
@@ -239,9 +246,15 @@ internal fun NotificationTargetPicker(
 }
 
 @Composable
-private fun DeviceTargetItem(target: DeviceTarget, selected: Boolean, onClick: () -> Unit) {
+private fun DeviceTargetItem(
+    target: DeviceTarget,
+    selected: Boolean,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
     DropdownMenuItem(
         text = { DeviceTargetContent(target) },
+        enabled = enabled,
         trailingIcon = { if (selected) Icon(Icons.Rounded.Check, "Selected", tint = Alles.Lime) },
         onClick = onClick,
     )

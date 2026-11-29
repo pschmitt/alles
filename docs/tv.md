@@ -40,9 +40,9 @@ link for that file and checks that the issuing session is still valid.
 Select a Transmission download for transfer rates, progress, errors, and
 its file list. TV write access enables Pause or Resume and removal, with
 a separate confirmation for deleting the files. Select a Seerr request for
-its status, availability, requested seasons, and synopsis. **Remove request**
-is available in the list and details with TV write access. You can remove
-your own pending requests. Removing a request in another state also requires
+its status, availability, requested seasons, and synopsis. With TV write access,
+choose **Remove request** in the details and confirm. You can remove your own
+pending requests. Removing a request in another state also requires
 Seerr's Manage Requests or Admin permission.
 
 ## Playing

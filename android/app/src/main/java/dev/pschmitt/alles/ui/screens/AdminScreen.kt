@@ -67,6 +67,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import dev.pschmitt.alles.data.SessionStore
 import dev.pschmitt.alles.net.AdminNotify
 import dev.pschmitt.alles.net.AllesApi
+import dev.pschmitt.alles.net.ApiException
 import dev.pschmitt.alles.net.NotificationDevice
 import dev.pschmitt.alles.net.Profile
 import dev.pschmitt.alles.net.Recipient
@@ -218,19 +219,6 @@ fun AdminScreen(
                 )
             }
             item {
-                Panel(Icons.Rounded.GroupWork, Alles.Coral, "Impersonate a user") {
-                    Text("Open Alles as another user on this device.", color = Alles.Muted)
-                    recipients
-                        .orEmpty()
-                        .filter { it.username != me && !it.admin }
-                        .forEach { recipient ->
-                            TextButton(onClick = { impersonateTarget = recipient }) {
-                                Text("Impersonate ${recipient.displayName}")
-                            }
-                        }
-                }
-            }
-            item {
                 Panel(Icons.Rounded.Notifications, Alles.Sky, "Send a notification") {
                     Text(
                         "Sends to all of the recipient’s devices by default.",
@@ -284,7 +272,9 @@ fun AdminScreen(
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
-                                onMessage("Couldn't send: ${e.message}")
+                                onMessage(
+                                    "Couldn't send: ${(e as? ApiException)?.readable ?: e.message}"
+                                )
                             } finally {
                                 sending = false
                             }
@@ -357,6 +347,19 @@ fun AdminScreen(
                             Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, tint = Alles.Muted)
                         }
                     }
+                }
+            }
+            item {
+                Panel(Icons.Rounded.GroupWork, Alles.Coral, "Impersonate a user") {
+                    Text("Open Alles as another user on this device.", color = Alles.Muted)
+                    recipients
+                        .orEmpty()
+                        .filter { it.username != me && !it.admin }
+                        .forEach { recipient ->
+                            TextButton(onClick = { impersonateTarget = recipient }) {
+                                Text("Impersonate ${recipient.displayName}")
+                            }
+                        }
                 }
             }
         }
@@ -510,7 +513,7 @@ private fun RecipientPicker(
     var expanded by remember { mutableStateOf(false) }
     val recipient = recipients.firstOrNull { it.username == selected }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("Recipient", style = MaterialTheme.typography.labelLarge)
+        Text("Recipient", color = Alles.Text, style = MaterialTheme.typography.labelLarge)
         Box {
             OutlinedButton(
                 onClick = { expanded = true },

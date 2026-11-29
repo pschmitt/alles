@@ -182,6 +182,8 @@ Set `admin = true` in the intended account's table in the server-owned users
 file to grant admin access. Admin access defaults to off and is checked on
 every admin API request. The Admin tab can send notifications and request a
 location from an Alles user. It remembers the last recipient you picked.
+**Send to** lists the selected recipient’s devices. Platform options without
+a registered device are disabled.
 **Manage apps** opens a person's Home Assistant tiles and phone settings in the same
 editors you use for your own, and **Access**, where you set each of their
 tabs to Off, Read only or Read & write; Alles for Android has the same Admin
@@ -197,8 +199,9 @@ locally. Location coordinates stay out of push payloads and live events.
 
 ## Impersonation
 
-In **Admin**, choose **Impersonate a user**, select a non-admin user, and confirm. Web and Android show an **Impersonating**
-banner across the app. Changes you make apply to the account shown in the
+At the bottom of **Admin**, choose **Impersonate a user**, select a non-admin
+user, and confirm. Web and Android show an **Impersonating** banner across
+the app. Changes you make apply to the account shown in the
 banner. Use **Stop impersonating** to return to your own account. A session
 expires after one hour. Android also ends the session if the app process
 stops. The session does not register your device for the other user's push

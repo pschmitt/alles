@@ -3997,9 +3997,6 @@ function drawTv(body, data) {
       const badge = node("span", item.status === "approved" || item.status === "completed" ? availabilityLabels[item.availability] : requestLabels[item.status], "badge");
       badge.dataset.status = item.availability === "available" ? "shared" : ["declined", "failed"].includes(item.status) ? item.status : "pending";
       row.append(text, badge);
-      if (item.canRemove && canWrite("tv")) {
-        row.append(iconButton("trash", `Remove request for ${item.title}`, () => run(() => removeTvRequest(item))));
-      }
       text.replaceChild(tvDetailLink("requests", item.id, item.title), text.firstChild);
       attachMenu(row, () => [{label: "Open in Seerr", icon: "external", run: () => openExternal(item.url)}], item.title);
       list.append(row);
@@ -4117,7 +4114,7 @@ function tvAction(label, image, action, primary = false) {
 async function removeTvRequest(item, dialog) {
   if (!await confirmDialog("Remove this request?", item.title, "Remove request")) return;
   await api(`/tv/requests/${item.id}`, {method: "DELETE"});
-  if (dialog?.open) {
+  if (dialog.open) {
     if (dialog.dataset.route === location.pathname) setRoute("/tv", true);
     dialog.close();
   }
@@ -4882,6 +4879,7 @@ function adminChoicePicker(fieldLabel, mark, {unavailable, groupAt, groupTitle, 
       }
       const row = node("button", null, "device-choice");
       row.type = "button";
+      row.disabled = Boolean(item.disabled);
       row.tabIndex = -1;
       row.dataset.device = item.id;
       row.setAttribute("role", "menuitemradio");
@@ -4902,7 +4900,7 @@ function adminChoicePicker(fieldLabel, mark, {unavailable, groupAt, groupTitle, 
       if (focused === item.id) row.focus();
     });
   };
-  const rows = () => [...menu.querySelectorAll(".device-choice")];
+  const rows = () => [...menu.querySelectorAll(".device-choice:enabled")];
   const position = () => {
     const bounds = trigger.getBoundingClientRect();
     const below = innerHeight - bounds.bottom;
@@ -4977,10 +4975,14 @@ function notificationDevicePicker() {
   const picker = adminChoicePicker("Send to", item => notificationDeviceIcon(item.brand), {
     unavailable: "Device unavailable", groupAt: notificationPlatforms.length, groupTitle: "Individual devices",
   });
-  picker.update(notificationPlatforms);
+  const platformsFor = devices => notificationPlatforms.map(platform =>
+    !platform.id || devices.some(device => device.type === platform.id)
+      ? platform
+      : {...platform, disabled: true, detail: "No registered devices"});
+  picker.update(platformsFor([]));
   return {
     ...picker,
-    update: (devices, selection) => picker.update([...notificationPlatforms, ...devices.map(device => {
+    update: (devices, selection) => picker.update([...platformsFor(devices), ...devices.map(device => {
       const seen = new Date(device.lastSeenAt).toLocaleString(undefined, {dateStyle: "short", timeStyle: "short"});
       return {
         id: device.id,

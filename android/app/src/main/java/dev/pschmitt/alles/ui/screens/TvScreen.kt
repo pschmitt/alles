@@ -39,7 +39,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -639,12 +638,7 @@ fun TvScreen(
         if (requests.isNotEmpty()) {
             item { Heading("Your requests", requests.size) }
             items(requests, key = { "request-${it.id}" }) { item ->
-                RequestRow(
-                    item = item,
-                    onDetails = { selectedDetail = "requests/${item.id}" },
-                    onRemove = if (write && item.canRemove) ({ requestToRemove = item }) else null,
-                    removeEnabled = state.online && !removingRequest,
-                )
+                RequestRow(item) { selectedDetail = "requests/${item.id}" }
             }
         }
 
@@ -1399,12 +1393,7 @@ private fun MediaRow(
 }
 
 @Composable
-private fun RequestRow(
-    item: TvRequest,
-    onDetails: () -> Unit,
-    onRemove: (() -> Unit)?,
-    removeEnabled: Boolean,
-) {
+private fun RequestRow(item: TvRequest, onDetails: () -> Unit) {
     val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
     ItemMenu(
@@ -1436,17 +1425,7 @@ private fun RequestRow(
                 item.requestedAt?.let { "requested ${shortDate(it)}" },
             )
             .joinToString(" · "),
-        {
-            StatusBadge(label, tone)
-            if (onRemove != null) {
-                IconButton(onClick = onRemove, enabled = removeEnabled) {
-                    Icon(
-                        Icons.Rounded.Delete,
-                        contentDescription = "Remove request for ${item.title}",
-                    )
-                }
-            }
-        },
+        { StatusBadge(label, tone) },
         Modifier.pressable(
             onClick = onDetails,
             label = item.title,
