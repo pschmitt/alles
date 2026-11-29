@@ -13,12 +13,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -60,11 +60,13 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.pschmitt.alles.data.AppState
@@ -130,6 +132,7 @@ fun TasksScreen(
     val itemSections =
         rootItems.flatMap { (section, items) -> items.map { it.id to section } }.toMap()
     val listState = rememberLazyListState()
+    val rtl by rememberUpdatedState(LocalLayoutDirection.current == LayoutDirection.Rtl)
     var draggingId by remember { mutableStateOf<String?>(null) }
     var dragY by remember { mutableStateOf(0f) }
     var previewOffset by remember { mutableStateOf(IntOffset.Zero) }
@@ -319,9 +322,7 @@ fun TasksScreen(
                                 pass = PointerEventPass.Initial,
                             )
                         val x = initial.position.x
-                        val start =
-                            if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Ltr) x
-                            else size.width - x
+                        val start = if (rtl) size.width - x else x
                         if (start < checkEnd || start > size.width - contentMargin)
                             return@awaitEachGesture
                         val item =
@@ -544,7 +545,7 @@ fun TasksScreen(
                 modifier =
                     Modifier.statusBarsPadding()
                         .padding(horizontal = 20.dp)
-                        .offset { previewOffset }
+                        .absoluteOffset { previewOffset }
                         .shadow(12.dp, RoundedCornerShape(22.dp))
                         .clearAndSetSemantics {},
                 preview = true,
