@@ -183,15 +183,15 @@ fun TodayScreen(
                 .firstOrNull { it.kind == HomeCardKind.Shortcut && it.id == tile.id }
                 ?.let { section to it }
         }
-        var resize by remember { mutableStateOf<Pair<Boolean, Boolean>?>(null) }
+        var resize by remember { mutableStateOf<Pair<TileSize, Boolean>?>(null) }
         TileEditorSheet(
             user = profile.username,
             tile = tile,
             admin = snapshot?.user?.admin == true,
             api = api,
             onDismiss = { tileEditing = null },
-            homeSize = placed?.let { (section, card) -> card.compactIn(section) to card.wide },
-            onHomeSize = { compact, wide -> resize = compact to wide },
+            homeSize = placed?.let { (section, card) -> card.sizeIn(section) to card.wide },
+            onHomeSize = { size, wide -> resize = size to wide },
             onSave = { next ->
                 scope.launch {
                     try {
@@ -206,7 +206,7 @@ fun TodayScreen(
                                         },
                                 ),
                             )
-                        resize?.let { (compact, wide) ->
+                        resize?.let { (size, wide) ->
                             val sections = layout.orEmpty()
                             api.saveProfile(
                                 profile.username,
@@ -221,11 +221,9 @@ fun TodayScreen(
                                                         else
                                                             card.copy(
                                                                 size =
-                                                                    (if (compact) TileSize.Compact
-                                                                        else TileSize.Regular)
-                                                                        .takeIf {
-                                                                            it != section.size
-                                                                        },
+                                                                    size.takeIf {
+                                                                        it != section.size
+                                                                    },
                                                                 wide = wide,
                                                             )
                                                     }
@@ -285,8 +283,41 @@ fun TodayScreen(
     }
     // A Home tile; [live] tiles act on taps, the editor's are only pictures.
     @Composable
-    fun HomeCard(card: HomeLayoutCard, compact: Boolean, live: Boolean) {
+    fun HomeCard(card: HomeLayoutCard, size: TileSize, live: Boolean) {
         val snap = snapshot ?: return
+        val compact = size != TileSize.Regular
+        if (size == TileSize.Mini) {
+            val (glyph, slot) = snap.cardGlyph(card)
+            MiniTile(
+                glyph = glyph,
+                slot = slot,
+                label = snap.cardTitle(card) ?: "Tile",
+                onClick =
+                    if (!live) ({})
+                    else
+                        when (card.kind) {
+                            HomeCardKind.Shortcut -> ({ onShortcut(card.id) })
+                            HomeCardKind.Bookmark -> ({
+                                    snap.bookmarks
+                                        .find { it.id == card.id }
+                                        ?.let { openBookmark(context, it, onMessage) } ?: Unit
+                                })
+                            HomeCardKind.Overview ->
+                                when (card.id) {
+                                    "weather" -> ({ showingWeather = true })
+                                    "tasks",
+                                    "overdue",
+                                    "groceries" -> onOpenTasks
+                                    else -> ({})
+                                }
+                            else -> ({})
+                        },
+                onLongClick =
+                    if (live && card.kind == HomeCardKind.Shortcut) ({ openControls(card.id) })
+                    else null,
+            )
+            return
+        }
         when (card.kind) {
             HomeCardKind.Overview ->
                 OverviewCard.entries
@@ -366,7 +397,7 @@ fun TodayScreen(
             },
             onMessage = onMessage,
             cardAvailable = ::cardAvailable,
-            card = { card, compact -> HomeCard(card, compact, live = false) },
+            card = { card, size -> HomeCard(card, size, live = false) },
             panel = { kind ->
                 when (kind) {
                     HomeSectionKind.Briefing -> Briefing(snapshot, null)
@@ -709,8 +740,8 @@ fun TodayScreen(
                                     color = Alles.Text,
                                 )
                             }
-                            HomeTileGrid(placedCards, group) { card, compact ->
-                                HomeCard(card, compact, live = true)
+                            HomeTileGrid(placedCards, group) { card, size ->
+                                HomeCard(card, size, live = true)
                             }
                         }
                     }
@@ -1404,3 +1435,32 @@ private fun forecastTime(datetime: String, pattern: String): String =
                 .format(java.time.format.DateTimeFormatter.ofPattern(pattern))
         }
         .getOrDefault("")
+
+/** A mini tile: a square with the tile's icon; its name is for touch and screen readers. */
+@Composable
+private fun MiniTile(
+    glyph: ImageVector,
+    slot: String,
+    label: String,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)?,
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier =
+            Modifier.fillMaxSize()
+                .clip(RoundedCornerShape(20.dp))
+                .background(Alles.Surface)
+                .pressable(onClick = onClick, onLongClick = onLongClick, label = label),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier =
+                Modifier.size(40.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Alles.slot(slot).copy(alpha = 0.18f)),
+        ) {
+            Icon(glyph, null, tint = Alles.slot(slot), modifier = Modifier.size(22.dp))
+        }
+    }
+}

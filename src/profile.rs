@@ -190,6 +190,8 @@ enum TileSize {
     #[default]
     Regular,
     Compact,
+    /// A square half of a compact tile: just the icon.
+    Mini,
 }
 
 impl TileSize {
@@ -1297,12 +1299,14 @@ mod tests {
         let mut layout: HomeLayout = serde_json::from_value(serde_json::json!([
             {"id":"tiles","kind":"cards","title":"","visible":true,"size":"compact","cards":[
                 {"kind":"overview","id":"weather","visible":true,"size":"regular","wide":true},
-                {"kind":"overview","id":"overdue","visible":true}
+                {"kind":"overview","id":"overdue","visible":true},
+                {"kind":"overview","id":"tasks","visible":true,"size":"mini"}
             ]}
         ]))
         .unwrap();
         assert!(layout.validate(&[], &[]).is_ok());
         let json = serde_json::to_value(&layout).unwrap();
+        assert_eq!(json[0]["cards"][2]["size"], "mini");
         assert_eq!(json[0]["cards"][0]["size"], "regular");
         assert_eq!(json[0]["cards"][0]["wide"], true);
         assert!(json[0]["cards"][1].get("size").is_none());

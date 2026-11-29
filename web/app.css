@@ -956,10 +956,6 @@ button.task-body:hover .task-content { color: var(--lime); }
 
 /* ---------- Player ---------- */
 .media-card.playable .art { cursor: pointer; }
-.play-badge { position: absolute; display: grid; place-items: center; width: 3rem; height: 3rem; border-radius: 50%; background: rgb(12 12 15 / .72); color: var(--lime); backdrop-filter: blur(8px); opacity: 0; transform: scale(.8); transition: opacity .25s, transform .35s var(--ease-spring); }
-.play-badge .icon { width: 1.35rem; height: 1.35rem; fill: currentColor; }
-.media-card.playable .media-poster:hover .play-badge, .media-card.playable .media-poster:focus-visible .play-badge { opacity: 1; transform: scale(1); }
-@media (hover: none) { .media-card.playable .play-badge { opacity: .9; transform: scale(.85); } }
 dialog.player { position: fixed; inset: 0; z-index: 40; width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: #000; color: var(--text); overflow: hidden; outline: none; }
 html.player-open, html.player-open body { overflow: hidden; }
 .player-stage { position: relative; width: 100%; height: 100%; display: grid; place-items: center; }
@@ -1127,12 +1123,18 @@ video::cue { font: 500 clamp(1rem, 2.6vw, 1.6rem)/1.35 var(--body); color: #fff;
    (so two small tiles stack beside a large one), a wide one spans two columns.
    Tiles stay in their order; none jumps ahead to fill a gap. */
 .home-layout-cards, .home-edit-cards {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr));
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 5.1rem), 1fr));
   grid-auto-rows: 4.5rem; gap: .75rem;
 }
-:is(.home-layout-cards, .home-edit-cards) > * { grid-row: span 2; min-height: 0; height: 100%; }
+/* In grid units: mini one, small two across, large two across and two down, wide four across. */
+:is(.home-layout-cards, .home-edit-cards) > * { grid-column: span 2; grid-row: span 2; min-height: 0; height: 100%; }
 :is(.home-layout-cards, .home-edit-cards) > .is-compact { grid-row: span 1; }
-:is(.home-layout-cards, .home-edit-cards) > .is-wide { grid-column: span 2; }
+:is(.home-layout-cards, .home-edit-cards) > .is-wide { grid-column: span 4; }
+:is(.home-layout-cards, .home-edit-cards) > .is-mini { grid-column: span 1; }
+/* Mini: just the icon, centred. */
+:is(.shortcut, .tile).is-mini, .is-mini > :is(.shortcut, .tile) { flex-direction: row !important; align-items: center !important; justify-content: center !important; padding: 0 !important; gap: 0 !important; }
+:is(.shortcut, .tile).is-mini > :not(.glyph):not(svg.icon), .is-mini > :is(.shortcut, .tile) > :not(.glyph):not(svg.icon) { display: none !important; }
+.home-edit-card.is-mini .home-edit-card-note { display: none; }
 
 /* ---------- Editing Home in place ---------- */
 .today-toolbar-end { display: flex; align-items: center; gap: .75rem; }
@@ -1270,7 +1272,7 @@ video::cue { font: 500 clamp(1rem, 2.6vw, 1.6rem)/1.35 var(--body); color: #fff;
 
 @media (max-width: 860px) {
   .home-edit-section { padding-inline: .6rem; }
-  .home-layout-cards, .home-edit-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
+  .home-layout-cards, .home-edit-cards { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .6rem; }
   .home-edit-hint { font-size: .85rem; }
   .today-toolbar-end .home-edit-status { font-size: .8rem; }
 }

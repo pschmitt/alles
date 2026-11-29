@@ -62,6 +62,7 @@ import dev.pschmitt.alles.net.Profile
 import dev.pschmitt.alles.net.ProfileSettings
 import dev.pschmitt.alles.net.ProfileUpdate
 import dev.pschmitt.alles.net.Tile
+import dev.pschmitt.alles.net.TileSize
 import dev.pschmitt.alles.ui.screens.SizeGlyph
 import dev.pschmitt.alles.ui.screens.TileSizes
 import dev.pschmitt.alles.ui.theme.Alles
@@ -362,10 +363,10 @@ internal fun TileEditorSheet(
     onDismiss: () -> Unit,
     onSave: (Tile) -> Unit,
     onDelete: (() -> Unit)?,
-    /** Its size on Home as (compact, wide), where it is placed; null hides the choice. */
-    homeSize: Pair<Boolean, Boolean>? = null,
+    /** Its size on Home as (size, wide), where it is placed; null hides the choice. */
+    homeSize: Pair<TileSize, Boolean>? = null,
     /** Called before [onSave] when the size changed. */
-    onHomeSize: (compact: Boolean, wide: Boolean) -> Unit = { _, _ -> },
+    onHomeSize: (size: TileSize, wide: Boolean) -> Unit = { _, _ -> },
 ) {
     var size by remember { mutableStateOf(homeSize) }
     val locked =
@@ -605,15 +606,14 @@ internal fun TileEditorSheet(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     TileSizes.forEach { option ->
-                        val chosen =
-                            option.compact == current.first && option.wide == current.second
+                        val chosen = option.size == current.first && option.wide == current.second
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier =
                                 Modifier.clip(RoundedCornerShape(20.dp))
                                     .background(if (chosen) Alles.Lime else Alles.SurfaceHigh)
                                     .pressable(
-                                        onClick = { size = option.compact to option.wide },
+                                        onClick = { size = option.size to option.wide },
                                         label = option.label,
                                     )
                                     .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -707,8 +707,8 @@ internal fun TileEditorSheet(
                                         else -> {
                                             size
                                                 ?.takeIf { it != homeSize }
-                                                ?.let { (compact, wide) ->
-                                                    onHomeSize(compact, wide)
+                                                ?.let { (chosen, wide) ->
+                                                    onHomeSize(chosen, wide)
                                                 }
                                             onSave(
                                                 Tile(

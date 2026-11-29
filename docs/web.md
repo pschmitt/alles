@@ -67,8 +67,9 @@ choose **Done** when you are finished.
 - **Rename**: tap a section's name and type. An empty name keeps the default.
 - **Everything is a tile**: the greeting and Next up too, so each can be
   moved, resized, removed and added back with **Add tile**.
-- **Size**: the resize badge in a tile's corner makes it small or large, one
-  column wide or two; the tile editor's **Size on Home** does the same outside
+- **Size**: the resize badge in a tile's corner makes it mini (a square with
+  just its icon), small or large, and small or large tiles one column wide or
+  two; the tile editor's **Size on Home** does the same outside
   edit mode. Two small tiles stack beside a large one. The grid button
   next to a section's name makes all its tiles large or small. Quick actions
   and Around the house start with small tiles.

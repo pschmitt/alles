@@ -1186,7 +1186,6 @@ private fun MediaCard(
         subtitle = item.subtitle,
         image = art,
         wide = wide,
-        showPlay = playable,
         artworkLabel = if (playable) "Play ${item.title}" else "Open ${item.title} in Jellyfin",
         onArtwork = { if (playable) play() else openUrl(context, item.url) },
         onDetails = openDetails,
@@ -1202,7 +1201,6 @@ internal fun MediaCardLayout(
     subtitle: String?,
     image: String?,
     wide: Boolean,
-    showPlay: Boolean,
     artworkLabel: String,
     onArtwork: () -> Unit,
     onDetails: () -> Unit,
@@ -1231,23 +1229,6 @@ internal fun MediaCardLayout(
                 title,
                 privateArtwork = privateArtwork,
             )
-            if (showPlay) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier =
-                        Modifier.align(Alignment.Center)
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(Alles.Ink.copy(alpha = 0.72f)),
-                ) {
-                    Icon(
-                        Icons.Rounded.PlayArrow,
-                        null,
-                        tint = Alles.Lime,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
-            }
             progress
                 ?.takeIf { it > 0 }
                 ?.let {

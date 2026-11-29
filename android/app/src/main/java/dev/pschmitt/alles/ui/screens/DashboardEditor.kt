@@ -97,6 +97,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -306,12 +307,54 @@ private fun Snapshot.normalizePanels(sections: List<HomeLayoutSection>): List<Ho
 }
 
 /** A section's tiles, two to a row, as Home shows them. */
-/** A tile's own size, else its section's. */
-internal fun HomeLayoutCard.compactIn(section: HomeLayoutSection?): Boolean =
-    (size ?: section?.size ?: TileSize.Regular) == TileSize.Compact
+/** A card's icon and colour slot, for the Add tile sheet and mini tiles. */
+internal fun Snapshot.cardGlyph(
+    card: HomeLayoutCard,
+    profile: Profile? = null,
+): Pair<ImageVector, String> =
+    when (card.kind) {
+        HomeCardKind.Overview ->
+            (OverviewCard.entries.firstOrNull { it.id == card.id }?.glyph ?: iconFor("bolt")) to
+                "sun"
+        HomeCardKind.Bookmark -> {
+            val kind =
+                profile?.bookmarks?.find { it.id == card.id }?.kind
+                    ?: bookmarks.find { it.id == card.id }?.kind
+            (if (kind == BookmarkKind.AndroidApp) Icons.Rounded.Apps
+            else Icons.AutoMirrored.Rounded.OpenInNew) to "sky"
+        }
+        HomeCardKind.Shortcut -> {
+            val icon =
+                profile?.shortcuts?.find { it.id == card.id }?.icon
+                    ?: shortcuts.find { it.id == card.id }?.icon
+            val color =
+                profile?.shortcuts?.find { it.id == card.id }?.color
+                    ?: shortcuts.find { it.id == card.id }?.color
+            iconFor(icon ?: "bolt") to (color ?: "lime")
+        }
+        HomeCardKind.Person -> Icons.Rounded.People to "lime"
+        HomeCardKind.Highlight ->
+            iconFor(briefing.highlights.find { it.entityId == card.id }?.icon ?: "bolt") to "sun"
+    }
 
-/** A cell of [TileGrid]: two columns or one, one row or two. */
-internal data class TileSpan(val wide: Boolean, val tall: Boolean)
+/** A tile's own size, else its section's. */
+internal fun HomeLayoutCard.sizeIn(section: HomeLayoutSection?): TileSize =
+    size ?: section?.size ?: TileSize.Regular
+
+/** Small and mini tiles both use the compact layout. */
+internal fun HomeLayoutCard.compactIn(section: HomeLayoutSection?): Boolean =
+    sizeIn(section) != TileSize.Regular
+
+/** A cell of [TileGrid] in grid units: four across, 70 dp rows. */
+internal data class TileSpan(val columns: Int, val rows: Int)
+
+/** Mini is one unit, small two across, large two across and two down; wide spans all four. */
+internal fun HomeLayoutCard.spanIn(section: HomeLayoutSection?): TileSpan =
+    when (sizeIn(section)) {
+        TileSize.Mini -> TileSpan(1, 1)
+        TileSize.Compact -> TileSpan(if (wide) 4 else 2, 1)
+        TileSize.Regular -> TileSpan(if (wide) 4 else 2, 2)
+    }
 
 internal val TileRow = 70.dp
 internal val TileGap = 10.dp
@@ -331,27 +374,28 @@ internal fun TileGrid(
         val gap = TileGap.roundToPx()
         val row = TileRow.roundToPx()
         val width = constraints.maxWidth
-        val column = (width - gap) / 2
+        val unit = (width - gap * (TILE_COLUMNS - 1)) / TILE_COLUMNS
         val cells = placeTiles(spans.take(measurables.size))
         val placeables = measurables.mapIndexed { index, measurable ->
-            val cell = cells.getOrNull(index) ?: TileCell(0, 0, TileSpan(false, false))
-            val w = if (cell.span.wide) width else column
-            val h = if (cell.span.tall) row * 2 + gap else row
+            val span = cells.getOrNull(index)?.span ?: TileSpan(2, 1)
+            val w =
+                if (span.columns >= TILE_COLUMNS) width
+                else span.columns * unit + (span.columns - 1) * gap
+            val h = span.rows * row + (span.rows - 1) * gap
             measurable.measure(Constraints.fixed(w, h))
         }
-        val rows = cells.maxOfOrNull { it.row + if (it.span.tall) 2 else 1 } ?: 0
+        val rows = cells.maxOfOrNull { it.row + it.span.rows } ?: 0
         val height = if (rows == 0) 0 else rows * row + (rows - 1) * gap
         layout(width, height) {
             placeables.forEachIndexed { index, placeable ->
                 val cell = cells.getOrNull(index) ?: return@forEachIndexed
-                placeable.place(
-                    if (cell.column == 0) 0 else width - column,
-                    cell.row * (row + gap),
-                )
+                placeable.place(cell.column * (unit + gap), cell.row * (row + gap))
             }
         }
     }
 }
+
+private const val TILE_COLUMNS = 4
 
 internal data class TileCell(val row: Int, val column: Int, val span: TileSpan)
 
@@ -362,12 +406,12 @@ internal fun placeTiles(spans: List<TileSpan>): List<TileCell> {
     var row = 0
     var column = 0
     for (span in spans) {
-        val width = if (span.wide) 2 else 1
-        val height = if (span.tall) 2 else 1
+        val width = span.columns.coerceIn(1, TILE_COLUMNS)
+        val height = span.rows.coerceAtLeast(1)
         fun cells() =
             (row until row + height).flatMap { r -> (column until column + width).map { r to it } }
         while (true) {
-            if (column + width > 2) {
+            if (column + width > TILE_COLUMNS) {
                 row++
                 column = 0
             } else if (cells().none { it in taken }) {
@@ -388,12 +432,12 @@ internal fun placeTiles(spans: List<TileSpan>): List<TileCell> {
 internal fun HomeTileGrid(
     cards: List<HomeLayoutCard>,
     section: HomeLayoutSection?,
-    card: @Composable (HomeLayoutCard, Boolean) -> Unit,
+    card: @Composable (HomeLayoutCard, TileSize) -> Unit,
 ) {
-    TileGrid(cards.map { TileSpan(it.wide, !it.compactIn(section)) }, Modifier.fillMaxWidth()) {
+    TileGrid(cards.map { it.spanIn(section) }, Modifier.fillMaxWidth()) {
         for (entry in cards) {
             key(entry.key) {
-                Box(propagateMinConstraints = true) { card(entry, entry.compactIn(section)) }
+                Box(propagateMinConstraints = true) { card(entry, entry.sizeIn(section)) }
             }
         }
     }
@@ -440,7 +484,7 @@ internal fun HomeEditMode(
     onDone: (Profile?) -> Unit,
     onMessage: (String) -> Unit,
     cardAvailable: (HomeLayoutCard) -> Boolean,
-    card: @Composable (HomeLayoutCard, Boolean) -> Unit,
+    card: @Composable (HomeLayoutCard, TileSize) -> Unit,
     panel: @Composable (HomeSectionKind) -> Unit,
 ) {
     val username = snapshot.user.username
@@ -1025,7 +1069,11 @@ internal fun HomeEditMode(
                         drag.card.compactIn(
                             draft.find { s -> s.cards.any { it.key == drag.card.key } }
                         )
-                    if (cardAvailable(drag.card)) card(drag.card, compact)
+                    val size =
+                        drag.card.sizeIn(
+                            draft.find { s -> s.cards.any { it.key == drag.card.key } }
+                        )
+                    if (cardAvailable(drag.card)) card(drag.card, size)
                     else MissingTile(snapshot.cardTitle(drag.card, profile), compact)
                 }
             }
@@ -1087,29 +1135,7 @@ internal fun HomeEditMode(
             sectionName = section.name,
             available = available,
             title = { snapshot.cardTitle(it, current).orEmpty() },
-            glyph = { card ->
-                when (card.kind) {
-                    HomeCardKind.Overview ->
-                        OverviewCard.entries.first { it.id == card.id }.glyph to "sun"
-                    HomeCardKind.Bookmark ->
-                        (if (
-                            current.bookmarks.find { it.id == card.id }?.kind ==
-                                BookmarkKind.AndroidApp
-                        )
-                            Icons.Rounded.Apps
-                        else Icons.AutoMirrored.Rounded.OpenInNew) to "sky"
-                    HomeCardKind.Shortcut -> {
-                        val tile = current.shortcuts.find { it.id == card.id }
-                        iconFor(tile?.icon ?: "bolt") to (tile?.color ?: "lime")
-                    }
-                    HomeCardKind.Person -> Icons.Rounded.People to "lime"
-                    HomeCardKind.Highlight ->
-                        iconFor(
-                            snapshot.briefing.highlights.find { it.entityId == card.id }?.icon
-                                ?: "bolt"
-                        ) to "sun"
-                }
-            },
+            glyph = { card -> snapshot.cardGlyph(card, current) },
             canCreate = canWriteHome && online,
             hasTiles = hasTiles,
             onDismiss = { adding = null },
@@ -1206,10 +1232,9 @@ internal fun HomeEditMode(
                 admin = snapshot.user.admin,
                 api = api,
                 onDismiss = { editing = null },
-                homeSize = placed?.let { (section, card) -> card.compactIn(section) to card.wide },
+                homeSize = placed?.let { (section, card) -> card.sizeIn(section) to card.wide },
                 // Part of the editor's draft, so undo covers it too.
-                onHomeSize = { compact, wide ->
-                    val size = if (compact) TileSize.Compact else TileSize.Regular
+                onHomeSize = { size, wide ->
                     update { sections ->
                         sections.map { section ->
                             section.copy(
@@ -1328,7 +1353,7 @@ private fun EditSection(
     onBadge: (String, Rect?) -> Unit,
     title: (HomeLayoutCard) -> String?,
     cardAvailable: (HomeLayoutCard) -> Boolean,
-    card: @Composable (HomeLayoutCard, Boolean) -> Unit,
+    card: @Composable (HomeLayoutCard, TileSize) -> Unit,
     panel: @Composable (HomeSectionKind) -> Unit,
 ) {
     val shape = RoundedCornerShape(26.dp)
@@ -1460,8 +1485,8 @@ private fun EditSection(
         Box(dim.fillMaxWidth().padding(horizontal = 6.dp).padding(top = 8.dp)) {
             val adding = section.kind == HomeSectionKind.Cards
             val spans =
-                section.cards.map { TileSpan(it.wide, !it.compactIn(section)) } +
-                    listOfNotNull(TileSpan(false, !compact).takeIf { adding })
+                section.cards.map { it.spanIn(section) } +
+                    listOfNotNull(TileSpan(2, if (compact) 1 else 2).takeIf { adding })
             TileGrid(spans, Modifier.fillMaxWidth().reportBounds(onGrid)) {
                 for (entry in section.cards) {
                     key(entry.key) {
@@ -1473,6 +1498,7 @@ private fun EditSection(
                             title = title(entry),
                             available = cardAvailable(entry),
                             compact = entry.compactIn(section),
+                            size = entry.sizeIn(section),
                             onRemove = { onRemoveCard(entry) },
                             onResize = { size, wide -> onResizeCard(entry, size, wide) },
                             onBounds = { onCard(entry.key, it) },
@@ -1539,12 +1565,13 @@ private fun EditCard(
     title: String?,
     available: Boolean,
     compact: Boolean,
+    size: TileSize,
     onRemove: () -> Unit,
     onResize: (TileSize, Boolean) -> Unit,
     onBounds: (Rect?) -> Unit,
     onBadge: (Rect?) -> Unit,
     onSizeBadge: (Rect?) -> Unit,
-    card: @Composable (HomeLayoutCard, Boolean) -> Unit,
+    card: @Composable (HomeLayoutCard, TileSize) -> Unit,
 ) {
     val shape = RoundedCornerShape(if (compact) 22.dp else 32.dp)
     val name = title ?: "Unavailable tile"
@@ -1578,7 +1605,7 @@ private fun EditCard(
             Modifier.fillMaxSize().alpha(if (lifted) 0f else if (entry.visible) 1f else .35f),
             propagateMinConstraints = true,
         ) {
-            if (available) card(entry, compact) else MissingTile(title, compact)
+            if (available) card(entry, size) else MissingTile(title, compact)
         }
         if (lifted) {
             Box(
@@ -1653,7 +1680,8 @@ private fun EditCard(
                 containerColor = Alles.SurfaceHigh,
             ) {
                 for (option in TileSizes) {
-                    val chosen = option.compact == compact && option.wide == entry.wide
+                    if (option.size == TileSize.Mini && !entry.canBeMini) continue
+                    val chosen = option.size == size && option.wide == entry.wide
                     DropdownMenuItem(
                         text = { Text(option.label) },
                         leadingIcon = {
@@ -1662,7 +1690,7 @@ private fun EditCard(
                         onClick = {
                             sizing = false
                             onResize(
-                                if (option.compact) TileSize.Compact else TileSize.Regular,
+                                option.size,
                                 option.wide,
                             )
                         },
@@ -1673,7 +1701,11 @@ private fun EditCard(
     }
 }
 
-internal data class TileSizeOption(val compact: Boolean, val wide: Boolean, val label: String)
+internal data class TileSizeOption(val size: TileSize, val wide: Boolean, val label: String)
+
+/** The greeting and Next up mean nothing as an icon alone. */
+internal val HomeLayoutCard.canBeMini: Boolean
+    get() = !(kind == HomeCardKind.Overview && id in setOf("briefing", "nextUp"))
 
 /** The size as a shape in a frame: a quarter, a half or all of it, as on the web. */
 @Composable
@@ -1695,10 +1727,12 @@ internal fun SizeGlyph(option: TileSizeOption, color: Color) {
             color,
             topLeft = Offset(inset, inset),
             size =
-                Size(
-                    if (option.wide) cell * 2 + gap else cell,
-                    if (option.compact) cell else cell * 2 + gap,
-                ),
+                when (option.size) {
+                    TileSize.Mini -> Size(cell * 0.6f, cell * 0.6f)
+                    TileSize.Compact -> Size(if (option.wide) cell * 2 + gap else cell, cell)
+                    TileSize.Regular ->
+                        Size(if (option.wide) cell * 2 + gap else cell, cell * 2 + gap)
+                },
             cornerRadius = CornerRadius(1.5.dp.toPx()),
         )
     }
@@ -1707,10 +1741,11 @@ internal fun SizeGlyph(option: TileSizeOption, color: Color) {
 /** The sizes a tile can take, as on the web. */
 internal val TileSizes =
     listOf(
-        TileSizeOption(compact = true, wide = false, "Small"),
-        TileSizeOption(compact = true, wide = true, "Small, wide"),
-        TileSizeOption(compact = false, wide = false, "Large"),
-        TileSizeOption(compact = false, wide = true, "Large, wide"),
+        TileSizeOption(TileSize.Mini, wide = false, "Mini"),
+        TileSizeOption(TileSize.Compact, wide = false, "Small"),
+        TileSizeOption(TileSize.Compact, wide = true, "Small, wide"),
+        TileSizeOption(TileSize.Regular, wide = false, "Large"),
+        TileSizeOption(TileSize.Regular, wide = true, "Large, wide"),
     )
 
 @Composable

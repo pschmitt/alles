@@ -290,7 +290,6 @@ private fun StashCard(
         subtitle = subtitle.ifEmpty { null },
         image = scene.thumbnail?.let(repository.api::absoluteUrl),
         wide = true,
-        showPlay = canPlay,
         artworkLabel = if (canPlay) "Play ${scene.title}" else "Details for ${scene.title}",
         onArtwork = if (canPlay) onPlay else onDetails,
         onDetails = onDetails,

@@ -83,6 +83,7 @@ const icons = {
   "tiles-small": "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
   "tiles-large": "M4 4h16v7H4zM4 13h16v7H4z",
   resize: "M15 4h5v5M9 20H4v-5M20 4l-6 6M4 20l6-6",
+  "size-mini": "M3 3h18v18H3zM8 8h2.5v2.5H8z",
   "size-small": "M3 3h18v18H3zM7 7h4v4H7z",
   "size-small-wide": "M3 3h18v18H3zM7 7h10v4H7z",
   "size-large": "M3 3h18v18H3zM7 7h4v10H7z",
@@ -1417,14 +1418,22 @@ function normalizeHomeLayout(sections) {
 /** A tile's own size, else its section's: "compact" or "regular". */
 const homeCardSize = (card, section) => card.size ?? section.size ?? "regular";
 
-/** Small tiles take one grid row, large ones two; a wide tile spans two columns. */
+/** Mini tiles are one grid unit, small ones two across, large ones two across and two down;
+    a wide tile spans four units. */
 function sizeHomeTile(element, card, section) {
-  element.classList.toggle("is-compact", homeCardSize(card, section) === "compact");
-  element.classList.toggle("is-wide", !!card.wide);
+  const size = homeCardSize(card, section);
+  element.classList.toggle("is-compact", size !== "regular");
+  element.classList.toggle("is-mini", size === "mini");
+  element.classList.toggle("is-wide", !!card.wide && size !== "mini");
+  if (size === "mini") element.title ||= homeCardTitle(card) ?? "";
   return element;
 }
 
+/** The greeting and Next up mean nothing as an icon alone. */
+const canBeMini = card => !(card.kind === "overview" && ["briefing", "nextUp"].includes(card.id));
+
 const homeTileSizes = [
+  {size: "mini", wide: false, label: "Mini"},
   {size: "compact", wide: false, label: "Small"},
   {size: "compact", wide: true, label: "Small, wide"},
   {size: "regular", wide: false, label: "Large"},
@@ -1937,9 +1946,9 @@ function homeEditCard(card, section, queued, queuedShortcuts) {
     event.stopPropagation();
     const box = resize.getBoundingClientRect();
     const current = homeCardSize(card, section);
-    contextMenu(box.left, box.bottom + 4, homeTileSizes.map(option => ({
+    contextMenu(box.left, box.bottom + 4, homeTileSizes.filter(option => option.size !== "mini" || canBeMini(card)).map(option => ({
       label: option.label,
-      icon: `size-${option.size === "compact" ? "small" : "large"}${option.wide ? "-wide" : ""}`,
+      icon: option.size === "mini" ? "size-mini" : `size-${option.size === "compact" ? "small" : "large"}${option.wide ? "-wide" : ""}`,
       checked: option.size === current && option.wide === !!card.wide,
       run: () => resizeHomeCard(card, section, option),
     })), name);
@@ -4399,12 +4408,7 @@ function mediaCardFrame(title, subtitle, image, shape, poster, details, canPlay,
   details.append(node("strong", title));
   if (subtitle) details.append(node("small", subtitle));
   card.append(details);
-  if (canPlay) {
-    card.classList.add("playable");
-    const badge = node("span", null, "play-badge");
-    badge.append(icon("play"));
-    art.append(badge);
-  }
+  if (canPlay) card.classList.add("playable");
   return card;
 }
 
@@ -5965,7 +5969,7 @@ function editTile({user, tile, admin, onSave, onDelete}) {
       choice.type = "button";
       choice.setAttribute("role", "radio");
       choice.setAttribute("aria-checked", String(option.size === size.size && option.wide === size.wide));
-      choice.append(icon(`size-${option.size === "compact" ? "small" : "large"}${option.wide ? "-wide" : ""}`), node("span", option.label));
+      choice.append(icon(option.size === "mini" ? "size-mini" : `size-${option.size === "compact" ? "small" : "large"}${option.wide ? "-wide" : ""}`), node("span", option.label));
       choice.onclick = () => { size = {size: option.size, wide: option.wide}; drawSizes(); };
       sizes.append(choice);
     }

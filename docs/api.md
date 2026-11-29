@@ -75,7 +75,8 @@ An explicitly saved `homeLayout` is an ordered list of
 `briefing`, `nextUp`, `quickActions`, `aroundTheHouse`, or `cards`. `size` is
 `compact` for small tiles; it is left out for regular ones. Each card is a
 `{kind, id, visible, size?, wide?}` object: `size` (`compact` or `regular`)
-overrides the section's size for that tile, and `wide: true` makes it span two
+overrides the section's size for that tile (`mini` is a square half of a
+compact tile, showing only the icon), and `wide: true` makes it span two
 columns. Card kinds are `bookmark`, `shortcut`,
 `overview`, `person`, and `highlight`. For an overview card, the ID is
 `briefing` (the greeting), `nextUp`, `weather`, `tasks`, `peopleAtHome`,

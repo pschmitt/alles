@@ -252,6 +252,8 @@ enum class HomeCardKind {
 enum class TileSize {
     @SerialName("regular") Regular,
     @SerialName("compact") Compact,
+    /** A square half of a small tile: just the icon. */
+    @SerialName("mini") Mini,
 }
 
 @Serializable
