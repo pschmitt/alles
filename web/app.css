@@ -641,6 +641,9 @@ a.tile:active { transform: scale(.98); }
 .sheet[open] { opacity: 1; transform: none; }
 .sheet:focus-visible, .confirm:focus-visible { outline: none; }
 @starting-style { .sheet[open] { opacity: 0; transform: translateY(24px) scale(.98); } }
+/* Dialogs scroll without a visible bar. */
+dialog { scrollbar-width: none; }
+dialog::-webkit-scrollbar { display: none; }
 .sheet::backdrop { background: rgb(0 0 0 / .6); backdrop-filter: blur(4px); }
 .sheet-body { display: grid; gap: .25rem; padding: 1.25rem 1.5rem 1.5rem; }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; }
@@ -699,7 +702,15 @@ button.task-body:hover .task-content { color: var(--lime); }
 .comments { display: grid; gap: .6rem; }
 .comment { padding: .75rem .9rem; border-radius: var(--radius-m); background: var(--surface-high); animation: none; }
 .comment.new { animation: bubble .4s var(--ease-spring); }
-.comment-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.comment-text { margin: 0; overflow-wrap: anywhere; }
+.comment-text > :first-child { margin-top: 0; }
+.comment-text > :last-child { margin-bottom: 0; }
+.comment-text :is(p, ul, ol, pre, blockquote) { margin: .35rem 0; }
+.comment-text :is(ul, ol) { padding-left: 1.25rem; }
+.comment-text code { padding: .05rem .3rem; border-radius: .35rem; background: var(--surface-top); font-size: .9em; }
+.comment-text pre { overflow-x: auto; padding: .6rem .75rem; border-radius: var(--radius-s); background: var(--ink); }
+.comment-text pre code { padding: 0; background: none; }
+.comment-text blockquote { padding-left: .75rem; border-left: 3px solid var(--outline); color: var(--soft); }
 .comment-text a, .task-description a { color: var(--sky); }
 .comment time { display: block; margin-top: .35rem; color: var(--muted); font-size: .78rem; }
 .comment-file { display: inline-flex; align-items: center; gap: .35rem; margin-top: .4rem; color: var(--sky); font-size: .9rem; }

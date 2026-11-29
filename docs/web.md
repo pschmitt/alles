@@ -162,8 +162,8 @@ the chat list); manage a person or ask for their location (admins).
 
 Tap a task to open it like in Todoist: edit its title, due date (in words,
 such as "tomorrow 9am"), priority and description, tick off subtasks, read and
-add comments, or open it in Todoist. Images on comments show as thumbnails;
-tap one to view it. Each task has its own address
+add comments, or open it in Todoist. Comments show their Markdown, and images
+on them show as thumbnails; tap one to view it. Each task has its own address
 (`/tasks/<id>`). Editing and comments need a connection; offline, the sheet
 shows the saved copy.
 

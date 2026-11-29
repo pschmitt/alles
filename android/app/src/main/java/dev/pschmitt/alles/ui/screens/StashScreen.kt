@@ -32,6 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -44,6 +45,7 @@ import dev.pschmitt.alles.data.Repository
 import dev.pschmitt.alles.net.StashResults
 import dev.pschmitt.alles.net.StashScene
 import dev.pschmitt.alles.ui.components.Artwork
+import dev.pschmitt.alles.ui.components.CloseButton
 import dev.pschmitt.alles.ui.components.SectionLabel
 import dev.pschmitt.alles.ui.player.PlayerActivity
 import kotlinx.coroutines.CancellationException
@@ -220,7 +222,12 @@ fun StashScreen(repository: Repository, username: String, online: Boolean) {
         val state = status[key]
         AlertDialog(
             onDismissRequest = { selected = null },
-            title = { Text(scene.title) },
+            title = {
+                Row(verticalAlignment = Alignment.Top) {
+                    Text(scene.title, modifier = Modifier.weight(1f))
+                    CloseButton({ selected = null })
+                }
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     scene.thumbnail?.let { thumbnail ->
@@ -262,7 +269,6 @@ fun StashScreen(repository: Repository, username: String, online: Boolean) {
                     Text("Play")
                 }
             },
-            dismissButton = { TextButton(onClick = { selected = null }) { Text("Close") } },
         )
     }
 }

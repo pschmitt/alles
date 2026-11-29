@@ -121,6 +121,7 @@ import dev.pschmitt.alles.data.db.MessageEntity
 import dev.pschmitt.alles.net.ChatAttachment
 import dev.pschmitt.alles.net.ChatUpload
 import dev.pschmitt.alles.net.readOnlyText
+import dev.pschmitt.alles.ui.components.CloseButton
 import dev.pschmitt.alles.ui.components.Divider
 import dev.pschmitt.alles.ui.components.ItemMenu
 import dev.pschmitt.alles.ui.components.MenuEntry
@@ -1366,7 +1367,17 @@ internal fun ChatAttachmentDialog(
         }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(request.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        title = {
+            Row(verticalAlignment = Alignment.Top) {
+                Text(
+                    request.name,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                CloseButton(onDismiss)
+            }
+        },
         text = {
             val thumbnail = image
             if (thumbnail != null) {
@@ -1393,7 +1404,6 @@ internal fun ChatAttachmentDialog(
         },
         dismissButton = {
             Row {
-                TextButton(onClick = onDismiss) { Text("Close") }
                 if (source != null) {
                     TextButton(
                         onClick = {

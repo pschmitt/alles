@@ -120,6 +120,8 @@ const iconButton = (name, label, action, className = "icon-button") => {
   result.onclick = event => run(() => action(event), result);
   return result;
 };
+/** The one close button of every dialog: an × in the corner. */
+const closeButton = (onClick, label = "Close") => iconButton("plus", label, onClick, "icon-button close");
 const sectionTitle = (text, count, tag = "h2") => {
   const heading = node(tag, text, "section-title");
   if (count != null) heading.append(node("span", String(count), "count"));
@@ -691,6 +693,25 @@ function undoTask(id) {
 
 function paintTaskUndo() {
   for (const element of document.querySelectorAll("[data-task-undo]")) element.hidden = !taskHistory.length;
+}
+
+/* A click on a dialog's backdrop dismisses it, as Escape does: the press and
+   the release both outside the dialog, so selecting text inside never closes it. */
+let backdropPress = null;
+document.addEventListener("pointerdown", event => {
+  backdropPress = event.target instanceof HTMLDialogElement && outsideDialog(event.target, event) ? event.target : null;
+}, true);
+document.addEventListener("click", event => {
+  const dialog = backdropPress;
+  backdropPress = null;
+  if (!dialog?.open || event.target !== dialog || !outsideDialog(dialog, event)) return;
+  if (dialog.requestClose) dialog.requestClose();
+  else if (dialog.dispatchEvent(new Event("cancel", {cancelable: true}))) dialog.close();
+});
+
+function outsideDialog(dialog, {clientX: x, clientY: y}) {
+  const box = dialog.getBoundingClientRect();
+  return x < box.left || x > box.right || y < box.top || y > box.bottom;
 }
 
 document.addEventListener("keydown", event => {
@@ -1853,7 +1874,7 @@ function homeAddSheet(section) {
   dialog.setAttribute("aria-label", `Add to ${homeSectionName(section)}`);
   const body = node("div", null, "sheet-body");
   const head = node("div", null, "sheet-head");
-  head.append(node("h2", `Add to ${homeSectionName(section)}`), iconButton("plus", "Close", () => dialog.close(), "icon-button close"));
+  head.append(node("h2", `Add to ${homeSectionName(section)}`), closeButton(() => dialog.close()));
   body.append(head);
 
   const place = card => {
@@ -2221,7 +2242,7 @@ function showTileControls(shortcut, trigger) {
     };
     head.append(power);
   }
-  head.append(iconButton("plus", "Close", () => dialog.close(), "icon-button close"));
+  head.append(closeButton(() => dialog.close()));
   body.append(head);
 
   // What the tile does, and an explicit way to do it for scripts and scenes.
@@ -2522,7 +2543,7 @@ function taskAddSheet(hasGroceries, hasTasks) {
   const body = node("div", null, "sheet-body task-add-sheet");
   const head = node("div", null, "sheet-head");
   const title = node("h2");
-  head.append(title, iconButton("plus", "Close", () => dialog.close(), "icon-button close"));
+  head.append(title, closeButton(() => dialog.close()));
   body.append(head);
   let groceries = hasGroceries;
   let form;
@@ -2815,11 +2836,11 @@ async function taskSheet(id) {
   } catch (error) {
     const cached = [...(snapshot?.tasks ?? []), ...(snapshot?.groceries ?? [])].find(task => task.id === id);
     if (!cached) {
-      body.replaceChildren(node("h2", "Task"), error.status === 404
+      const head = node("div", null, "sheet-head");
+      head.append(node("h2", "Task"), closeButton(close));
+      body.replaceChildren(head, error.status === 404
         ? empty("tasks", "This task is gone.", "It was completed or deleted in Todoist.")
         : online() ? empty("alert", "Couldn't load this task.", error.message) : offlineNotice());
-      const done = button("Close", close, "button");
-      body.append(done);
       return;
     }
     detail = {...cached, subtasks: [], comments: [], offline: true};
@@ -2848,7 +2869,7 @@ async function taskSheet(id) {
       if (value && value !== detail.content) void save({content: value});
       else title.value = detail.content;
     });
-    head.append(check, title, iconButton("plus", "Close", close, "icon-button close"));
+    head.append(check, title, closeButton(close));
     body.append(head);
 
     const facts = node("div", null, "task-facts");
@@ -2971,7 +2992,7 @@ async function taskSheet(id) {
 }
 function commentView(comment, taskId) {
   const item = node("article", null, "comment");
-  item.append(linkified(comment.content, "comment-text"));
+  item.append(commentText(comment.content));
   const file = comment.attachment;
   if (file?.image && taskId) {
     // Todoist's links need its token: alles fetches the file and shows it.
@@ -2998,6 +3019,22 @@ function commentView(comment, taskId) {
   }
   if (comment.postedAt) item.append(node("time", dateTime(comment.postedAt)));
   return item;
+}
+
+// Todoist comments are Markdown, as in the Todoist apps.
+const commentMarkdown = markdownit({html: false, linkify: true, breaks: true});
+
+function commentText(content) {
+  const element = node("div", null, "comment-text");
+  // A bare link becomes an autolink first, so a closing * or _ right after it
+  // ends the emphasis instead of becoming part of the URL.
+  const text = (content ?? "").replace(/(^|[\s*_])(https?:\/\/[^\s<>()]+?)([*_.,;:!?]*)(?=\s|$)/g, "$1<$2>$3");
+  element.innerHTML = commentMarkdown.render(text);
+  for (const link of element.querySelectorAll("a")) {
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+  }
+  return element;
 }
 
 function commentFileLink(file) {
@@ -3238,7 +3275,7 @@ async function showChatAttachment(file, load = async () => file) {
   const dialog = node("dialog", null, "attachment-dialog");
   dialog.setAttribute("aria-label", file.name);
   const header = node("header");
-  const close = iconButton("close", "Close preview", () => dialog.close());
+  const close = closeButton(() => dialog.close(), "Close preview");
   const download = node("a", "Download", "button");
   download.download = file.name;
   download.hidden = true;
@@ -3883,7 +3920,7 @@ function openStashScene(scene) {
   dialog.setAttribute("aria-label", "Stash details");
   const frame = node("div", null, "tv-dialog-frame");
   const header = node("div", null, "tv-dialog-header");
-  header.append(button("Close", () => dialog.close()));
+  header.append(closeButton(() => dialog.close()));
   const panel = node("section", null, "tv-details stash-details");
   const heading = node("h2", scene.title, "page-title");
   const actions = node("div", null, "tv-detail-actions");
@@ -4232,7 +4269,7 @@ function openTvDetails(section, id, {parent, route} = {}) {
   const frame = node("div", null, "tv-dialog-frame");
   const header = node("div", null, "tv-dialog-header");
   if (parent) header.append(tvAction("Back to show", "back", () => openTvDetails("items", parent)));
-  header.append(button("Close", () => dialog.close(), "button"));
+  header.append(closeButton(() => dialog.close()));
   const body = node("section", null, "tv-details");
   frame.append(header, body);
   dialog.append(frame);
@@ -5526,7 +5563,7 @@ function editTile({user, tile, admin, onSave, onDelete}) {
   const locked = !!tile && ((tile.action.kind === "service" && !admin) || tile.action.kind === "todoist_quick_add");
 
   const head = node("div", null, "sheet-head");
-  head.append(node("h2", tile ? "Edit tile" : "New tile"), iconButton("plus", "Close", () => dialog.close(), "icon-button close"));
+  head.append(node("h2", tile ? "Edit tile" : "New tile"), closeButton(() => dialog.close()));
   const preview = node("div", null, "shortcut preview");
   const field = (label, input, hint) => {
     const wrap = node("label", null, "field");

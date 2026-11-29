@@ -604,6 +604,8 @@ struct RawAttachment {
     tn_m: Option<serde_json::Value>,
     tn_l: Option<serde_json::Value>,
     tn_s: Option<serde_json::Value>,
+    /// Todoist's preview of an image, when there are no `tn_*` thumbnails.
+    image: Option<String>,
 }
 
 impl RawAttachment {
@@ -620,6 +622,7 @@ impl RawAttachment {
             .into_iter()
             .flatten()
             .find_map(|tn| tn.get(0)?.as_str().map(str::to_owned))
+            .or_else(|| self.image.clone())
     }
 }
 
@@ -764,9 +767,15 @@ impl Todoist {
             .flatten()
             .or_else(|| file.file_url.clone())
             .ok_or(NotFound)?;
-        let url = reqwest::Url::parse(&url).context("invalid Todoist file URL")?;
+        let mut url = reqwest::Url::parse(&url).context("invalid Todoist file URL")?;
         if !todoist_host(&url) {
-            bail!(NotFound);
+            // A file linked from elsewhere, such as a shop's product photo:
+            // Todoist's image proxy fetches it, so alles never requests
+            // arbitrary URLs itself.
+            if !file.is_image() {
+                bail!(NotFound);
+            }
+            url = image_proxy(&url, if thumbnail { 528 } else { 2048 });
         }
         let response = self
             .http
@@ -856,6 +865,16 @@ fn require_project(task: &RawTask, project: Option<&str>) -> anyhow::Result<()> 
 #[derive(Debug, thiserror::Error)]
 #[error("not found in Todoist")]
 pub struct NotFound;
+
+/// An external image through Todoist's resizer, at most `height` pixels high.
+fn image_proxy(url: &reqwest::Url, height: u32) -> reqwest::Url {
+    let mut proxy = reqwest::Url::parse("https://image-resize.todoist.com/").expect("valid URL");
+    proxy
+        .query_pairs_mut()
+        .append_pair("maxheight", &height.to_string())
+        .append_pair("url", url.as_str());
+    proxy
+}
 
 /// Todoist's own hosts over HTTPS: the only ones that get the account's token.
 fn todoist_host(url: &reqwest::Url) -> bool {
@@ -1009,6 +1028,17 @@ mod tests {
         );
         let comment = Comment::from(raw);
         assert!(comment.attachment.unwrap().image);
+    }
+
+    #[test]
+    fn external_images_go_through_todoist() {
+        let shop = reqwest::Url::parse("https://shop.example/a b.jpg").unwrap();
+        let proxied = image_proxy(&shop, 2048);
+        assert!(todoist_host(&proxied));
+        assert_eq!(
+            proxied.as_str(),
+            "https://image-resize.todoist.com/?maxheight=2048&url=https%3A%2F%2Fshop.example%2Fa%2520b.jpg"
+        );
     }
 
     #[test]

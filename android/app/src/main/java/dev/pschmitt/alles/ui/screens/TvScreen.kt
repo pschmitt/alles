@@ -86,6 +86,7 @@ import dev.pschmitt.alles.net.TvUpcoming
 import dev.pschmitt.alles.net.playable
 import dev.pschmitt.alles.net.readOnlyText
 import dev.pschmitt.alles.ui.components.Artwork
+import dev.pschmitt.alles.ui.components.CloseButton
 import dev.pschmitt.alles.ui.components.Divider
 import dev.pschmitt.alles.ui.components.ItemMenu
 import dev.pschmitt.alles.ui.components.MenuEntry
@@ -391,7 +392,7 @@ fun TvScreen(
                             }
                         }
                         Spacer(Modifier.weight(1f))
-                        TextButton(onClick = ::closeDetails) { Text("Close") }
+                        CloseButton(::closeDetails)
                     }
                     TvDetailsScreen(
                         path = path,
