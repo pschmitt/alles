@@ -171,6 +171,10 @@ private fun Main(
     val unlocked by privateTabs.unlocked.collectAsStateWithLifecycle()
     val adminLocked = PrivateTabs.Section.Admin in required && PrivateTabs.Section.Admin !in unlocked
     val stashLocked = PrivateTabs.Section.Stash in required && PrivateTabs.Section.Stash !in unlocked
+    ProtectPrivateContent(
+        (tab == Tab.Admin && PrivateTabs.Section.Admin in required) ||
+            (tab == Tab.Stash && PrivateTabs.Section.Stash in required)
+    )
     DisposableEffect(repository) {
         onDispose { privateTabs.lockAll() }
     }

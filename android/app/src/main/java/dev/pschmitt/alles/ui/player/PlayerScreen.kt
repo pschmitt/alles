@@ -132,7 +132,7 @@ fun PlayerScreen(
     inPip: Boolean,
     landscape: Boolean,
     onClose: () -> Unit,
-    onPip: () -> Unit,
+    onPip: (() -> Unit)?,
     onRotate: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -232,7 +232,7 @@ fun PlayerScreen(
                     subtitle = if (playback != null) playback.subtitle else subtitle,
                     scrub = scrub,
                     landscape = landscape,
-                    canPip = true,
+                    canPip = onPip != null,
                     onScrub = {
                         scrub = it
                         interaction += 1
@@ -248,7 +248,7 @@ fun PlayerScreen(
                         menu = it
                         interaction += 1
                     },
-                    onPip = onPip,
+                    onPip = { onPip?.invoke() },
                     onRotate = onRotate,
                     showCentre = error == null && !session.loading && !session.buffering,
                 )

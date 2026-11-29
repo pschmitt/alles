@@ -1,10 +1,13 @@
 package dev.pschmitt.alles.ui
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.os.CancellationSignal
+import android.view.WindowManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,6 +17,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -128,5 +132,23 @@ fun LockedTab(locks: PrivateTabs, section: PrivateTabs.Section, title: String = 
             }
         }) { Text("Unlock ${section.label}") }
         message?.let { Text(it) }
+    }
+}
+
+
+/** Keep protected content out of screenshots, casting and the system's task preview. */
+@Composable
+fun ProtectPrivateContent(enabled: Boolean) {
+    val context = LocalContext.current
+    val activity = generateSequence(context) { (it as? ContextWrapper)?.baseContext }
+        .filterIsInstance<Activity>().firstOrNull()
+    DisposableEffect(activity, enabled) {
+        val window = activity?.window
+        val flag = WindowManager.LayoutParams.FLAG_SECURE
+        val changed = enabled && window != null && window.attributes.flags and flag == 0
+        if (changed) window?.addFlags(flag)
+        onDispose {
+            if (changed) window?.clearFlags(flag)
+        }
     }
 }

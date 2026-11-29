@@ -25,6 +25,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import dev.pschmitt.alles.AllesApplication
 import dev.pschmitt.alles.ui.LockedTab
 import dev.pschmitt.alles.ui.PrivateTabs
+import dev.pschmitt.alles.ui.ProtectPrivateContent
 import dev.pschmitt.alles.ui.theme.AllesTheme
 
 /** Full-screen video player for the TV tab: Media3 under custom Compose controls. */
@@ -81,7 +82,9 @@ class PlayerActivity : ComponentActivity() {
                 val required by app.privateTabs.required.collectAsStateWithLifecycle()
                 val unlocked by app.privateTabs.unlocked.collectAsStateWithLifecycle()
                 val section = PrivateTabs.Section.Stash
-                val locked = stash && section in required && section !in unlocked
+                val protected = stash && section in required
+                val locked = protected && section !in unlocked
+                ProtectPrivateContent(protected)
                 LaunchedEffect(locked) {
                     if (locked) session.player.pause() else session.start()
                 }
@@ -94,7 +97,7 @@ class PlayerActivity : ComponentActivity() {
                     inPip = inPip,
                     landscape = landscape,
                     onClose = ::close,
-                    onPip = ::enterPip,
+                    onPip = if (protected) null else ::enterPip,
                     onRotate = ::rotate,
                 )
             }
@@ -126,6 +129,9 @@ class PlayerActivity : ComponentActivity() {
     }
 
     private fun enterPip() {
+        if (intent.getBooleanExtra(EXTRA_STASH, false) &&
+            PrivateTabs.Section.Stash in AllesApplication.from(this).privateTabs.required.value
+        ) return
         if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
         runCatching {
             enterPictureInPictureMode(

@@ -17,7 +17,9 @@ In **Settings → Privacy**, turn on **Require biometrics for Stash** or
 **Require biometrics for Admin** independently. The switches are off by
 default and apply to the current Android device. Changing either switch
 requires a biometric enrolled on that device. The app locks both protected
-sections again when it goes into the background.
+sections again when it goes into the background. Protected screens are
+excluded from screenshots and task previews. A protected Stash video stays
+in the app when you leave playback.
 
 ## Server configuration
 
