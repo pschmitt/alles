@@ -487,7 +487,7 @@ async fn stream(
     file_response(upstream, None).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
-fn file_response(
+pub(crate) fn file_response(
     upstream: reqwest::Response,
     filename: Option<&str>,
 ) -> Result<axum::response::Response, axum::http::Error> {

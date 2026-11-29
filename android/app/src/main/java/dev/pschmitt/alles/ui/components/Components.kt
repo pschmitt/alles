@@ -84,9 +84,10 @@ enum class Tab(val route: String, val label: String, val icon: ImageVector) {
     Chat("chat", "Chat", Icons.Rounded.ChatBubble),
     Tasks("tasks", "Tasks", Icons.Rounded.CheckBox),
     Tv("tv", "TV", Icons.Rounded.Tv),
+    Stash("stash", "Stash", Icons.Rounded.Lock),
     Admin("admin", "Admin", Icons.Rounded.Shield);
 
-    /** Tasks, Chat and TV are subject to per-user access. */
+    /** Connector tabs are subject to per-user access. */
     val isUserTab: Boolean
         get() = this != Today && this != Home && this != Admin
 }
@@ -135,6 +136,7 @@ fun PillNav(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(horizontal = 8.dp),
         ) {
+            val compact = tabs.size > 5
             tabs.forEach { tab ->
                 val selected = tab == current
                 val background by
@@ -148,13 +150,15 @@ fun PillNav(
                         label = "tabContent",
                     )
                 Row(
+                    horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
                     modifier =
                         Modifier.height(52.dp)
+                            .then(if (compact) Modifier.weight(1f) else Modifier)
                             .clip(RoundedCornerShape(26.dp))
                             .background(background)
                             .pressable(onClick = { onSelect(tab) }, label = tab.label)
-                            .padding(horizontal = if (selected) 18.dp else 14.dp),
+                            .padding(horizontal = if (compact) 0.dp else if (selected) 18.dp else 14.dp),
                 ) {
                     Icon(
                         tab.icon,
@@ -162,7 +166,7 @@ fun PillNav(
                         tint = content,
                         modifier = Modifier.size(24.dp),
                     )
-                    AnimatedContent(selected, label = "tabLabel") { show ->
+                    AnimatedContent(selected && !compact, label = "tabLabel") { show ->
                         if (show) {
                             Row {
                                 Spacer(Modifier.width(8.dp))

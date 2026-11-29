@@ -199,6 +199,15 @@ class AllesApi(private val session: SessionStore) {
     suspend fun addTaskComment(id: String, content: String): TaskComment =
         post("${taskPath(id)}/comments", NewComment(content))
 
+    suspend fun stashScenes(query: String, page: Int): StashResults =
+        get("/api/v1/stash/scenes?q=${java.net.URLEncoder.encode(query, "UTF-8")}&page=$page")
+
+    suspend fun stashPlay(id: String): StashLink =
+        post("/api/v1/stash/scenes/$id/play", JsonObject(emptyMap()))
+
+    suspend fun stashDownload(id: String): TvDownloadLink =
+        post("/api/v1/stash/scenes/$id/download", JsonObject(emptyMap()))
+
     // --- TV ----------------------------------------------------------------------
 
     suspend fun tv(): TvOverview = get("/api/v1/tv")

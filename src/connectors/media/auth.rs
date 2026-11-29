@@ -45,7 +45,12 @@ impl PersonalMedia {
             !login.username.trim().is_empty() && !login.password.is_empty(),
             "media login requires a username and password"
         );
-        let device_id = format!("alles-{:x}", Sha256::digest(login.username.as_bytes()));
+        use std::fmt::Write as _;
+
+        let mut device_id = String::from("alles-");
+        for byte in Sha256::digest(login.username.as_bytes()) {
+            write!(device_id, "{byte:02x}").expect("writing to a String is infallible");
+        }
         Ok(Self {
             login,
             device_id,

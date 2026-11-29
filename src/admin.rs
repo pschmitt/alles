@@ -308,6 +308,7 @@ mod tests {
             hermeses: Default::default(),
             todoists: Default::default(),
             medias: Default::default(),
+            stash: None,
             summaries: Default::default(),
             service_token: None,
         }
@@ -336,6 +337,103 @@ mod tests {
         let status = reply.status();
         let body = to_bytes(reply.into_body(), 64 * 1024).await.unwrap();
         (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
+    }
+
+    #[tokio::test]
+    async fn stash_is_private_and_media_tickets_are_revocable() {
+        let mut state = setup().await;
+        let config = Arc::make_mut(&mut state.config);
+        config
+            .users
+            .insert("pschmitt".into(), config.users["admin"].clone());
+        sqlx::query("INSERT INTO users (username, subject, created_at, last_login_at) VALUES ('pschmitt', 'pschmitt', 0, 0)")
+            .execute(&state.db)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO sessions (username, token_hash, device_name, created_at, last_seen_at) VALUES ('pschmitt', ?, 'test', 0, 0)")
+            .bind(sha256(b"pschmitt").to_vec()).execute(&state.db).await.unwrap();
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let upstream = Router::new()
+            .route("/graphql", post(|| async {
+                Json(json!({"data":{"findScenes":{"count":1,"scenes":[
+                    {"id":"42","title":null,"files":[{"basename":"sample.mp4","duration":90}]}
+                ]}}}))
+            }))
+            .route("/scene/42/stream.m3u8", get(|| async {
+                "#EXTM3U\n#EXTINF:5,\n/scene/42/stream.m3u8/0.ts?apikey=upstream\n#EXT-X-ENDLIST\n"
+            }));
+        let server = tokio::spawn(async move { axum::serve(listener, upstream).await.unwrap() });
+
+        let key_file = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(key_file.path(), "test-key").unwrap();
+        state.stash = Some(Arc::new(
+            crate::stash::Stash::new(&crate::config::StashConfig {
+                url: format!("http://{addr}").parse().unwrap(),
+                api_key_file: key_file.path().to_owned(),
+            })
+            .unwrap(),
+        ));
+        let app = crate::api::router(state.clone());
+        for user in ["admin", "bob"] {
+            assert_eq!(
+                send(&app, Method::GET, "/api/v1/stash/scenes", user, Value::Null)
+                    .await
+                    .0,
+                StatusCode::NOT_FOUND
+            );
+            assert_eq!(
+                send(
+                    &app,
+                    Method::POST,
+                    "/api/v1/stash/scenes/42/play",
+                    user,
+                    Value::Null
+                )
+                .await
+                .0,
+                StatusCode::NOT_FOUND
+            );
+        }
+        let (status, data) = send(
+            &app,
+            Method::GET,
+            "/api/v1/stash/scenes?q=sample",
+            "pschmitt",
+            Value::Null,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(data["scenes"][0]["title"], "sample.mp4");
+
+        let (status, data) = send(
+            &app,
+            Method::POST,
+            "/api/v1/stash/scenes/42/play",
+            "pschmitt",
+            Value::Null,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let path = data["url"].as_str().unwrap();
+        let stream_request = || Request::get(path).body(Body::empty()).unwrap();
+        let response = app.clone().oneshot(stream_request()).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()["cache-control"], "private, no-store");
+        let body = to_bytes(response.into_body(), 8192).await.unwrap();
+        let body = std::str::from_utf8(&body).unwrap();
+        assert!(body.contains("video.m3u8/0.ts"));
+        assert!(!body.contains("apikey"));
+
+        sqlx::query("UPDATE sessions SET token_hash = ? WHERE username = 'pschmitt'")
+            .bind(sha256(b"new-session").to_vec())
+            .execute(&state.db)
+            .await
+            .unwrap();
+        let response = app.oneshot(stream_request()).await.unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        server.abort();
     }
 
     #[tokio::test]

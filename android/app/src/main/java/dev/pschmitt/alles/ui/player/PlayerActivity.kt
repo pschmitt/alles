@@ -11,16 +11,20 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import dev.pschmitt.alles.AllesApplication
+import dev.pschmitt.alles.ui.LockedTab
+import dev.pschmitt.alles.ui.PrivateTabs
 import dev.pschmitt.alles.ui.theme.AllesTheme
 
 /** Full-screen video player for the TV tab: Media3 under custom Compose controls. */
@@ -56,6 +60,7 @@ class PlayerActivity : ComponentActivity() {
             finish()
             return
         }
+        val stash = intent.getBooleanExtra(EXTRA_STASH, false)
         session =
             PlayerSession(
                 repository = repository,
@@ -66,13 +71,23 @@ class PlayerActivity : ComponentActivity() {
                 itemId = itemId,
                 fromStart = intent.getBooleanExtra(EXTRA_FROM_START, false),
                 fallbackUrl = intent.getStringExtra(EXTRA_URL).orEmpty(),
+                downloads = app.mediaDownloads,
+                stash = stash,
             )
-        session.start()
 
         setContent {
             AllesTheme {
                 BackHandler(onBack = ::close)
-                PlayerScreen(
+                val required by app.privateTabs.required.collectAsStateWithLifecycle()
+                val unlocked by app.privateTabs.unlocked.collectAsStateWithLifecycle()
+                val section = PrivateTabs.Section.Stash
+                val locked = stash && section in required && section !in unlocked
+                LaunchedEffect(locked) {
+                    if (locked) session.player.pause() else session.start()
+                }
+                if (locked) {
+                    LockedTab(app.privateTabs, section)
+                } else PlayerScreen(
                     session = session,
                     title = intent.getStringExtra(EXTRA_TITLE).orEmpty(),
                     subtitle = intent.getStringExtra(EXTRA_SUBTITLE),
@@ -149,6 +164,10 @@ class PlayerActivity : ComponentActivity() {
 
     companion object {
         private const val EXTRA_ITEM_ID = "itemId"
+        private const val EXTRA_STASH = "stash"
+
+        fun stashIntent(context: Context, id: String, title: String) =
+            intent(context, id, title, null, "").putExtra(EXTRA_STASH, true)
         private const val EXTRA_IMPERSONATION = "impersonating"
         private const val EXTRA_FROM_START = "fromStart"
         private const val EXTRA_URL = "url"

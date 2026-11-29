@@ -20,10 +20,11 @@ pub enum Tab {
     Tasks,
     Chat,
     Tv,
+    Stash,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 4] = [Tab::Home, Tab::Tasks, Tab::Chat, Tab::Tv];
+    pub const ALL: [Tab; 5] = [Tab::Home, Tab::Tasks, Tab::Chat, Tab::Tv, Tab::Stash];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -31,6 +32,7 @@ impl Tab {
             Tab::Tasks => "Tasks",
             Tab::Chat => "Chat",
             Tab::Tv => "TV",
+            Tab::Stash => "Stash",
         }
     }
 }
@@ -71,6 +73,7 @@ pub fn connected(state: &AppState, username: &str, tab: Tab) -> bool {
         Tab::Tasks => state.todoist_for(username).is_some(),
         Tab::Chat => state.hermes_for(username).is_some(),
         Tab::Tv => state.media_for(username).is_some(),
+        Tab::Stash => crate::stash::enabled(state, username),
     }
 }
 

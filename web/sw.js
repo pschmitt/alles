@@ -23,7 +23,7 @@ self.addEventListener("activate", event => {
     await self.clients.claim();
   })());
 });
-const appPage = path => ["/", "/home", "/tasks", "/chat", "/tv", "/admin", "/settings"].includes(path)
+const appPage = path => ["/", "/home", "/tasks", "/chat", "/tv", "/stash", "/admin", "/settings"].includes(path)
   || /^\/tv\/(?:items|downloads|requests)\/[0-9a-f]+$/i.test(path)
   || /^\/manage\/[^/]+$/.test(path)
   || /^\/tasks\/[A-Za-z0-9]{1,64}$/.test(path)

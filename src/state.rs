@@ -29,6 +29,7 @@ pub struct AppState {
     pub hermeses: Arc<HashMap<String, Arc<Hermes>>>,
     pub todoists: Arc<HashMap<String, Arc<Todoist>>>,
     pub medias: Arc<HashMap<String, Arc<Media>>>,
+    pub stash: Option<Arc<crate::stash::Stash>>,
     pub summaries: SummaryCache,
     pub service_token: Option<Arc<str>>,
 }
@@ -109,7 +110,13 @@ impl AppState {
             .map(read_secret)
             .transpose()?
             .map(Arc::from);
+        let stash = config
+            .stash
+            .as_ref()
+            .map(crate::stash::Stash::new)
+            .transpose()?;
         Ok(Self {
+            stash: stash.map(Arc::new),
             config: Arc::new(config),
             timezone,
             db,

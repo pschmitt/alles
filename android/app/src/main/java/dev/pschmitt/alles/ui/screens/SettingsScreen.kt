@@ -50,6 +50,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,6 +61,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.pschmitt.alles.AllesApplication
 import dev.pschmitt.alles.BuildConfig
 import dev.pschmitt.alles.CrashReporting
@@ -75,8 +77,10 @@ import dev.pschmitt.alles.ui.components.AvatarEditor
 import dev.pschmitt.alles.ui.components.SectionLabel
 import dev.pschmitt.alles.ui.components.TabsCard
 import dev.pschmitt.alles.ui.components.pressable
+import dev.pschmitt.alles.ui.PrivateTabs
 import dev.pschmitt.alles.ui.theme.Alles
 import dev.pschmitt.alles.update.UpdateDialog
+import kotlinx.coroutines.launch
 
 /**
  * Everything that used to hang off the profile menu: notification delivery, location sharing, app
@@ -236,6 +240,11 @@ fun SettingsScreen(
             }
         }
 
+        if (!impersonating && user?.admin == true) {
+            item { Label("Privacy") }
+            item { PrivateTabSettings(showStash = user.connectors.stash, onMessage = onMessage) }
+        }
+
         item { Label("App") }
         item {
             Card {
@@ -320,6 +329,40 @@ fun SettingsScreen(
                 Text("alles ${BuildConfig.VERSION_NAME}", color = Alles.Muted)
                 // The bare constant: release CI checks the APK carries it.
                 Text(BuildConfig.GIT_REVISION, color = Alles.Faint, fontSize = 11.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PrivateTabSettings(showStash: Boolean, onMessage: (String) -> Unit) {
+    val context = LocalContext.current
+    val locks = AllesApplication.from(context).privateTabs
+    val required by locks.required.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    Card {
+        for (section in PrivateTabs.Section.entries) {
+            if (section == PrivateTabs.Section.Stash && !showStash) continue
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Require biometrics for ${section.label}", Modifier.weight(1f))
+                Switch(
+                    checked = section in required,
+                    enabled = !busy,
+                    onCheckedChange = { enabled ->
+                        busy = true
+                        scope.launch {
+                            try {
+                                locks.setRequired(context, section, enabled)?.let(onMessage)
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    },
+                )
             }
         }
     }

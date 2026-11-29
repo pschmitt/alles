@@ -23,6 +23,7 @@ mod events;
 mod profile;
 mod push;
 mod snapshot;
+mod stash;
 mod state;
 mod tasks;
 mod tv;

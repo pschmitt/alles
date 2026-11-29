@@ -52,6 +52,7 @@ pub struct Config {
     /// Sonarr, Radarr; each optional).
     #[serde(default)]
     pub media: BTreeMap<String, MediaConfig>,
+    pub stash: Option<StashConfig>,
     #[serde(default)]
     pub shortcuts: Vec<Shortcut>,
     #[serde(default)]
@@ -64,6 +65,13 @@ pub struct SentryConfig {
     pub server_dsn_file: Option<PathBuf>,
     pub web_dsn_file: Option<PathBuf>,
     pub android_dsn_file: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StashConfig {
+    pub url: url::Url,
+    pub api_key_file: PathBuf,
 }
 
 #[derive(Debug, Clone, Deserialize)]

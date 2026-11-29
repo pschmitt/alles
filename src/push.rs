@@ -380,7 +380,7 @@ impl Pusher {
             self.key()
                 .await?
                 .verifying_key()
-                .to_encoded_point(false)
+                .to_sec1_point(false)
                 .as_bytes(),
         ))
     }
@@ -631,7 +631,7 @@ fn vapid_authorization(key: &SigningKey, endpoint: &reqwest::Url, subject: &str)
     format!(
         "vapid t={signing_input}.{}, k={}",
         URL_SAFE_NO_PAD.encode(signature.to_bytes()),
-        URL_SAFE_NO_PAD.encode(key.verifying_key().to_encoded_point(false).as_bytes())
+        URL_SAFE_NO_PAD.encode(key.verifying_key().to_sec1_point(false).as_bytes())
     )
 }
 

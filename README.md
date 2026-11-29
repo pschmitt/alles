@@ -57,7 +57,10 @@ when the network returns.
   [Dashboards](docs/web.md#home-dashboard)
 - **TV**: play and download Jellyfin movies and episodes, open details dialogs for
   media, Transmission downloads, and Seerr requests, and see what Sonarr and
-  Radarr expect next. [TV](docs/tv.md)
+  Radarr expect next. Android keeps originals in app storage for offline playback.
+  [TV](docs/tv.md)
+- **Private Stash library**. Search, play, and download scenes in a separate tab.
+  Android can require biometrics for Stash and Admin. [Stash](docs/stash.md)
 - **Tabs and access**: an admin decides per user which tabs they get and
   whether they are read only; users can hide the tabs they don't use.
   [Server](docs/server.md#tabs-and-access)
@@ -117,6 +120,7 @@ Then install the app, sign in, and pick a UnifiedPush distributor when asked.
 | [Push](docs/push.md) | Live events, push delivery, rich notifications, device targeting, and deep links |
 | [Web and admin](docs/web.md) | Browser app, dashboard customization, Home Assistant tile controls, bookmarks, chat uploads, admin access, impersonation, and location requests |
 | [TV](docs/tv.md) | Playback, file downloads, details dialogs, and request and torrent controls |
+| [Stash](docs/stash.md) | Private scene search, playback, downloads, and Android biometric locks |
 | [Android app](docs/android.md) | Building, signing, releases, F-Droid |
 
 ## License

@@ -1,10 +1,8 @@
 package dev.pschmitt.alles.ui.screens
 
-import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Environment
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -73,6 +71,8 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.pschmitt.alles.data.AppState
+import dev.pschmitt.alles.AllesApplication
+import dev.pschmitt.alles.data.MediaDownloads
 import dev.pschmitt.alles.data.Repository
 import dev.pschmitt.alles.net.ApiException
 import dev.pschmitt.alles.net.TvDownload
@@ -200,6 +200,12 @@ fun TvScreen(
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     val tv by repository.tv.collectAsStateWithLifecycle()
+    val downloads = AllesApplication.from(context).mediaDownloads
+    val libraryKey = state.snapshot?.user?.username?.let {
+        MediaDownloads.Library(repository.session.serverUrl, it, "tv")
+    }
+    val downloadChanges by downloads.changes.collectAsStateWithLifecycle()
+    val saved = remember(libraryKey, downloadChanges) { libraryKey?.let(downloads::entries).orEmpty() }
     var attempted by remember { mutableStateOf(false) }
     // Downloads move: keep the page fresh every 15 s while it is on screen.
     LifecycleResumeEffect(Unit) {
@@ -387,6 +393,7 @@ fun TvScreen(
                         path = path,
                         revision = detailRevision,
                         repository = repository,
+                        libraryKey = libraryKey,
                         online = state.online,
                         write = write,
                         onClose = ::closeDetails,
@@ -446,6 +453,14 @@ fun TvScreen(
                             style = MaterialTheme.typography.labelLarge,
                         )
                     }
+                }
+            }
+        }
+        if (saved.isNotEmpty()) {
+            item { Text("On this device", style = MaterialTheme.typography.titleLarge) }
+            items(saved, key = { "saved-" + it.id }) { entry ->
+                TextButton(onClick = { selectedDetail = "items/${entry.id}" }) {
+                    Text(entry.title)
                 }
             }
         }
@@ -639,6 +654,7 @@ private fun TvDetailsScreen(
     path: String,
     revision: Int,
     repository: Repository,
+    libraryKey: MediaDownloads.Library?,
     online: Boolean,
     write: Boolean,
     onClose: () -> Unit,
@@ -652,10 +668,21 @@ private fun TvDetailsScreen(
     var details by remember(path) { mutableStateOf<TvDetailsContent?>(null) }
     var error by remember(path) { mutableStateOf<String?>(null) }
     var retry by remember(path) { mutableStateOf(0) }
-    var startingDownload by remember(path) { mutableStateOf(false) }
     var cancelRequest by remember(path) { mutableStateOf<TvRequest?>(null) }
     val section = path.substringBefore('/')
     val id = path.substringAfter('/')
+    val downloads = AllesApplication.from(context).mediaDownloads
+    val downloadChanges by downloads.changes.collectAsStateWithLifecycle()
+    val statuses by downloads.status.collectAsStateWithLifecycle()
+    val key = libraryKey?.takeIf { section == "items" }?.let { MediaDownloads.Key(it, id) }
+    val local = remember(key, downloadChanges) {
+        key?.let { downloads.entries(it.library).firstOrNull { entry -> entry.id == id } }
+    }
+    val downloadStatus = statuses[key]
+
+    fun deleteDownload() {
+        if (key != null && !downloads.delete(key)) onMessage("Couldn't delete the download.")
+    }
     LaunchedEffect(path, revision, retry, online) {
         if (!online) {
             error = "Details need a connection."
@@ -681,36 +708,6 @@ private fun TvDetailsScreen(
             }
             if (section == "downloads") delay(15_000)
         } while (section == "downloads")
-    }
-
-    fun download(item: TvItem) {
-        if (startingDownload) return
-        startingDownload = true
-        scope.launch {
-            try {
-                val link = repository.api.tvOriginalDownload(item.id)
-                val name =
-                    link.filename.map { c -> if (c in "/\\:*?\"<>|") '_' else c }.joinToString("")
-                val manager = checkNotNull(context.getSystemService(DownloadManager::class.java))
-                manager.enqueue(
-                    DownloadManager.Request(Uri.parse(repository.api.absoluteUrl(link.url)))
-                        .setTitle(name)
-                        .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
-                        .setNotificationVisibility(
-                            DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
-                        )
-                )
-                onMessage("Download started")
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                onMessage(
-                    (e as? ApiException)?.readable ?: e.message ?: "Couldn't start the download."
-                )
-            } finally {
-                startingDownload = false
-            }
-        }
     }
 
     cancelRequest?.let { request ->
@@ -755,14 +752,24 @@ private fun TvDetailsScreen(
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        error?.let { message ->
+        error?.takeUnless { local != null && details == null }?.let { message ->
             item {
                 Muted(message)
                 if (online) TextButton(onClick = { retry++ }) { Text("Retry") }
             }
         }
         when (val detail = details) {
-            null -> if (error == null) item { Muted("Loading details…") }
+            null -> if (local != null) {
+                item { TvDetailsHeading(local.title) }
+                item {
+                    TvDetailActions {
+                        Button(onClick = {
+                            context.startActivity(PlayerActivity.intent(context, id, local.title, null, ""))
+                        }) { Text("Play") }
+                        OutlinedButton(onClick = ::deleteDownload) { Text("Delete download") }
+                    }
+                }
+            } else if (error == null) item { Muted("Loading details…") }
             is TvDetailsContent.Jellyfin -> {
                 val data = detail.value
                 val item = data.item
@@ -771,8 +778,8 @@ private fun TvDetailsScreen(
                     TvDetailActions {
                         if (item.playable) {
                             Button(
-                                onClick = { playTvItem(context, item, online, onMessage) },
-                                enabled = online,
+                                onClick = { playTvItem(context, item, online || local != null, onMessage) },
+                                enabled = online || local != null,
                             ) {
                                 Text(if ((item.progress ?: 0.0) > 0) "Resume" else "Play")
                             }
@@ -782,23 +789,30 @@ private fun TvDetailsScreen(
                                         playTvItem(
                                             context,
                                             item,
-                                            online,
+                                            online || local != null,
                                             onMessage,
                                             fromStart = true,
                                         )
                                     },
-                                    enabled = online,
+                                    enabled = online || local != null,
                                 ) {
                                     Text("Play from the start")
                                 }
                             }
                         }
-                        if (data.downloadName != null) {
+                        if (local != null) {
+                            OutlinedButton(onClick = ::deleteDownload) { Text("Delete download") }
+                        } else if (data.downloadName != null && key != null) {
                             OutlinedButton(
-                                onClick = { download(item) },
-                                enabled = online && !startingDownload,
+                                onClick = {
+                                    downloads.start(key, item.title) { repository.api.tvOriginalDownload(item.id) }
+                                },
+                                enabled = online && downloadStatus != MediaDownloads.Status.Downloading,
                             ) {
-                                Text("Download")
+                                Text(
+                                    if (downloadStatus == MediaDownloads.Status.Downloading)
+                                        "Downloading…" else "Download"
+                                )
                             }
                         }
                         OutlinedButton(onClick = { openUrl(context, item.url) }) {
@@ -807,6 +821,7 @@ private fun TvDetailsScreen(
                     }
                 }
                 item {
+                    if (downloadStatus is MediaDownloads.Status.Failed) Muted(downloadStatus.message)
                     TvFacts(
                         (if (item.kind == "episode") "Episode" else "Year") to item.subtitle,
                         "Runtime" to data.runtimeMinutes?.takeIf { it > 0 }?.let { "$it min" },

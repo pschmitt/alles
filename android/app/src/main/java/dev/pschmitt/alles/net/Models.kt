@@ -22,7 +22,17 @@ data class Connectors(
     val todoist: Boolean = false,
     val hermes: Boolean = false,
     val media: Boolean = false,
+    val stash: Boolean = false,
 )
+
+@Serializable
+data class StashScene(val id: String, val title: String, val durationSeconds: Double? = null)
+
+@Serializable
+data class StashResults(val scenes: List<StashScene>, val hasMore: Boolean)
+
+@Serializable
+data class StashLink(val url: String)
 
 @Serializable
 data class Snapshot(
@@ -54,10 +64,10 @@ data class Snapshot(
 data class TabInfo(val id: String, val access: String = "write", val hidden: Boolean = false)
 
 /** The tab ids, the same as the server's and the web app's. */
-val TAB_IDS = listOf("home", "tasks", "chat", "tv")
+val TAB_IDS = listOf("home", "tasks", "chat", "tv", "stash")
 
 val TAB_LABELS =
-    mapOf("home" to "Home controls", "tasks" to "Tasks", "chat" to "Chat", "tv" to "TV")
+    mapOf("home" to "Home controls", "tasks" to "Tasks", "chat" to "Chat", "tv" to "TV", "stash" to "Stash")
 
 fun readOnlyText(tab: String) = "You can look at ${TAB_LABELS[tab] ?: tab} but not change anything."
 
@@ -76,6 +86,7 @@ fun Snapshot?.tabInfo(id: String): TabInfo? {
             "tasks" -> user.connectors.todoist
             "chat" -> user.connectors.hermes
             "tv" -> user.connectors.media
+            "stash" -> user.connectors.stash
             else -> false
         }
     return if (connected) TabInfo(id) else null

@@ -22,6 +22,10 @@ class AllesApplication : Application() {
     /** Lives as long as the process: outlives screens for uploads and streams. */
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
+    val privateTabs by lazy { dev.pschmitt.alles.ui.PrivateTabs(this) }
+
+    val mediaDownloads by lazy { dev.pschmitt.alles.data.MediaDownloads(this, scope) }
+
     lateinit var repository: Repository
         private set
 
@@ -52,7 +56,10 @@ class AllesApplication : Application() {
                         SyncWorker.kick(this@AllesApplication)
                     }
 
-                    override fun onStop(owner: LifecycleOwner) = live.stop()
+                    override fun onStop(owner: LifecycleOwner) {
+                        privateTabs.lockAll()
+                        live.stop()
+                    }
                 }
             )
         if (session.token.value != null) Push.ensureRegistered(this)

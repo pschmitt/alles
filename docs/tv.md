@@ -22,6 +22,11 @@ keeps the last answer for offline use.
 
 ## Details and downloads
 
+Android saves original videos in app-private storage. Open a title from
+**On this device** to play it offline or select **Delete download** from its
+info page. When a local original is available, the player opens it first.
+
+
 Select a movie or show title to open its synopsis and metadata in a dialog.
 A show lists its
 episodes with individual play buttons and links to episode details. The

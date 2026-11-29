@@ -228,19 +228,19 @@ let openTaskId;
 let pendingChatMessage;
 let editingHome = false;
 let managingHome = false;
-const views = {"/": "today", "/tasks": "tasks", "/chat": "chat", "/tv": "tv", "/admin": "admin", "/settings": "settings"};
+const views = {"/": "today", "/tasks": "tasks", "/chat": "chat", "/tv": "tv", "/stash": "stash", "/admin": "admin", "/settings": "settings"};
 
 /* ---------- Tabs and access (set per user by an admin) ---------- */
-const tabIds = ["tasks", "chat", "tv"];
-const tabLabels = {home: "Home controls", tasks: "Tasks", chat: "Chat", tv: "TV"};
-const tabIcons = {home: "home", tasks: "tasks", chat: "chat", tv: "tv"};
+const tabIds = ["tasks", "chat", "tv", "stash"];
+const tabLabels = {home: "Home controls", tasks: "Tasks", chat: "Chat", tv: "TV", stash: "Stash"};
+const tabIcons = {home: "home", tasks: "tasks", chat: "chat", tv: "tv", stash: "film"};
 // {id, access: "read"|"write", hidden} for a tab the user has, else null.
 // Snapshots from before access levels have no `tabs`: every connected tab, read and write.
 function tabInfo(id) {
   if (!snapshot) return null;
   if (!snapshot.tabs) {
     const connectors = snapshot.user.connectors;
-    const on = {home: connectors.homeAssistant, tasks: connectors.todoist, chat: connectors.hermes, tv: connectors.media}[id];
+    const on = {home: connectors.homeAssistant, tasks: connectors.todoist, chat: connectors.hermes, tv: connectors.media, stash: connectors.stash}[id];
     return on ? {id, access: "write", hidden: false} : null;
   }
   return snapshot.tabs.find(tab => tab.id === id) ?? null;
@@ -449,6 +449,7 @@ function forgetAccount() {
   sentRequests = [];
   disposeLocationMaps($("#view"));
   tvDetailsDialog?.close();
+  stashDialog?.close();
   $("#view").replaceChildren();
   $("#account-menu").hidePopover?.();
   showAccount(false);
@@ -621,6 +622,7 @@ function render() {
 function renderView(content) {
   markNav();
   renderedView = view;
+  if (view !== "stash" || !tabInfo("stash")) stashDialog?.close();
   if (view !== "tv" || (snapshot && !tabInfo("tv"))) tvDetailsDialog?.close();
   if (snapshot && tabIds.includes(view) && !tabInfo(view)) {
     disposeLocationMaps(content);
@@ -632,6 +634,7 @@ function renderView(content) {
     void run(renderChat);
     return;
   }
+  if (view === "stash" && tabInfo("stash") && content.querySelector(".stash-library")) return;
   disposeLocationMaps(content);
   content.replaceChildren();
   content.classList.remove("first-load");
@@ -639,6 +642,7 @@ function renderView(content) {
   if (view === "today") renderToday(content);
   else if (view === "tasks") renderTasks(content);
   else if (view === "tv") renderTv(content);
+  else if (view === "stash") renderStash(content);
   else if (view === "settings") renderSettings(content);
   else if (view === "manage") {
     if (snapshot.user.admin) void run(() => renderManage(content));
@@ -2470,6 +2474,130 @@ function artwork(url, className, alt = "") {
   return frame;
 }
 const openExternal = url => window.open(url, "_blank", "noopener,noreferrer");
+
+let stashDialog;
+
+function renderStash(content) {
+  const library = node("section", null, "stash-library");
+  const form = node("form", null, "composer-line");
+  const input = node("input");
+  input.type = "search";
+  input.maxLength = 100;
+  input.placeholder = "Search Stash";
+  input.setAttribute("aria-label", "Search Stash");
+  form.append(input, node("button", "Search", "button"));
+  const results = node("div", null, "tv-results");
+  results.setAttribute("aria-live", "polite");
+  library.append(node("h1", "Stash", "page-title"), form, results);
+  content.append(library);
+
+  let pending;
+  async function load(query, page) {
+    pending?.abort();
+    const request = new AbortController();
+    pending = request;
+    results.replaceChildren(loading());
+    try {
+      const data = await json(`/stash/scenes?${new URLSearchParams({q: query, page})}`, {signal: request.signal});
+      if (request.signal.aborted || !library.isConnected) return;
+      const list = node("ul", null, "tv-detail-list");
+      for (const scene of data.scenes) {
+        const row = node("li", null, "media-row");
+        const title = button(scene.title, () => openStashScene(scene), "button ghost", "film");
+        row.append(title);
+        if (scene.durationSeconds != null) row.append(node("small", clockTime(scene.durationSeconds)));
+        list.append(row);
+      }
+      results.replaceChildren(data.scenes.length ? list : empty("film", "No scenes found."));
+      if (page > 1) results.append(button("Previous", () => load(query, page - 1)));
+      if (data.hasMore) results.append(button("Next", () => load(query, page + 1)));
+    } catch (error) {
+      if (!request.signal.aborted && library.isConnected) {
+        results.replaceChildren(empty("alert", "Couldn't load Stash.", error.message), button("Retry", () => load(query, page)));
+      }
+    }
+  }
+  form.addEventListener("submit", event => { event.preventDefault(); void load(input.value.trim(), 1); });
+  void load("", 1);
+}
+
+function openStashScene(scene) {
+  stashDialog?.close();
+  const dialog = node("dialog", null, "sheet tv-dialog");
+  const heading = node("h2", scene.title, "page-title");
+  const panel = node("div", null, "tv-details");
+  const message = node("p");
+  message.setAttribute("role", "status");
+  const video = node("video");
+  video.hidden = true;
+  video.controls = true;
+  video.playsInline = true;
+  video.style.width = "100%";
+  let hls;
+  let closed = false;
+  const close = button("Close", () => dialog.close(), "button ghost");
+  const play = button("Play", async () => {
+    play.disabled = true;
+    message.textContent = "";
+    try {
+      const {url} = await json(`/stash/scenes/${encodeURIComponent(scene.id)}/play`, {method: "POST"});
+      if (closed) return;
+      if (video.canPlayType("application/vnd.apple.mpegurl")) video.src = url;
+      else {
+        const Hls = await loadHls();
+        if (closed) return;
+        if (!Hls.isSupported()) throw new Error("This browser can't play streams.");
+        hls = new Hls();
+        hls.on(Hls.Events.ERROR, (_, error) => {
+          if (error.fatal) message.textContent = "Couldn't play this scene.";
+        });
+        hls.loadSource(url);
+        hls.attachMedia(video);
+      }
+      video.hidden = false;
+      video.play().catch(() => {});
+    } catch (error) {
+      message.textContent = error.message;
+      play.disabled = false;
+    }
+  });
+  video.addEventListener("error", () => { message.textContent = "Couldn't play this scene."; });
+  const download = button("Download", async () => {
+    download.disabled = true;
+    message.textContent = "";
+    try {
+      const {url, filename} = await json(`/stash/scenes/${encodeURIComponent(scene.id)}/download`, {method: "POST"});
+      if (closed) return;
+      const link = node("a");
+      link.href = url;
+      link.download = filename;
+      link.referrerPolicy = "no-referrer";
+      document.body.append(link);
+      link.click();
+      link.remove();
+    } catch (error) {
+      message.textContent = error.message;
+    } finally {
+      download.disabled = false;
+    }
+  });
+  const actions = node("div", null, "tv-detail-actions");
+  actions.append(play, download, close);
+  panel.append(heading, video, actions, message);
+  dialog.append(panel);
+  dialog.addEventListener("close", () => {
+    closed = true;
+    hls?.destroy();
+    video.pause();
+    video.removeAttribute("src");
+    video.load();
+    dialog.remove();
+    if (stashDialog === dialog) stashDialog = undefined;
+  }, {once: true});
+  stashDialog = dialog;
+  document.body.append(dialog);
+  dialog.showModal();
+}
 
 async function loadTv() {
   const data = await json("/tv");
@@ -4690,7 +4818,7 @@ function paletteItems(query) {
   if (installPrompt) add("action", {icon: "plus", title: "Install Alles", sub: "Its own window, works offline", kw: "pwa app", run: install});
   add("action", {icon: "logout", title: "Sign out", sub: user ? `@${user.username}` : "", kw: "log out logout", run: () => run(signOut)});
 
-  const pages = [["/", "home", "Home"], ...tabIds.filter(id => tabInfo(id)).map(id => [`/${id}`, tabIcons[id], tabLabels[id]]), ["/settings", "sun", "Settings"]];
+  const pages = [["/", "home", "Home"], ...tabIds.filter(id => id !== "stash" && tabInfo(id)).map(id => [`/${id}`, tabIcons[id], tabLabels[id]]), ["/settings", "sun", "Settings"]];
   if (user?.admin) pages.push(["/admin", "shield", "Admin"]);
   for (const [path, iconName, title] of pages) {
     add("page", {icon: iconName, title, link: `alles://${path === "/" ? "home" : path.slice(1)}`, sub: path === "/settings" ? "Account, notifications, phones" : `Go to ${title}`,

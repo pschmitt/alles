@@ -150,6 +150,12 @@ in
               proxy_request_buffering off;
             '';
           };
+          "^~ /api/v1/stash/" = proxy // {
+            extraConfig = proxy.extraConfig + "access_log off;";
+          };
+          "^~ /stash/media/" = proxy // {
+            extraConfig = proxy.extraConfig + "access_log off;";
+          };
           "= /_alles/unavailable.html" = {
             alias = "${./unavailable.html}";
             extraConfig = ''

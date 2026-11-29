@@ -68,6 +68,8 @@ pub fn router(state: AppState) -> Router {
         // Added after the compression layer, so video is never gzipped.
         .merge(crate::tv::stream_routes())
         .layer(TraceLayer::new_for_http())
+        .nest("/api/v1", crate::stash::routes())
+        .merge(crate::stash::stream_routes())
         .with_state(state)
 }
 

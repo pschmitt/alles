@@ -17,12 +17,16 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import dev.pschmitt.alles.data.MediaDownloads
 import dev.pschmitt.alles.data.Repository
 import dev.pschmitt.alles.net.ApiException
 import dev.pschmitt.alles.net.TvItem
 import dev.pschmitt.alles.net.TvPlayRequest
 import dev.pschmitt.alles.net.TvPlayback
 import dev.pschmitt.alles.net.TvTrack
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -47,6 +51,8 @@ class PlayerSession(
     private val fromStart: Boolean,
     /** Jellyfin link of the item, for the error card before a playback exists. */
     private val fallbackUrl: String,
+    private val downloads: MediaDownloads,
+    private val stash: Boolean,
 ) {
     private val api = repository.api
 
@@ -106,6 +112,8 @@ class PlayerSession(
     private var lastReport = 0L
     private var retries = 0
     private var closing = false
+    private var started = false
+    private var playingLocal = false
     private var countdown: Job? = null
     private var noticeJob: Job? = null
     private var pollJob: Job? = null
@@ -125,7 +133,7 @@ class PlayerSession(
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING
                 if (state == Player.STATE_READY) retries = 0
-                if (state == Player.STATE_ENDED && playback != null && !loading) {
+                if (state == Player.STATE_ENDED && !loading) {
                     ended = true
                     report(false)
                     showUpNext(true)
@@ -136,7 +144,24 @@ class PlayerSession(
 
             override fun onPlayerError(e: PlaybackException) {
                 if (closing || loading) return
-                val pb = playback ?: return
+                val pb = playback
+                if (playingLocal) {
+                    playingLocal = false
+                    loadJob = scope.launch {
+                        try {
+                            loadOnline()
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (_: Exception) {
+                            fail("Couldn't play this download or start the stream.")
+                        }
+                    }
+                    return
+                }
+                if (pb == null) {
+                    fail("This video can't be played here.")
+                    return
+                }
                 if (retries < 3) {
                     retries += 1
                     scope.launch {
@@ -158,15 +183,48 @@ class PlayerSession(
     }
 
     fun start() {
+        if (started) return
+        started = true
         loadJob = scope.launch {
             try {
-                load(TvPlayRequest(itemId, startMs = if (fromStart) 0 else null))
+                if (loadSaved(itemId)) return@launch
+                loadOnline()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 fail(message(e))
             }
         }
+    }
+
+    private suspend fun loadOnline() {
+        if (stash) {
+            val link = api.stashPlay(itemId)
+            startStandalone(MediaItem.fromUri(api.absoluteUrl(link.url)))
+        } else {
+            load(TvPlayRequest(itemId, startMs = if (fromStart) 0 else null))
+        }
+    }
+
+    private suspend fun loadSaved(id: String): Boolean {
+        val user = repository.state.first().snapshot?.user ?: return false
+        if (repository.session.token.value == null ||
+            (stash && (repository.impersonating || user.username != "pschmitt" || !user.admin || !user.connectors.stash))
+        ) return false
+        val library = MediaDownloads.Library(repository.session.serverUrl, user.username, if (stash) "stash" else "tv")
+        val file = withContext(Dispatchers.IO) { downloads.localFile(MediaDownloads.Key(library, id)) }
+            ?: return false
+        playingLocal = true
+        startStandalone(MediaItem.fromUri(Uri.fromFile(file)))
+        return true
+    }
+
+    private fun startStandalone(item: MediaItem) {
+        playback = null
+        player.setMediaItem(item)
+        player.playWhenReady = true
+        loading = false
+        player.prepare()
     }
 
     private fun message(e: Exception) =
@@ -465,7 +523,7 @@ class PlayerSession(
         player.stop()
         appScope.launch {
             if (current != null) runCatching { api.tvProgress(current, position, true) }
-            repository.refreshTv()
+            if (!stash) repository.refreshTv()
         }
     }
 

@@ -44,6 +44,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.pschmitt.alles.AllesApplication
+import dev.pschmitt.alles.data.MediaDownloads
 import dev.pschmitt.alles.data.AppState
 import dev.pschmitt.alles.data.Repository
 import dev.pschmitt.alles.net.TvItem
@@ -63,6 +64,7 @@ import dev.pschmitt.alles.ui.screens.SettingsScreen
 import dev.pschmitt.alles.ui.screens.SignInScreen
 import dev.pschmitt.alles.ui.screens.TasksScreen
 import dev.pschmitt.alles.ui.screens.TodayScreen
+import dev.pschmitt.alles.ui.screens.StashScreen
 import dev.pschmitt.alles.ui.screens.TvScreen
 import dev.pschmitt.alles.ui.theme.Alles
 import kotlinx.coroutines.CancellationException
@@ -164,6 +166,14 @@ private fun Main(
     var tab by rememberSaveable { mutableStateOf(Tab.Today) }
     LaunchedEffect(tab) { if (tab == Tab.Home) tab = Tab.Today }
     val isAdmin = state.snapshot?.user?.admin == true
+    val privateTabs = AllesApplication.from(LocalContext.current).privateTabs
+    val required by privateTabs.required.collectAsStateWithLifecycle()
+    val unlocked by privateTabs.unlocked.collectAsStateWithLifecycle()
+    val adminLocked = PrivateTabs.Section.Admin in required && PrivateTabs.Section.Admin !in unlocked
+    val stashLocked = PrivateTabs.Section.Stash in required && PrivateTabs.Section.Stash !in unlocked
+    DisposableEffect(repository) {
+        onDispose { privateTabs.lockAll() }
+    }
     // Admin rights can be revoked while the tab is open.
     LaunchedEffect(isAdmin, state.snapshot != null) {
         if (tab == Tab.Admin && state.snapshot != null && !isAdmin) tab = Tab.Today
@@ -179,6 +189,7 @@ private fun Main(
                 Tab.Today -> true
                 Tab.Home -> false
                 Tab.Admin -> isAdmin
+                Tab.Stash -> snapshot.tabInfo("stash")?.hidden == false
                 else -> snapshot == null || snapshot.tabInfo(it.route)?.hidden == false
             }
         }
@@ -224,8 +235,9 @@ private fun Main(
     var recipients by remember {
         mutableStateOf<List<dev.pschmitt.alles.net.Recipient>>(emptyList())
     }
-    LaunchedEffect(showPalette, isAdmin) {
-        if (isAdmin && recipients.isEmpty())
+    LaunchedEffect(showPalette, isAdmin, adminLocked) {
+        if (adminLocked) recipients = emptyList()
+        if (isAdmin && !adminLocked && recipients.isEmpty())
             recipients = runCatching { repository.api.recipients() }.getOrDefault(emptyList())
     }
     // Library hits for the palette query: the query they answer, and the items.
@@ -291,7 +303,11 @@ private fun Main(
                 tab = Tab.Tv
             },
             playTv = { item ->
-                if (!state.online) {
+                val local = snapshot?.user?.username?.let { name ->
+                    val library = MediaDownloads.Library(repository.session.serverUrl, name, "tv")
+                    AllesApplication.from(context).mediaDownloads.localFile(MediaDownloads.Key(library, item.id))
+                }
+                if (!state.online && local == null) {
                     scope.launch { snackbar.showSnackbar("Playing needs a connection.") }
                 } else {
                     context.startActivity(
@@ -333,7 +349,7 @@ private fun Main(
             items = { query ->
                 val hits = library?.takeIf { it.first == query.trim() }?.second.orEmpty()
                 val items =
-                    paletteItems(query, state, tv, hits, conversations, recipients, paletteActions)
+                    paletteItems(query, state, tv, hits, conversations, if (adminLocked) emptyList() else recipients, paletteActions)
                 if (chooseLink == null) items
                 else
                     items.mapNotNull { item ->
@@ -388,6 +404,16 @@ private fun Main(
             // A tab the user doesn't have still opens from links and the palette.
             if (snapshot != null && current.isUserTab && snapshot.tabInfo(current.route) == null) {
                 NotAvailable(current.label)
+                return@AnimatedContent
+            }
+            val lockedSection = when {
+                current == Tab.Admin && isAdmin && adminLocked -> PrivateTabs.Section.Admin
+                current == Tab.Stash && snapshot.tabInfo("stash") != null && stashLocked ->
+                    PrivateTabs.Section.Stash
+                else -> null
+            }
+            if (lockedSection != null) {
+                LockedTab(privateTabs, lockedSection)
                 return@AnimatedContent
             }
             when (current) {
@@ -469,6 +495,13 @@ private fun Main(
                         onConversation = { openConversation = it },
                         readOnly = snapshot.readOnly("chat"),
                     )
+                Tab.Stash ->
+                    if (snapshot.tabInfo("stash") != null && snapshot != null)
+                        StashScreen(
+                            repository = repository,
+                            username = snapshot.user.username,
+                            online = state.online,
+                        )
                 Tab.Tv ->
                     TvScreen(
                         repository = repository,
