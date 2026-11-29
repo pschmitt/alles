@@ -1,19 +1,25 @@
 package dev.pschmitt.alles.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -37,6 +43,8 @@ import dev.pschmitt.alles.data.MediaDownloads
 import dev.pschmitt.alles.data.Repository
 import dev.pschmitt.alles.net.StashResults
 import dev.pschmitt.alles.net.StashScene
+import dev.pschmitt.alles.ui.components.Artwork
+import dev.pschmitt.alles.ui.components.SectionLabel
 import dev.pschmitt.alles.ui.player.PlayerActivity
 import kotlinx.coroutines.CancellationException
 
@@ -45,9 +53,10 @@ fun StashScreen(repository: Repository, username: String, online: Boolean) {
     val context = LocalContext.current
     val focus = LocalFocusManager.current
     val downloads = AllesApplication.from(context).mediaDownloads
-    val library = remember(repository, username) {
-        MediaDownloads.Library(repository.session.serverUrl, username, "stash")
-    }
+    val library =
+        remember(repository, username) {
+            MediaDownloads.Library(repository.session.serverUrl, username, "stash")
+        }
     val changes by downloads.changes.collectAsStateWithLifecycle()
     val status by downloads.status.collectAsStateWithLifecycle()
     val saved = remember(library, changes) { downloads.entries(library) }
@@ -87,19 +96,43 @@ fun StashScreen(repository: Repository, username: String, online: Boolean) {
 
     val localOnly = downloadedOnly || !online
     val scenes =
-        if (localOnly) saved.filter { it.title.contains(query.trim(), ignoreCase = true) }
-            .map { StashScene(it.id, it.title) }
+        if (localOnly)
+            saved
+                .filter { it.title.contains(query.trim(), ignoreCase = true) }
+                .map { StashScene(it.id, it.title) }
         else results?.scenes.orEmpty()
 
-    LazyColumn(
+    val savedIds = remember(saved) { saved.mapTo(mutableSetOf()) { it.id } }
+    val recent = if (!localOnly && submitted.isEmpty() && page == 1) scenes.take(8) else emptyList()
+    val grid = rememberLazyGridState()
+    LaunchedEffect(page, attempt, downloadedOnly) { grid.scrollToItem(0) }
+
+    fun details(scene: StashScene) {
+        selected = scene
+        deletionFailed = false
+    }
+
+    fun play(scene: StashScene) {
+        selected = null
+        context.startActivity(PlayerActivity.stashIntent(context, scene.id, scene.title))
+    }
+
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(145.dp),
+        state = grid,
         modifier = Modifier.fillMaxWidth().statusBarsPadding(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 140.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item {
-            Text("Stash", Modifier.padding(top = 40.dp), style = MaterialTheme.typography.displayMedium)
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Text(
+                "Stash",
+                Modifier.padding(top = 40.dp),
+                style = MaterialTheme.typography.displayMedium,
+            )
         }
-        item {
+        item(span = { GridItemSpan(maxLineSpan) }) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = query,
@@ -120,34 +153,65 @@ fun StashScreen(repository: Repository, username: String, online: Boolean) {
                 }
             }
         }
-        if (!online) item { Text("Offline · Downloads") }
-        if (!localOnly && loading) item { Text("Loading…") }
-        if (!localOnly && failed) item {
-            TextButton(onClick = { attempt++ }) { Text("Couldn't load Stash. Retry") }
-        }
-        if (scenes.isEmpty() && (localOnly || results != null)) item {
-            Text(if (localOnly) "No downloads found." else "No scenes found.")
-        }
-        items(scenes, key = { it.id }) { scene ->
-            Card(
-                onClick = { selected = scene; deletionFailed = false },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(scene.title, style = MaterialTheme.typography.titleMedium)
-                    val duration = scene.durationSeconds?.let { "${(it / 60).toInt()} min" }
-                    val savedLabel = "Downloaded".takeIf { saved.any { entry -> entry.id == scene.id } }
-                    val description = listOfNotNull(duration, savedLabel).joinToString(" · ")
-                    if (description.isNotEmpty()) Text(description, style = MaterialTheme.typography.bodySmall)
+        if (!online) item(span = { GridItemSpan(maxLineSpan) }) { Text("Offline · Downloads") }
+        if (!localOnly && loading) item(span = { GridItemSpan(maxLineSpan) }) { Text("Loading…") }
+        if (!localOnly && failed)
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                TextButton(onClick = { attempt++ }) { Text("Couldn't load Stash. Retry") }
+            }
+        if (scenes.isEmpty() && (localOnly || results != null))
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Text(if (localOnly) "No downloads found." else "No scenes found.")
+            }
+        if (recent.isNotEmpty())
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SectionLabel("Recently added")
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items(recent, key = { it.id }) { scene ->
+                            StashCard(
+                                scene,
+                                repository,
+                                scene.id in savedIds,
+                                true,
+                                { play(scene) },
+                                { details(scene) },
+                                Modifier.width(220.dp),
+                            )
+                        }
+                    }
                 }
             }
-        }
-        if (!localOnly && !loading && !failed && (page > 1 || results?.hasMore == true)) item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (page > 1) OutlinedButton(onClick = { page-- }) { Text("Previous") }
-                if (results?.hasMore == true) OutlinedButton(onClick = { page++ }) { Text("Next") }
+        val remaining = scenes.drop(recent.size)
+        if (remaining.isNotEmpty())
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                SectionLabel(
+                    when {
+                        localOnly -> "Downloads"
+                        submitted.isNotEmpty() -> "Search results"
+                        else -> "Library"
+                    }
+                )
             }
+        items(remaining, key = { it.id }) { scene ->
+            StashCard(
+                scene,
+                repository,
+                scene.id in savedIds,
+                online || scene.id in savedIds,
+                { play(scene) },
+                { details(scene) },
+                Modifier.fillMaxWidth(),
+            )
         }
+        if (!localOnly && !loading && !failed && (page > 1 || results?.hasMore == true))
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (page > 1) OutlinedButton(onClick = { page-- }) { Text("Previous") }
+                    if (results?.hasMore == true)
+                        OutlinedButton(onClick = { page++ }) { Text("Next") }
+                }
+            }
     }
 
     selected?.let { scene ->
@@ -159,6 +223,13 @@ fun StashScreen(repository: Repository, username: String, online: Boolean) {
             title = { Text(scene.title) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    scene.thumbnail?.let { thumbnail ->
+                        Artwork(
+                            repository.api.absoluteUrl(thumbnail),
+                            Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+                            privateArtwork = true,
+                        )
+                    }
                     if (downloaded) {
                         Text("Downloaded")
                         OutlinedButton(onClick = { deletionFailed = !downloads.delete(key) }) {
@@ -167,11 +238,16 @@ fun StashScreen(repository: Repository, username: String, online: Boolean) {
                     } else {
                         OutlinedButton(
                             onClick = {
-                                downloads.start(key, scene.title) { repository.api.stashDownload(scene.id) }
+                                downloads.start(key, scene.title) {
+                                    repository.api.stashDownload(scene.id)
+                                }
                             },
                             enabled = online && state != MediaDownloads.Status.Downloading,
                         ) {
-                            Text(if (state == MediaDownloads.Status.Downloading) "Downloading…" else "Download")
+                            Text(
+                                if (state == MediaDownloads.Status.Downloading) "Downloading…"
+                                else "Download"
+                            )
                         }
                     }
                     if (deletionFailed) Text("Couldn't delete the download.")
@@ -181,12 +257,38 @@ fun StashScreen(repository: Repository, username: String, online: Boolean) {
             confirmButton = {
                 Button(
                     enabled = downloaded || online,
-                    onClick = {
-                        context.startActivity(PlayerActivity.stashIntent(context, scene.id, scene.title))
-                    },
-                ) { Text("Play") }
+                    onClick = { play(scene) },
+                ) {
+                    Text("Play")
+                }
             },
             dismissButton = { TextButton(onClick = { selected = null }) { Text("Close") } },
         )
     }
+}
+
+@Composable
+private fun StashCard(
+    scene: StashScene,
+    repository: Repository,
+    downloaded: Boolean,
+    canPlay: Boolean,
+    onPlay: () -> Unit,
+    onDetails: () -> Unit,
+    modifier: Modifier,
+) {
+    val duration = scene.durationSeconds?.let { "${(it / 60).toInt()} min" }
+    val subtitle = listOfNotNull(duration, "Downloaded".takeIf { downloaded }).joinToString(" · ")
+    MediaCardLayout(
+        title = scene.title,
+        subtitle = subtitle.ifEmpty { null },
+        image = scene.thumbnail?.let(repository.api::absoluteUrl),
+        wide = true,
+        showPlay = canPlay,
+        artworkLabel = if (canPlay) "Play ${scene.title}" else "Details for ${scene.title}",
+        onArtwork = if (canPlay) onPlay else onDetails,
+        onDetails = onDetails,
+        modifier = modifier,
+        privateArtwork = true,
+    )
 }

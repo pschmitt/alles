@@ -37,11 +37,23 @@ import okhttp3.Request
  * film glyph stands in until it loads and when there is no picture.
  */
 @Composable
-fun Artwork(url: String?, modifier: Modifier = Modifier, contentDescription: String? = null) {
+fun Artwork(
+    url: String?,
+    modifier: Modifier = Modifier,
+    contentDescription: String? = null,
+    privateArtwork: Boolean = false,
+) {
     val context = LocalContext.current
-    var image by remember(url) { mutableStateOf(url?.let(ArtworkCache::cached)) }
-    LaunchedEffect(url) {
-        if (url != null && image == null) image = ArtworkCache.load(context, url)
+    var image by
+        remember(url, privateArtwork) {
+            mutableStateOf(if (privateArtwork) null else url?.let(ArtworkCache::cached))
+        }
+    LaunchedEffect(url, privateArtwork) {
+        if (url != null && image == null) {
+            image =
+                if (privateArtwork) ArtworkCache.loadPrivate(url)
+                else ArtworkCache.load(context, url)
+        }
     }
     Box(
         contentAlignment = Alignment.Center,
@@ -89,16 +101,36 @@ private object ArtworkCache {
             decode(file)?.also { memory.put(url, it) }
         }
 
+    suspend fun loadPrivate(url: String): ImageBitmap? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                    client.newCall(Request.Builder().url(url).build()).execute().use { response ->
+                        val source = response.body.source()
+                        if (!response.isSuccessful || source.request(4L * 1024 * 1024 + 1))
+                            return@use null
+                        val data = source.readByteArray()
+                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
+                        BitmapFactory.decodeByteArray(data, 0, data.size, sampled(bounds))
+                            ?.asImageBitmap()
+                    }
+                }
+                .getOrNull()
+        }
+
     /** Decode no larger than needed: posters are shown at a fraction of their size. */
     private fun decode(file: File): ImageBitmap? {
         val bounds =
             BitmapFactory.Options()
                 .apply { inJustDecodeBounds = true }
                 .also { BitmapFactory.decodeFile(file.path, it) }
+        return BitmapFactory.decodeFile(file.path, sampled(bounds))?.asImageBitmap()
+    }
+
+    private fun sampled(bounds: BitmapFactory.Options): BitmapFactory.Options {
         var sample = 1
         while (bounds.outWidth / (sample * 2) >= MAX_WIDTH) sample *= 2
-        val options = BitmapFactory.Options().apply { inSampleSize = sample }
-        return BitmapFactory.decodeFile(file.path, options)?.asImageBitmap()
+        return BitmapFactory.Options().apply { inSampleSize = sample }
     }
 
     private fun key(url: String): String =

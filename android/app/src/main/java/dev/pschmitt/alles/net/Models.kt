@@ -26,7 +26,12 @@ data class Connectors(
 )
 
 @Serializable
-data class StashScene(val id: String, val title: String, val durationSeconds: Double? = null)
+data class StashScene(
+    val id: String,
+    val title: String,
+    val durationSeconds: Double? = null,
+    val thumbnail: String? = null,
+)
 
 @Serializable data class StashResults(val scenes: List<StashScene>, val hasMore: Boolean)
 

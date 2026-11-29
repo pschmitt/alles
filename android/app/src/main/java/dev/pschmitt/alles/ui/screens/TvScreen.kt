@@ -70,8 +70,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import dev.pschmitt.alles.data.AppState
 import dev.pschmitt.alles.AllesApplication
+import dev.pschmitt.alles.data.AppState
 import dev.pschmitt.alles.data.MediaDownloads
 import dev.pschmitt.alles.data.Repository
 import dev.pschmitt.alles.net.ApiException
@@ -201,11 +201,13 @@ fun TvScreen(
     val focus = LocalFocusManager.current
     val tv by repository.tv.collectAsStateWithLifecycle()
     val downloads = AllesApplication.from(context).mediaDownloads
-    val libraryKey = state.snapshot?.user?.username?.let {
-        MediaDownloads.Library(repository.session.serverUrl, it, "tv")
-    }
+    val libraryKey =
+        state.snapshot?.user?.username?.let {
+            MediaDownloads.Library(repository.session.serverUrl, it, "tv")
+        }
     val downloadChanges by downloads.changes.collectAsStateWithLifecycle()
-    val saved = remember(libraryKey, downloadChanges) { libraryKey?.let(downloads::entries).orEmpty() }
+    val saved =
+        remember(libraryKey, downloadChanges) { libraryKey?.let(downloads::entries).orEmpty() }
     var attempted by remember { mutableStateOf(false) }
     // Downloads move: keep the page fresh every 15 s while it is on screen.
     LifecycleResumeEffect(Unit) {
@@ -675,9 +677,10 @@ private fun TvDetailsScreen(
     val downloadChanges by downloads.changes.collectAsStateWithLifecycle()
     val statuses by downloads.status.collectAsStateWithLifecycle()
     val key = libraryKey?.takeIf { section == "items" }?.let { MediaDownloads.Key(it, id) }
-    val local = remember(key, downloadChanges) {
-        key?.let { downloads.entries(it.library).firstOrNull { entry -> entry.id == id } }
-    }
+    val local =
+        remember(key, downloadChanges) {
+            key?.let { downloads.entries(it.library).firstOrNull { entry -> entry.id == id } }
+        }
     val downloadStatus = statuses[key]
 
     fun deleteDownload() {
@@ -752,24 +755,33 @@ private fun TvDetailsScreen(
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        error?.takeUnless { local != null && details == null }?.let { message ->
-            item {
-                Muted(message)
-                if (online) TextButton(onClick = { retry++ }) { Text("Retry") }
-            }
-        }
-        when (val detail = details) {
-            null -> if (local != null) {
-                item { TvDetailsHeading(local.title) }
+        error
+            ?.takeUnless { local != null && details == null }
+            ?.let { message ->
                 item {
-                    TvDetailActions {
-                        Button(onClick = {
-                            context.startActivity(PlayerActivity.intent(context, id, local.title, null, ""))
-                        }) { Text("Play") }
-                        OutlinedButton(onClick = ::deleteDownload) { Text("Delete download") }
-                    }
+                    Muted(message)
+                    if (online) TextButton(onClick = { retry++ }) { Text("Retry") }
                 }
-            } else if (error == null) item { Muted("Loading details…") }
+            }
+        when (val detail = details) {
+            null ->
+                if (local != null) {
+                    item { TvDetailsHeading(local.title) }
+                    item {
+                        TvDetailActions {
+                            Button(
+                                onClick = {
+                                    context.startActivity(
+                                        PlayerActivity.intent(context, id, local.title, null, "")
+                                    )
+                                }
+                            ) {
+                                Text("Play")
+                            }
+                            OutlinedButton(onClick = ::deleteDownload) { Text("Delete download") }
+                        }
+                    }
+                } else if (error == null) item { Muted("Loading details…") }
             is TvDetailsContent.Jellyfin -> {
                 val data = detail.value
                 val item = data.item
@@ -778,7 +790,9 @@ private fun TvDetailsScreen(
                     TvDetailActions {
                         if (item.playable) {
                             Button(
-                                onClick = { playTvItem(context, item, online || local != null, onMessage) },
+                                onClick = {
+                                    playTvItem(context, item, online || local != null, onMessage)
+                                },
                                 enabled = online || local != null,
                             ) {
                                 Text(if ((item.progress ?: 0.0) > 0) "Resume" else "Play")
@@ -805,13 +819,17 @@ private fun TvDetailsScreen(
                         } else if (data.downloadName != null && key != null) {
                             OutlinedButton(
                                 onClick = {
-                                    downloads.start(key, item.title) { repository.api.tvOriginalDownload(item.id) }
+                                    downloads.start(key, item.title) {
+                                        repository.api.tvOriginalDownload(item.id)
+                                    }
                                 },
-                                enabled = online && downloadStatus != MediaDownloads.Status.Downloading,
+                                enabled =
+                                    online && downloadStatus != MediaDownloads.Status.Downloading,
                             ) {
                                 Text(
                                     if (downloadStatus == MediaDownloads.Status.Downloading)
-                                        "Downloading…" else "Download"
+                                        "Downloading…"
+                                    else "Download"
                                 )
                             }
                         }
@@ -821,7 +839,8 @@ private fun TvDetailsScreen(
                     }
                 }
                 item {
-                    if (downloadStatus is MediaDownloads.Status.Failed) Muted(downloadStatus.message)
+                    if (downloadStatus is MediaDownloads.Status.Failed)
+                        Muted(downloadStatus.message)
                     TvFacts(
                         (if (item.kind == "episode") "Episode" else "Year") to item.subtitle,
                         "Runtime" to data.runtimeMinutes?.takeIf { it > 0 }?.let { "$it min" },
@@ -1134,27 +1153,57 @@ private fun MediaCard(
         ),
     )
     val art = if (wide) item.thumb ?: item.poster else item.poster ?: item.thumb
+    MediaCardLayout(
+        title = item.title,
+        subtitle = item.subtitle,
+        image = art,
+        wide = wide,
+        showPlay = playable,
+        artworkLabel = if (playable) "Play ${item.title}" else "Open ${item.title} in Jellyfin",
+        onArtwork = { if (playable) play() else openUrl(context, item.url) },
+        onDetails = openDetails,
+        modifier = Modifier.width(if (wide) 220.dp else 120.dp),
+        onMenu = { menu = true },
+        progress = item.progress,
+    )
+}
+
+@Composable
+internal fun MediaCardLayout(
+    title: String,
+    subtitle: String?,
+    image: String?,
+    wide: Boolean,
+    showPlay: Boolean,
+    artworkLabel: String,
+    onArtwork: () -> Unit,
+    onDetails: () -> Unit,
+    modifier: Modifier = Modifier,
+    onMenu: (() -> Unit)? = null,
+    progress: Double? = null,
+    privateArtwork: Boolean = false,
+) {
     Column(
         verticalArrangement = Arrangement.spacedBy(4.dp),
-        modifier = Modifier.width(if (wide) 220.dp else 120.dp),
+        modifier = modifier,
     ) {
         Box(
             Modifier.clip(RoundedCornerShape(14.dp))
                 .pressable(
-                    onClick = { if (playable) play() else openUrl(context, item.url) },
-                    label =
-                        if (playable) "Play ${item.title}" else "Open ${item.title} in Jellyfin",
-                    onLongClick = { menu = true },
+                    onClick = onArtwork,
+                    label = artworkLabel,
+                    onLongClick = onMenu,
                 )
         ) {
             Artwork(
-                art,
+                image,
                 Modifier.fillMaxWidth()
                     .aspectRatio(if (wide) 16f / 9f else 2f / 3f)
                     .clip(RoundedCornerShape(14.dp)),
-                item.title,
+                title,
+                privateArtwork = privateArtwork,
             )
-            if (playable) {
+            if (showPlay) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier =
@@ -1171,7 +1220,7 @@ private fun MediaCard(
                     )
                 }
             }
-            item.progress
+            progress
                 ?.takeIf { it > 0 }
                 ?.let {
                     ProgressBar(
@@ -1184,19 +1233,19 @@ private fun MediaCard(
         Column(
             Modifier.fillMaxWidth()
                 .pressable(
-                    onClick = openDetails,
-                    label = "Details for ${item.title}",
-                    onLongClick = { menu = true },
+                    onClick = onDetails,
+                    label = "Details for $title",
+                    onLongClick = onMenu,
                 )
         ) {
             Text(
-                item.title,
+                title,
                 style = MaterialTheme.typography.titleMedium,
                 color = Alles.Text,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            item.subtitle?.let {
+            subtitle?.let {
                 Text(
                     it,
                     style = MaterialTheme.typography.bodyMedium,

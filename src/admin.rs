@@ -358,11 +358,14 @@ mod tests {
         let upstream = Router::new()
             .route("/graphql", post(|| async {
                 Json(json!({"data":{"findScenes":{"count":1,"scenes":[
-                    {"id":"42","title":null,"files":[{"basename":"sample.mp4","duration":90}]}
+                    {"id":"42","title":null,"files":[{"basename":"Sample clip [012345abcdef].mp4","duration":90}]}
                 ]}}}))
             }))
+            .route("/scene/42/screenshot", get(|| async {
+                ([(axum::http::header::CONTENT_TYPE, "image/jpeg")], "mock JPEG")
+            }))
             .route("/scene/42/stream.m3u8", get(|| async {
-                "#EXTM3U\n#EXTINF:5,\n/scene/42/stream.m3u8/0.ts?apikey=upstream\n#EXT-X-ENDLIST\n"
+                "#EXTM3U\n#EXTINF:5,\n/scene/42/stream.m3u8/0.ts?example=fixture\n#EXT-X-ENDLIST\n"
             }));
         let server = tokio::spawn(async move { axum::serve(listener, upstream).await.unwrap() });
 
@@ -405,7 +408,19 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(data["scenes"][0]["title"], "sample.mp4");
+        assert_eq!(data["scenes"][0]["title"], "Sample clip");
+        let thumbnail = data["scenes"][0]["thumbnail"].as_str().unwrap();
+        let thumb_request = |path: &str| Request::get(path).body(Body::empty()).unwrap();
+        let thumb = app.clone().oneshot(thumb_request(thumbnail)).await.unwrap();
+        assert_eq!(thumb.status(), StatusCode::OK);
+        assert_eq!(thumb.headers()["content-type"], "image/jpeg");
+        assert_eq!(thumb.headers()["cache-control"], "private, no-store");
+        let wrong = app
+            .clone()
+            .oneshot(thumb_request(&thumbnail.replace("/42", "/43")))
+            .await
+            .unwrap();
+        assert_eq!(wrong.status(), StatusCode::NOT_FOUND);
 
         let (status, data) = send(
             &app,
@@ -424,7 +439,7 @@ mod tests {
         let body = to_bytes(response.into_body(), 8192).await.unwrap();
         let body = std::str::from_utf8(&body).unwrap();
         assert!(body.contains("video.m3u8/0.ts"));
-        assert!(!body.contains("apikey"));
+        assert!(!body.contains("?example"));
 
         sqlx::query("UPDATE sessions SET token_hash = ? WHERE username = 'pschmitt'")
             .bind(sha256(b"new-session").to_vec())

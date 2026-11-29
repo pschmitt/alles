@@ -31,9 +31,17 @@ pub struct Stash {
 struct Ticket {
     session: i64,
     session_hash: Vec<u8>,
-    scene: u64,
-    filename: Option<String>,
+    scope: TicketScope,
     expires: Instant,
+}
+
+#[derive(Clone)]
+enum TicketScope {
+    Media {
+        scene: u64,
+        filename: Option<String>,
+    },
+    Thumbnails(Vec<u64>),
 }
 
 impl Stash {
@@ -187,6 +195,7 @@ struct SceneView {
     id: String,
     title: String,
     duration_seconds: Option<f64>,
+    thumbnail: String,
 }
 
 #[derive(Serialize)]
@@ -225,20 +234,37 @@ async fn search(
                             "sort": "created_at", "direction": "DESC" } }),
         )
         .await?;
-    let scenes = data
+    let scenes: Vec<_> = data
         .found
         .scenes
         .into_iter()
         .filter_map(|scene| {
+            let id = scene.id.parse::<u64>().ok()?;
             let file = scene.files.into_iter().next()?;
-            Some(SceneView {
-                id: scene.id,
-                title: scene
-                    .title
-                    .filter(|title| !title.trim().is_empty())
-                    .unwrap_or(file.basename),
-                duration_seconds: file.duration,
-            })
+            let title = scene
+                .title
+                .as_deref()
+                .map(str::trim)
+                .filter(|title| !title.is_empty())
+                .map_or_else(|| filename_title(&file.basename), str::to_owned);
+            Some((id, title, file.duration))
+        })
+        .collect();
+    let token = issue_ticket(
+        &state,
+        stash,
+        user.session_id,
+        TicketScope::Thumbnails(scenes.iter().map(|(id, _, _)| *id).collect()),
+        Duration::from_secs(3600),
+    )
+    .await?;
+    let scenes = scenes
+        .into_iter()
+        .map(|(id, title, duration_seconds)| SceneView {
+            id: id.to_string(),
+            title,
+            duration_seconds,
+            thumbnail: format!("/stash/media/{token}/thumb/{id}"),
         })
         .collect();
     Ok((
@@ -248,6 +274,21 @@ async fn search(
             has_more: data.found.count > query.page * PAGE_SIZE && query.page < 10_000,
         }),
     ))
+}
+
+fn filename_title(basename: &str) -> String {
+    let stem = std::path::Path::new(basename)
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or(basename)
+        .trim();
+    stem.strip_suffix(']')
+        .and_then(|stem| stem.rsplit_once(" ["))
+        .filter(|(_, id)| {
+            (8..=64).contains(&id.len()) && id.bytes().all(|byte| byte.is_ascii_hexdigit())
+        })
+        .map_or(stem, |(title, _)| title)
+        .to_owned()
 }
 
 #[derive(Serialize)]
@@ -298,6 +339,38 @@ async fn issue(
     scene: u64,
     filename: Option<String>,
 ) -> ApiResult<impl IntoResponse + use<>> {
+    let (path, lifetime) = if filename.is_some() {
+        ("original", Duration::from_secs(24 * 3600))
+    } else {
+        ("video.m3u8", Duration::from_secs(8 * 3600))
+    };
+    let token = issue_ticket(
+        state,
+        stash,
+        session,
+        TicketScope::Media {
+            scene,
+            filename: filename.clone(),
+        },
+        lifetime,
+    )
+    .await?;
+    Ok((
+        [(header::CACHE_CONTROL, PRIVATE)],
+        Json(Link {
+            url: format!("/stash/media/{token}/{path}"),
+            filename,
+        }),
+    ))
+}
+
+async fn issue_ticket(
+    state: &AppState,
+    stash: &Stash,
+    session: i64,
+    scope: TicketScope,
+    lifetime: Duration,
+) -> ApiResult<String> {
     let session_hash: Vec<u8> = sqlx::query_scalar(
         "SELECT token_hash FROM sessions WHERE id = ? AND username = ? AND impersonator_session_id IS NULL",
     )
@@ -307,11 +380,6 @@ async fn issue(
     .await?
     .ok_or(ApiError::Unauthorized)?;
     let token = crate::util::random_token();
-    let (path, lifetime) = if filename.is_some() {
-        ("original", Duration::from_secs(24 * 3600))
-    } else {
-        ("video.m3u8", Duration::from_secs(8 * 3600))
-    };
     let now = Instant::now();
     let mut tickets = stash.tickets.lock().await;
     tickets.retain(|_, ticket| ticket.expires > now);
@@ -320,18 +388,11 @@ async fn issue(
         Ticket {
             session,
             session_hash,
-            scene,
-            filename: filename.clone(),
+            scope,
             expires: now + lifetime,
         },
     );
-    Ok((
-        [(header::CACHE_CONTROL, PRIVATE)],
-        Json(Link {
-            url: format!("/stash/media/{token}/{path}"),
-            filename,
-        }),
-    ))
+    Ok(token)
 }
 
 async fn media(
@@ -359,7 +420,18 @@ async fn media(
         return Err(ApiError::NotFound);
     }
     crate::access::require(&state, OWNER, Tab::Stash, Access::Read).await?;
-    let route = match (ticket.filename.is_some(), path.as_str()) {
+    let (scene, filename) = match ticket.scope {
+        TicketScope::Thumbnails(scenes) => {
+            let scene = path
+                .strip_prefix("thumb/")
+                .and_then(|id| id.parse::<u64>().ok())
+                .filter(|id| scenes.contains(id))
+                .ok_or(ApiError::NotFound)?;
+            return thumbnail(stash, scene).await;
+        }
+        TicketScope::Media { scene, filename } => (scene, filename),
+    };
+    let route = match (filename.is_some(), path.as_str()) {
         (true, "original") => "stream".to_owned(),
         (false, "video.m3u8") => "stream.m3u8".to_owned(),
         (false, path) => {
@@ -372,10 +444,7 @@ async fn media(
         }
         _ => return Err(ApiError::NotFound),
     };
-    let mut request = stash.request(
-        reqwest::Method::GET,
-        &format!("scene/{}/{route}", ticket.scene),
-    );
+    let mut request = stash.request(reqwest::Method::GET, &format!("scene/{scene}/{route}"));
     if let Some(range) = headers.get(header::RANGE) {
         request = request.header(header::RANGE, range);
     }
@@ -412,15 +481,38 @@ async fn media(
         )
             .into_response());
     }
-    let mut response = crate::tv::file_response(upstream, ticket.filename.as_deref())
+    let mut response = crate::tv::file_response(upstream, filename.as_deref())
         .map_err(|error| ApiError::Internal(error.into()))?;
     response.headers_mut().insert(
         header::CONTENT_TYPE,
-        HeaderValue::from_static(if ticket.filename.is_some() {
+        HeaderValue::from_static(if filename.is_some() {
             "application/octet-stream"
         } else {
             "video/mp2t"
         }),
     );
     Ok(response)
+}
+
+async fn thumbnail(stash: &Stash, scene: u64) -> ApiResult<Response> {
+    let reply = stash
+        .request(reqwest::Method::GET, &format!("scene/{scene}/screenshot"))
+        .timeout(Duration::from_secs(12))
+        .send()
+        .await
+        .map_err(upstream_error)?;
+    let image = reply
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|mime| {
+            matches!(
+                mime,
+                "image/jpeg" | "image/png" | "image/webp" | "image/gif"
+            )
+        });
+    if reply.status() != StatusCode::OK || !image {
+        return Err(ApiError::NotFound);
+    }
+    crate::tv::file_response(reply, None).map_err(|error| ApiError::Internal(error.into()))
 }

@@ -461,6 +461,7 @@ function forgetAccount() {
   disposeLocationMaps($("#view"));
   tvDetailsDialog?.close();
   stashDialog?.close();
+  void stashPlayer?.close();
   $("#view").replaceChildren();
   $("#account-menu").hidePopover?.();
   showAccount(false);
@@ -633,7 +634,10 @@ function render() {
 function renderView(content) {
   markNav();
   renderedView = view;
-  if (view !== "stash" || !tabInfo("stash")) stashDialog?.close();
+  if (view !== "stash" || !tabInfo("stash")) {
+    stashDialog?.close();
+    void stashPlayer?.close();
+  }
   if (view !== "tv" || (snapshot && !tabInfo("tv"))) tvDetailsDialog?.close();
   if (snapshot && tabIds.includes(view) && !tabInfo(view)) {
     disposeLocationMaps(content);
@@ -3151,19 +3155,24 @@ function artwork(url, className, alt = "") {
 const openExternal = url => window.open(url, "_blank", "noopener,noreferrer");
 
 let stashDialog;
+let stashPlayer;
 
 function renderStash(content) {
   const library = node("section", null, "stash-library");
+  const head = node("div", null, "page-head");
+  head.append(node("h1", "Stash", "page-title"));
   const form = node("form", null, "composer-line");
   const input = node("input");
   input.type = "search";
   input.maxLength = 100;
   input.placeholder = "Search Stash";
+  input.enterKeyHint = "search";
   input.setAttribute("aria-label", "Search Stash");
-  form.append(input, node("button", "Search", "button"));
-  const results = node("div", null, "tv-results");
-  results.setAttribute("aria-live", "polite");
-  library.append(node("h1", "Stash", "page-title"), form, results);
+  const submit = node("button", null, "button");
+  submit.append(icon("search"), document.createTextNode("Search"));
+  form.append(input, submit);
+  const results = node("div", null, "tv-body stash-results");
+  library.append(head, form, results);
   content.append(library);
 
   let pending;
@@ -3171,101 +3180,100 @@ function renderStash(content) {
     pending?.abort();
     const request = new AbortController();
     pending = request;
+    results.setAttribute("aria-busy", "true");
     results.replaceChildren(loading());
     try {
       const data = await json(`/stash/scenes?${new URLSearchParams({q: query, page})}`, {signal: request.signal});
       if (request.signal.aborted || !library.isConnected) return;
-      const list = node("ul", null, "tv-detail-list");
-      for (const scene of data.scenes) {
-        const row = node("li", null, "media-row");
-        const title = button(scene.title, () => openStashScene(scene), "button ghost", "film");
-        row.append(title);
-        if (scene.durationSeconds != null) row.append(node("small", clockTime(scene.durationSeconds)));
-        list.append(row);
+      results.replaceChildren();
+      const recent = !query && page === 1 ? data.scenes.slice(0, 8) : [];
+      if (recent.length) {
+        const shelf = node("section", null, "tv-row");
+        const strip = node("div", null, "media-strip wide");
+        strip.append(...recent.map(stashCard));
+        shelf.append(sectionTitle("Recently added", recent.length), strip);
+        results.append(shelf);
       }
-      results.replaceChildren(data.scenes.length ? list : empty("film", "No scenes found."));
-      if (page > 1) results.append(button("Previous", () => load(query, page - 1)));
-      if (data.hasMore) results.append(button("Next", () => load(query, page + 1)));
+      const remaining = data.scenes.slice(recent.length);
+      if (remaining.length) {
+        const section = node("section", null, "tv-row");
+        const grid = node("div", null, "stash-grid");
+        grid.append(...remaining.map(stashCard));
+        section.append(sectionTitle(query ? "Search results" : "Library", remaining.length), grid);
+        results.append(section);
+      }
+      if (!data.scenes.length) results.append(empty("film", "No scenes found."));
+      const pages = node("div", null, "tv-detail-actions");
+      const changePage = next => {
+        library.scrollIntoView({block: "start"});
+        return load(query, next);
+      };
+      if (page > 1) pages.append(button("Previous", () => changePage(page - 1)));
+      if (data.hasMore) pages.append(button("Next", () => changePage(page + 1)));
+      if (pages.childElementCount) results.append(pages);
     } catch (error) {
       if (!request.signal.aborted && library.isConnected) {
         results.replaceChildren(empty("alert", "Couldn't load Stash.", error.message), button("Retry", () => load(query, page)));
       }
+    } finally {
+      if (pending === request) results.removeAttribute("aria-busy");
     }
   }
   form.addEventListener("submit", event => { event.preventDefault(); void load(input.value.trim(), 1); });
   void load("", 1);
 }
 
+function stashCard(scene) {
+  const play = button(null, () => playStashScene(scene), "media-poster");
+  play.setAttribute("aria-label", `Play ${scene.title}`);
+  const details = button(null, () => openStashScene(scene), "card-text");
+  const subtitle = scene.durationSeconds == null ? "" : clockTime(scene.durationSeconds);
+  const card = mediaCardFrame(scene.title, subtitle, scene.thumbnail, "wide", play, details, true);
+  attachMenu(card, () => [
+    {label: "Play", icon: "play", run: () => run(() => playStashScene(scene))},
+    {label: "Details", icon: "film", run: () => openStashScene(scene)},
+    {label: "Download", icon: "download", run: () => run(() => downloadStashScene(scene))},
+  ], scene.title);
+  return card;
+}
+
+async function playStashScene(scene) {
+  if (!online()) { toast("Playing needs a connection.", "info"); return; }
+  if (stashPlayer) return;
+  stashDialog?.close();
+  const player = new Player(async () => {
+    const {url} = await json(`/stash/scenes/${encodeURIComponent(scene.id)}/play`, {method: "POST"});
+    return {url, title: scene.title, backdrop: scene.thumbnail, kind: "hls", startMs: 0,
+      durationMs: (scene.durationSeconds ?? 0) * 1000};
+  }, () => { if (stashPlayer === player) stashPlayer = undefined; });
+  stashPlayer = player;
+  await player.open();
+}
+
+async function downloadStashScene(scene) {
+  const link = await json(`/stash/scenes/${encodeURIComponent(scene.id)}/download`, {method: "POST"});
+  saveOriginal(link);
+}
+
 function openStashScene(scene) {
   stashDialog?.close();
   const dialog = node("dialog", null, "sheet tv-dialog");
+  dialog.setAttribute("aria-label", "Stash details");
+  const frame = node("div", null, "tv-dialog-frame");
+  const header = node("div", null, "tv-dialog-header");
+  header.append(button("Close", () => dialog.close()));
+  const panel = node("section", null, "tv-details stash-details");
   const heading = node("h2", scene.title, "page-title");
-  const panel = node("div", null, "tv-details");
-  const message = node("p");
-  message.setAttribute("role", "status");
-  const video = node("video");
-  video.hidden = true;
-  video.controls = true;
-  video.playsInline = true;
-  video.style.width = "100%";
-  let hls;
-  let closed = false;
-  const close = button("Close", () => dialog.close(), "button ghost");
-  const play = button("Play", async () => {
-    play.disabled = true;
-    message.textContent = "";
-    try {
-      const {url} = await json(`/stash/scenes/${encodeURIComponent(scene.id)}/play`, {method: "POST"});
-      if (closed) return;
-      if (video.canPlayType("application/vnd.apple.mpegurl")) video.src = url;
-      else {
-        const Hls = await loadHls();
-        if (closed) return;
-        if (!Hls.isSupported()) throw new Error("This browser can't play streams.");
-        hls = new Hls();
-        hls.on(Hls.Events.ERROR, (_, error) => {
-          if (error.fatal) message.textContent = "Couldn't play this scene.";
-        });
-        hls.loadSource(url);
-        hls.attachMedia(video);
-      }
-      video.hidden = false;
-      video.play().catch(() => {});
-    } catch (error) {
-      message.textContent = error.message;
-      play.disabled = false;
-    }
-  });
-  video.addEventListener("error", () => { message.textContent = "Couldn't play this scene."; });
-  const download = button("Download", async () => {
-    download.disabled = true;
-    message.textContent = "";
-    try {
-      const {url, filename} = await json(`/stash/scenes/${encodeURIComponent(scene.id)}/download`, {method: "POST"});
-      if (closed) return;
-      const link = node("a");
-      link.href = url;
-      link.download = filename;
-      link.referrerPolicy = "no-referrer";
-      document.body.append(link);
-      link.click();
-      link.remove();
-    } catch (error) {
-      message.textContent = error.message;
-    } finally {
-      download.disabled = false;
-    }
-  });
   const actions = node("div", null, "tv-detail-actions");
-  actions.append(play, download, close);
-  panel.append(heading, video, actions, message);
-  dialog.append(panel);
+  actions.append(tvAction("Play", "play", () => run(() => playStashScene(scene)), true),
+    tvAction("Download", "download", () => run(() => downloadStashScene(scene))));
+  panel.append(artwork(scene.thumbnail, "art"), heading);
+  if (scene.durationSeconds != null) panel.append(node("small", clockTime(scene.durationSeconds), "muted"));
+  panel.append(actions);
+  frame.append(header, panel);
+  dialog.append(frame);
+  dialog.addEventListener("click", event => { if (event.target === dialog) dialog.close(); });
   dialog.addEventListener("close", () => {
-    closed = true;
-    hls?.destroy();
-    video.pause();
-    video.removeAttribute("src");
-    video.load();
     dialog.remove();
     if (stashDialog === dialog) stashDialog = undefined;
   }, {once: true});
@@ -3508,36 +3516,45 @@ function tvDetailLink(section, id, label, className, parent) {
   return link;
 }
 
-function mediaCard(item, shape) {
+function mediaCardFrame(title, subtitle, image, shape, poster, details, canPlay, progress) {
   const card = node("div", null, `media-card ${shape}`);
-  const poster = node("a", null, "media-poster");
-  poster.href = item.url;
-  poster.target = "_blank";
-  poster.rel = "noreferrer";
-  poster.setAttribute("aria-label", playable(item) ? `Play ${item.title}` : `Open ${item.title} in Jellyfin`);
-  const art = artwork(shape === "wide" ? item.thumb ?? item.poster : item.poster ?? item.thumb, "art", "");
+  const art = artwork(image, "art");
   poster.append(art);
   card.append(poster);
-  if (item.progress) {
+  if (progress) {
     const bar = node("span", null, "progress");
-    bar.style.setProperty("--value", String(item.progress));
+    bar.style.setProperty("--value", String(progress));
     card.append(bar);
   }
-  const text = tvDetailLink("items", item.seriesId ?? item.id, null, "card-text");
-  text.append(node("strong", item.title));
-  if (item.subtitle) text.append(node("small", item.subtitle));
-  card.append(text);
-  if (playable(item)) {
+  details.append(node("strong", title));
+  if (subtitle) details.append(node("small", subtitle));
+  card.append(details);
+  if (canPlay) {
     card.classList.add("playable");
     const badge = node("span", null, "play-badge");
     badge.append(icon("play"));
     art.append(badge);
+  }
+  return card;
+}
+
+function mediaCard(item, shape) {
+  const poster = node("a", null, "media-poster");
+  poster.href = item.url;
+  poster.target = "_blank";
+  poster.rel = "noreferrer";
+  const canPlay = playable(item);
+  poster.setAttribute("aria-label", canPlay ? `Play ${item.title}` : `Open ${item.title} in Jellyfin`);
+  if (canPlay) {
     poster.onclick = event => {
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button) return;
       event.preventDefault();
       void run(() => playItem(item));
     };
   }
+  const image = shape === "wide" ? item.thumb ?? item.poster : item.poster ?? item.thumb;
+  const details = tvDetailLink("items", item.seriesId ?? item.id, null, "card-text");
+  const card = mediaCardFrame(item.title, item.subtitle, image, shape, poster, details, canPlay, item.progress);
   attachMenu(card, () => [
     ...(playable(item) ? [{label: item.progress ? "Resume" : "Play", icon: "play", run: () => run(() => playItem(item))}] : []),
     ...(playable(item) && item.progress ? [{label: "Play from the start", icon: "rewind", run: () => run(() => playItem(item, {fromStart: true}))}] : []),
@@ -3556,7 +3573,10 @@ function tvAction(label, image, action, primary = false) {
 }
 
 async function downloadOriginal(item) {
-  const {url, filename} = await json(`/tv/items/${item.id}/download`, {method: "POST"});
+  saveOriginal(await json(`/tv/items/${item.id}/download`, {method: "POST"}));
+}
+
+function saveOriginal({url, filename}) {
   const link = node("a");
   link.href = url;
   link.download = filename;
@@ -3803,7 +3823,9 @@ async function playItem(item, {fromStart = false} = {}) {
 }
 
 class Player {
-  constructor() {
+  constructor(loadPlayback = request => json("/tv/play", {method: "POST", body: request}), onClose) {
+    this.loadPlayback = loadPlayback;
+    this.onClose = onClose;
     this.dialog = node("dialog", null, "player");
     this.dialog.setAttribute("aria-label", "Video player");
     this.dialog.tabIndex = -1;
@@ -3826,6 +3848,7 @@ class Player {
     this.titleBox = node("div", null, "player-title");
     top.append(this.titleBox);
     this.jellyfinLink = node("a", null, "player-chip");
+    this.jellyfinLink.hidden = true;
     this.jellyfinLink.target = "_blank";
     this.jellyfinLink.rel = "noreferrer";
     this.jellyfinLink.append(icon("external"), document.createTextNode("Jellyfin"));
@@ -3956,7 +3979,7 @@ class Player {
     try {
       await this.load(request);
     } catch (error) {
-      this.fail(error.message, item?.url);
+      if (!this.closing) this.fail(error.message, item?.url);
     }
   }
 
@@ -3964,12 +3987,14 @@ class Player {
     const resumeAt = keepTime ? this.video.currentTime : null;
     if (this.playback && !keepTime) await this.report(true);
     else if (this.playback) await this.report(true).catch(() => {});
-    const playback = await json("/tv/play", {method: "POST", body: request});
+    const playback = await this.loadPlayback(request);
+    if (this.closing) return;
     this.playback = playback;
     this.request = request;
     this.reported = Date.now();
     this.titleBox.replaceChildren(node("strong", playback.title), ...(playback.subtitle ? [node("small", playback.subtitle)] : []));
-    this.jellyfinLink.href = playback.jellyfinUrl;
+    this.jellyfinLink.hidden = !playback.jellyfinUrl;
+    if (playback.jellyfinUrl) this.jellyfinLink.href = playback.jellyfinUrl;
     if (playback.backdrop) this.video.poster = playback.backdrop;
     this.audioButton.hidden = (playback.audio ?? []).length < 2;
     this.subtitleButton.hidden = !(playback.subtitles ?? []).length;
@@ -3990,6 +4015,7 @@ class Player {
     const start = resumeAt ?? playback.startMs / 1000;
     if (playback.kind === "hls" && !this.video.canPlayType("application/vnd.apple.mpegurl")) {
       const Hls = await loadHls();
+      if (this.closing) return;
       if (!Hls.isSupported()) throw new Error("This browser can't play streams.");
       this.hls = new Hls({startPosition: start, maxBufferLength: 60, backBufferLength: 90});
       this.hls.on(Hls.Events.ERROR, (_, data) => {
@@ -4187,7 +4213,7 @@ class Player {
 
   async report(stopped = false) {
     const playback = this.playback;
-    if (!playback || (this.closing && !stopped)) return;
+    if (!playback?.token || (this.closing && !stopped)) return;
     this.reported = Date.now();
     const positionMs = Math.round((this.video.currentTime || playback.startMs / 1000) * 1000);
     try {
@@ -4230,6 +4256,7 @@ class Player {
     this.dialog.remove();
     document.documentElement.classList.remove("player-open");
     $("#app").inert = false;
+    this.onClose?.();
     if (view === "tv") void loadTv().then(() => { if (view === "tv") render(); }).catch(() => {});
   }
 }

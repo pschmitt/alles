@@ -800,6 +800,15 @@ button.task-body:hover .task-content { color: var(--lime); }
 .card-text { display: grid; min-width: 0; }
 .card-text, .tv-list .row-text a, .tv-detail-list a { color: inherit; text-decoration: none; }
 .card-text:hover strong, .tv-list .row-text a:hover, .tv-detail-list a:hover { text-decoration: underline; }
+.stash-results { margin-top: 1.5rem; }
+.stash-results > .tv-detail-actions { margin-top: 1.25rem; }
+.stash-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); gap: 1.25rem .9rem; }
+.stash-details .art { aspect-ratio: 16 / 9; }
+.stash-details h2 { margin: 0; overflow-wrap: anywhere; }
+.stash-library button.media-poster, .stash-library button.card-text { border: 0; padding: 0; background: transparent; text-align: left; }
+@media (max-width: 520px) {
+  .stash-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .tv-dialog { width: min(100% - 1.5rem, 43rem); }
 .tv-dialog-frame { padding: clamp(1rem, 3vw, 1.5rem); }
 .tv-dialog-header { position: sticky; z-index: 1; top: 0; display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; margin-bottom: 1rem; padding-bottom: .5rem; background: var(--surface); }
