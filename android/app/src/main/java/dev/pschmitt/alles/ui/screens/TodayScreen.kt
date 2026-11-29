@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -68,6 +69,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.pschmitt.alles.data.AppState
@@ -84,6 +86,7 @@ import dev.pschmitt.alles.net.Profile
 import dev.pschmitt.alles.net.ProfileUpdate
 import dev.pschmitt.alles.net.Snapshot
 import dev.pschmitt.alles.net.Tile
+import dev.pschmitt.alles.net.TileSize
 import dev.pschmitt.alles.net.TodaySection
 import dev.pschmitt.alles.net.WeatherDetail
 import dev.pschmitt.alles.net.canWrite
@@ -173,23 +176,64 @@ fun TodayScreen(
         }
     }
     tileEditing?.let { (profile, tile) ->
+        // Its size on Home, from the layout (the tile itself doesn't carry it).
+        val layout = profile.homeLayout?.let { snapshot?.normalizeHomeLayout(it) ?: it }
+        val placed = layout?.firstNotNullOfOrNull { section ->
+            section.cards
+                .firstOrNull { it.kind == HomeCardKind.Shortcut && it.id == tile.id }
+                ?.let { section to it }
+        }
+        var resize by remember { mutableStateOf<Pair<Boolean, Boolean>?>(null) }
         TileEditorSheet(
             user = profile.username,
             tile = tile,
             admin = snapshot?.user?.admin == true,
             api = api,
             onDismiss = { tileEditing = null },
+            homeSize = placed?.let { (section, card) -> card.compactIn(section) to card.wide },
+            onHomeSize = { compact, wide -> resize = compact to wide },
             onSave = { next ->
                 scope.launch {
                     try {
-                        api.saveProfile(
-                            profile.username,
-                            ProfileUpdate(
-                                profile.version,
-                                shortcuts =
-                                    profile.shortcuts.map { if (it.id == next.id) next else it },
-                            ),
-                        )
+                        val stored =
+                            api.saveProfile(
+                                profile.username,
+                                ProfileUpdate(
+                                    profile.version,
+                                    shortcuts =
+                                        profile.shortcuts.map {
+                                            if (it.id == next.id) next else it
+                                        },
+                                ),
+                            )
+                        resize?.let { (compact, wide) ->
+                            val sections = layout.orEmpty()
+                            api.saveProfile(
+                                profile.username,
+                                ProfileUpdate(
+                                    stored.version,
+                                    homeLayout =
+                                        sections.map { section ->
+                                            section.copy(
+                                                cards =
+                                                    section.cards.map { card ->
+                                                        if (card.key != placed?.second?.key) card
+                                                        else
+                                                            card.copy(
+                                                                size =
+                                                                    (if (compact) TileSize.Compact
+                                                                        else TileSize.Regular)
+                                                                        .takeIf {
+                                                                            it != section.size
+                                                                        },
+                                                                wide = wide,
+                                                            )
+                                                    }
+                                            )
+                                        },
+                                ),
+                            )
+                        }
                         tileEditing = null
                         onMessage("Tile saved")
                     } catch (e: CancellationException) {
@@ -225,6 +269,9 @@ fun TodayScreen(
             HomeCardKind.Shortcut -> hasTiles && snap.shortcuts.any { it.id == card.id }
             HomeCardKind.Overview ->
                 when (OverviewCard.entries.firstOrNull { it.id == card.id }) {
+                    OverviewCard.Briefing -> true
+                    OverviewCard.NextUp ->
+                        snap.briefing.nextTask?.let { it.id !in state.pendingTaskIds } == true
                     OverviewCard.Weather -> snap.briefing.weather != null
                     OverviewCard.Tasks -> snap.user.connectors.todoist
                     OverviewCard.PeopleAtHome -> snap.briefing.people.isNotEmpty()
@@ -252,6 +299,7 @@ fun TodayScreen(
                             if (live) onOpenTasks else ({}),
                             compact,
                             onOpenWeather = { if (live) showingWeather = true },
+                            onCompleteTask = { id -> if (live) onCompleteTask(id) },
                         )
                     }
             HomeCardKind.Shortcut ->
@@ -424,6 +472,9 @@ fun TodayScreen(
                 snapshot.shortcuts.filter { it.pinned }.ifEmpty { snapshot.shortcuts.take(3) }
             fun overviewAvailable(card: OverviewCard): Boolean =
                 when (card) {
+                    // The old dashboard shows these as panels of their own.
+                    OverviewCard.Briefing,
+                    OverviewCard.NextUp -> false
                     OverviewCard.Weather -> snapshot.briefing.weather != null
                     OverviewCard.Tasks -> snapshot.user.connectors.todoist
                     OverviewCard.PeopleAtHome -> snapshot.briefing.people.isNotEmpty()
@@ -648,7 +699,10 @@ fun TodayScreen(
                 if (placedCards.isNotEmpty()) {
                     item(key = "cards:$key") {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            if (section == null) {
+                            // The greeting and Next up came from sections without a heading.
+                            val headless =
+                                customTitle == null && group?.id in setOf("briefing", "nextUp")
+                            if (section == null && !headless) {
                                 Text(
                                     title,
                                     style = MaterialTheme.typography.titleLarge,
@@ -764,6 +818,98 @@ private fun NextUp(title: String, time: String?, content: String, onDone: () -> 
     }
 }
 
+/**
+ * The greeting as a tile: large shows it with the summary, small just the summary (as on the web).
+ */
+@Composable
+private fun BriefingTile(snapshot: Snapshot, compact: Boolean, modifier: Modifier = Modifier) {
+    val briefing = snapshot.briefing
+    Column(
+        verticalArrangement = Arrangement.Center,
+        modifier =
+            modifier
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(if (compact) 22.dp else 32.dp))
+                .background(Alles.Surface)
+                .padding(horizontal = if (compact) 14.dp else 18.dp, vertical = 10.dp),
+    ) {
+        if (!compact || briefing.summary.isBlank()) {
+            Text(
+                briefing.greeting,
+                style =
+                    if (compact) MaterialTheme.typography.titleMedium
+                    else MaterialTheme.typography.headlineSmall,
+                color = Alles.Text,
+                maxLines = if (compact) 1 else 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (briefing.summary.isNotBlank()) {
+            if (!compact) Spacer(Modifier.height(6.dp))
+            Text(
+                briefing.summary,
+                style = MaterialTheme.typography.bodyMedium,
+                color = Alles.TextSoft,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** The next task due today, ticked off from the tile itself (as on the web). */
+@Composable
+private fun NextUpTile(
+    time: String?,
+    content: String,
+    compact: Boolean,
+    onDone: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        verticalAlignment = if (compact) Alignment.CenterVertically else Alignment.Bottom,
+        modifier =
+            modifier
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(if (compact) 22.dp else 32.dp))
+                .background(Alles.Lime)
+                .padding(
+                    start = if (compact) 14.dp else 18.dp,
+                    end = 10.dp,
+                    top = 10.dp,
+                    bottom = if (compact) 10.dp else 14.dp,
+                ),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                if (time != null) "Next up at $time" else "Next up",
+                style = MaterialTheme.typography.labelMedium,
+                color = Alles.Ink.copy(alpha = 0.7f),
+            )
+            Text(
+                content,
+                style =
+                    if (compact) MaterialTheme.typography.titleMedium
+                    else MaterialTheme.typography.titleLarge,
+                color = Alles.Ink,
+                maxLines = if (compact) 1 else 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier =
+                Modifier.size(if (compact) 40.dp else 48.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Alles.Ink)
+                    .pressable(onClick = onDone, label = "Mark done"),
+        ) {
+            Icon(Icons.Rounded.Check, contentDescription = "Mark done", tint = Alles.Lime)
+        }
+    }
+}
+
 @Composable
 private fun Tiles(
     snapshot: Snapshot,
@@ -772,11 +918,23 @@ private fun Tiles(
     onOpenTasks: () -> Unit,
     compact: Boolean = false,
     onOpenWeather: () -> Unit = {},
+    onCompleteTask: (String) -> Unit = {},
 ) {
     val briefing = snapshot.briefing
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (card in cards) {
             when (card) {
+                OverviewCard.Briefing -> BriefingTile(snapshot, compact, Modifier.weight(1f))
+                OverviewCard.NextUp ->
+                    briefing.nextTask?.let { next ->
+                        NextUpTile(
+                            time = next.time,
+                            content = next.content,
+                            compact = compact,
+                            onDone = { onCompleteTask(next.id) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 OverviewCard.Weather ->
                     briefing.weather?.let { weather ->
                         StatTile(

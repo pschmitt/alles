@@ -25,10 +25,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Undo
@@ -130,7 +132,11 @@ fun TasksScreen(
     val tasks = state.snapshot?.tasks.orEmpty()
     val groceries = state.snapshot?.groceries
     val grocerySections = state.snapshot?.grocerySections.orEmpty()
-    val sectionNames = mapOf(null to "No section") + grocerySections.associate { it.id to it.name }
+    // Sections hidden in Edit are left out with their items, as on the web.
+    val hiddenSections = state.snapshot?.settings?.hiddenGrocerySections.orEmpty().toSet()
+    val sectionNames =
+        mapOf(null to "No section") +
+            grocerySections.filterNot { it.id in hiddenSections }.associate { it.id to it.name }
     val groceryItems =
         remember(groceries, state.pending) {
             groceries.orEmpty().toMutableList().apply {
@@ -155,9 +161,10 @@ fun TasksScreen(
         val next = groceryItems.getOrNull(at + 1)?.takeIf { it.sectionId == task.sectionId }
         onPlaceGrocery(GroceryMove(id, section, before, task.content, task.sectionId, next?.id))
     }
-    val groceriesBySection = groceryItems.groupBy { task ->
-        task.sectionId?.takeIf { it in sectionNames }
-    }
+    val groceriesBySection =
+        groceryItems
+            .filterNot { it.sectionId in hiddenSections }
+            .groupBy { task -> task.sectionId?.takeIf { it in sectionNames } }
     val rootItems = groceriesBySection.mapValues { (_, items) ->
         items.filter { it.parentId == null && it.id !in state.pendingTaskIds }
     }
@@ -353,8 +360,12 @@ fun TasksScreen(
             title = "Edit task sections",
             labels = taskSectionLabels,
             sections = taskLayout,
+            toggleTitle = "Grocery sections",
+            toggles =
+                if (groceries != null) grocerySections.map { it.id to it.name } else emptyList(),
+            hidden = hiddenSections,
             onDismiss = { editingSections = false },
-            onSave = { draft ->
+            onSave = { draft, hidden ->
                 checkNotNull(user)
                 val current = api.profile(user)
                 val otherSections =
@@ -365,7 +376,11 @@ fun TasksScreen(
                     user,
                     ProfileUpdate(
                         current.version,
-                        settings = current.settings.copy(taskSections = draft + otherSections),
+                        settings =
+                            current.settings.copy(
+                                taskSections = draft + otherSections,
+                                hiddenGrocerySections = hidden.toList(),
+                            ),
                     ),
                 )
                 onChanged()
@@ -711,9 +726,14 @@ internal fun SectionEditor(
     labels: Map<String, String>,
     sections: List<TaskSectionPreference>,
     onDismiss: () -> Unit,
-    onSave: suspend (List<TaskSectionPreference>) -> Unit,
+    onSave: suspend (List<TaskSectionPreference>, Set<String>) -> Unit,
+    /** Extra show/hide switches as (id, label), such as the grocery store sections. */
+    toggles: List<Pair<String, String>> = emptyList(),
+    toggleTitle: String = "",
+    hidden: Set<String> = emptySet(),
 ) {
     var draft by remember { mutableStateOf(sections) }
+    var hiddenDraft by remember { mutableStateOf(hidden) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -721,7 +741,7 @@ internal fun SectionEditor(
         onDismissRequest = { if (!saving) onDismiss() },
         title = { Text(title) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 fun move(index: Int, next: Int) {
                     draft = draft.toMutableList().apply { add(next, removeAt(index)) }
                 }
@@ -753,6 +773,26 @@ internal fun SectionEditor(
                         }
                     }
                 }
+                if (toggles.isNotEmpty()) {
+                    Text(
+                        toggleTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Alles.Text,
+                        modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
+                    )
+                    toggles.forEach { (id, label) ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = id !in hiddenDraft,
+                                enabled = !saving,
+                                onCheckedChange = { shown ->
+                                    hiddenDraft = if (shown) hiddenDraft - id else hiddenDraft + id
+                                },
+                            )
+                            Text(label, modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
                 error?.let { Text(it, color = Alles.Coral) }
             }
         },
@@ -764,7 +804,7 @@ internal fun SectionEditor(
                     error = null
                     scope.launch {
                         try {
-                            onSave(draft)
+                            onSave(draft, hiddenDraft)
                         } catch (cancelled: kotlinx.coroutines.CancellationException) {
                             throw cancelled
                         } catch (failure: Exception) {

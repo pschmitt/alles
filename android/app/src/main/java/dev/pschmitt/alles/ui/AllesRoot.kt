@@ -4,6 +4,8 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -43,6 +45,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -493,7 +500,29 @@ private fun Main(
 
     if (showUpdate) dev.pschmitt.alles.update.UpdateDialog { showUpdate = false }
 
-    Box(Modifier.fillMaxSize()) {
+    // The tab bar steps aside while content scrolls down and returns on the way back up, at the
+    // top, or on another tab. Chat keeps it, next to the composer.
+    val navHidden = remember { mutableStateOf(false) }
+    LaunchedEffect(tab) { navHidden.value = false }
+    val navScroll =
+        remember(tab) {
+            object : NestedScrollConnection {
+                override fun onPostScroll(
+                    consumed: Offset,
+                    available: Offset,
+                    source: NestedScrollSource,
+                ): Offset {
+                    if (tab == Tab.Chat) return Offset.Zero
+                    if (consumed.y < -6f) navHidden.value = true
+                    else if (consumed.y > 6f || available.y > 0f) navHidden.value = false
+                    return Offset.Zero
+                }
+            }
+        }
+    val navAway by
+        animateFloatAsState(if (navHidden.value) 1f else 0f, tween(260), label = "Tab bar")
+
+    Box(Modifier.fillMaxSize().nestedScroll(navScroll)) {
         AnimatedContent(tab, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "tab") {
             current ->
             // A tab the user doesn't have still opens from links and the palette.
@@ -667,7 +696,11 @@ private fun Main(
                 Modifier.align(Alignment.BottomCenter)
                     .navigationBarsPadding()
                     .imePadding()
-                    .padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
+                    .padding(start = 20.dp, end = 20.dp, bottom = 16.dp)
+                    .graphicsLayer {
+                        translationY = navAway * (size.height + 80.dp.toPx())
+                        alpha = 1f - navAway
+                    },
         )
         AnimatedVisibility(
             showSettings,

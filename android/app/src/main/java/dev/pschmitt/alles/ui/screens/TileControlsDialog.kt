@@ -321,7 +321,7 @@ internal fun TileControlsDialog(
                     TextButton(onClick = onEdit) {
                         Icon(Icons.Rounded.Edit, null, Modifier.size(18.dp), tint = Alles.TextSoft)
                         Spacer(Modifier.width(6.dp))
-                        Text("Edit tile", color = Alles.TextSoft)
+                        Text("Edit", color = Alles.TextSoft)
                     }
                 }
             }

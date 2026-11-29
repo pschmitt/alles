@@ -223,7 +223,7 @@ internal fun DashboardItem.toLayoutCard(): HomeLayoutCard =
         id,
     )
 
-private val HomeLayoutCard.key: String
+internal val HomeLayoutCard.key: String
     get() = "${kind.name}:$id"
 
 internal fun Snapshot.cardTitle(card: HomeLayoutCard, profile: Profile? = null): String? =
@@ -245,6 +245,30 @@ internal fun Snapshot.cardTitle(card: HomeLayoutCard, profile: Profile? = null):
 internal fun Snapshot.normalizeHomeLayout(
     sections: List<HomeLayoutSection>
 ): List<HomeLayoutSection> {
+    // The greeting and Next up are tiles now, wide in a section of their own.
+    val tiled = sections.map { section ->
+        when (section.kind) {
+            HomeSectionKind.Briefing,
+            HomeSectionKind.NextUp ->
+                section.copy(
+                    kind = HomeSectionKind.Cards,
+                    cards =
+                        listOf(
+                            HomeLayoutCard(
+                                HomeCardKind.Overview,
+                                if (section.kind == HomeSectionKind.Briefing) "briefing"
+                                else "nextUp",
+                                wide = true,
+                            )
+                        ) + section.cards,
+                )
+            else -> section
+        }
+    }
+    return normalizePanels(tiled)
+}
+
+private fun Snapshot.normalizePanels(sections: List<HomeLayoutSection>): List<HomeLayoutSection> {
     val panels = setOf(HomeSectionKind.QuickActions, HomeSectionKind.AroundTheHouse)
     if (sections.none { it.kind in panels }) return sections
     val quick =
@@ -606,12 +630,6 @@ internal fun HomeEditMode(
     var stale by remember { mutableStateOf(false) }
     val scroll = rememberScrollState()
     var deleting by remember(username) { mutableStateOf<HomeLayoutSection?>(null) }
-    var choosingSection by remember(username) { mutableStateOf(false) }
-    // Briefing and Next up exist once; Add section offers them again after a delete.
-    val missingPanels =
-        listOf(HomeSectionKind.Briefing, HomeSectionKind.NextUp).filter { kind ->
-            draft.none { it.kind == kind }
-        }
     fun addTileSection() {
         val id = "section-${UUID.randomUUID()}"
         update { it + HomeLayoutSection(id, HomeSectionKind.Cards, "", true, emptyList()) }
@@ -961,42 +979,11 @@ internal fun HomeEditMode(
                             .dashed(Alles.Outline, 24.dp)
                             .clip(RoundedCornerShape(24.dp))
                             .pressable(
-                                onClick = {
-                                    if (missingPanels.isEmpty()) addTileSection()
-                                    else choosingSection = true
-                                },
+                                onClick = ::addTileSection,
                                 label = "Add section",
                                 enabled = draft.size < 100,
                             ),
                 ) {
-                    DropdownMenu(choosingSection, { choosingSection = false }) {
-                        DropdownMenuItem(
-                            text = { Text("Tile section") },
-                            onClick = {
-                                choosingSection = false
-                                addTileSection()
-                            },
-                        )
-                        for (kind in missingPanels) {
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        if (kind == HomeSectionKind.Briefing) "Briefing"
-                                        else "Next up"
-                                    )
-                                },
-                                onClick = {
-                                    choosingSection = false
-                                    val id =
-                                        if (kind == HomeSectionKind.Briefing) "briefing"
-                                        else "nextUp"
-                                    update {
-                                        it + HomeLayoutSection(id, kind, "", true, emptyList())
-                                    }
-                                },
-                            )
-                        }
-                    }
                     Icon(Icons.Rounded.Add, null, tint = Alles.Lime)
                     Spacer(Modifier.width(8.dp))
                     Text(
@@ -1208,13 +1195,37 @@ internal fun HomeEditMode(
                     }
                 },
             )
-        is Editing.EditTile ->
+        is Editing.EditTile -> {
+            val key = HomeLayoutCard(HomeCardKind.Shortcut, target.tile.id).key
+            val placed = draft.firstNotNullOfOrNull { section ->
+                section.cards.firstOrNull { it.key == key }?.let { section to it }
+            }
             TileEditorSheet(
                 user = username,
                 tile = target.tile,
                 admin = snapshot.user.admin,
                 api = api,
                 onDismiss = { editing = null },
+                homeSize = placed?.let { (section, card) -> card.compactIn(section) to card.wide },
+                // Part of the editor's draft, so undo covers it too.
+                onHomeSize = { compact, wide ->
+                    val size = if (compact) TileSize.Compact else TileSize.Regular
+                    update { sections ->
+                        sections.map { section ->
+                            section.copy(
+                                cards =
+                                    section.cards.map {
+                                        if (it.key != key) it
+                                        else
+                                            it.copy(
+                                                size = size.takeIf { size != section.size },
+                                                wide = wide,
+                                            )
+                                    }
+                            )
+                        }
+                    }
+                },
                 onSave = { tile ->
                     saveContent(null) { p ->
                         ProfileUpdate(
@@ -1232,6 +1243,7 @@ internal fun HomeEditMode(
                     }
                 },
             )
+        }
         is Editing.NewTile ->
             TileEditorSheet(
                 user = username,
@@ -1253,6 +1265,8 @@ internal fun HomeEditMode(
 private val OverviewCard.glyph
     get() =
         when (this) {
+            OverviewCard.Briefing -> iconFor("sun")
+            OverviewCard.NextUp -> iconFor("check")
             OverviewCard.Weather -> iconFor("cloud")
             OverviewCard.Tasks -> iconFor("tasks")
             OverviewCard.PeopleAtHome -> iconFor("home")
@@ -1659,11 +1673,11 @@ private fun EditCard(
     }
 }
 
-private data class TileSizeOption(val compact: Boolean, val wide: Boolean, val label: String)
+internal data class TileSizeOption(val compact: Boolean, val wide: Boolean, val label: String)
 
 /** The size as a shape in a frame: a quarter, a half or all of it, as on the web. */
 @Composable
-private fun SizeGlyph(option: TileSizeOption, color: Color) {
+internal fun SizeGlyph(option: TileSizeOption, color: Color) {
     Canvas(Modifier.size(22.dp)) {
         val stroke = 1.8.dp.toPx()
         val frame = size.minDimension
@@ -1691,7 +1705,7 @@ private fun SizeGlyph(option: TileSizeOption, color: Color) {
 }
 
 /** The sizes a tile can take, as on the web. */
-private val TileSizes =
+internal val TileSizes =
     listOf(
         TileSizeOption(compact = true, wide = false, "Small"),
         TileSizeOption(compact = true, wide = true, "Small, wide"),

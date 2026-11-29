@@ -78,13 +78,17 @@ An explicitly saved `homeLayout` is an ordered list of
 overrides the section's size for that tile, and `wide: true` makes it span two
 columns. Card kinds are `bookmark`, `shortcut`,
 `overview`, `person`, and `highlight`. For an overview card, the ID is
-`weather`, `tasks`, `peopleAtHome`, `overdue`, or `groceries`; for a person, a `person.*` entity; for
+`briefing` (the greeting), `nextUp`, `weather`, `tasks`, `peopleAtHome`,
+`overdue`, or `groceries`; for a person, a `person.*` entity; for
 a highlight, the entity of one of the user's highlights (the briefing's
 `people[].entityId` and `highlights[].entityId`). Person and highlight cards
 whose entity is no longer configured stay in the layout and are not shown.
 Section IDs are unique, and a card can be placed once. The snapshot includes
 the layout after the first save. Clients use the previous dashboard
 preferences until then.
+
+The `briefing` and `nextUp` section kinds are from before the greeting and Next
+up were tiles: clients show each as a section holding that overview card, wide.
 
 The `quickActions` and `aroundTheHouse` panels are from before everything on
 Home was a tile. Clients show them as compact tile sections: Quick actions
@@ -95,6 +99,11 @@ house with a tile per person and highlight. The next save stores them as
 A profile's `settings.accent` is the accent color: `lime` (the default),
 `mint`, `sky`, `lilac`, `pink`, `coral`, or `sun`. A settings update that
 leaves it out keeps the current value, so older clients don't reset it.
+
+`settings.taskSections` and `settings.tvSections` order the Tasks and media
+pages' sections, each `{section, visible}`. `settings.hiddenGrocerySections`
+lists Todoist section IDs of the grocery project that the Tasks page leaves
+out; like the accent, an update without it keeps it.
 
 A profile’s `bookmarks` is an ordered list of `{id, title, kind, target}`.
 `website` targets are HTTP or HTTPS URLs. `androidApp` targets are Android

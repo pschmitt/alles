@@ -117,6 +117,10 @@ data class ProfileSettings(
     /** The media page's sections in order, as on the web. */
     val tvSections: List<TaskSectionPreference>? = null,
     /**
+     * Grocery project sections left off the Tasks page; null keeps them, and is left out of saves.
+     */
+    val hiddenGrocerySections: List<String>? = null,
+    /**
      * Accent color name (`lime`, `mint`, ...); null keeps the default, and is left out of saves.
      */
     val accent: String? = null,
@@ -193,6 +197,8 @@ data class DashboardSection<S>(val section: S, val visible: Boolean, val title: 
 
 @Serializable
 enum class OverviewCard(val id: String, val label: String) {
+    @SerialName("briefing") Briefing("briefing", "Greeting"),
+    @SerialName("nextUp") NextUp("nextUp", "Next up"),
     @SerialName("weather") Weather("weather", "Weather"),
     @SerialName("tasks") Tasks("tasks", "Tasks"),
     @SerialName("peopleAtHome") PeopleAtHome("peopleAtHome", "People at home"),

@@ -65,8 +65,11 @@ choose **Done** when you are finished.
   just drag it; on a touch screen, hold it for a moment until it lifts. Drag a
   section by the handle next to its name.
 - **Rename**: tap a section's name and type. An empty name keeps the default.
+- **Everything is a tile**: the greeting and Next up too, so each can be
+  moved, resized, removed and added back with **Add tile**.
 - **Size**: the resize badge in a tile's corner makes it small or large, one
-  column wide or two. Two small tiles stack beside a large one. The grid button
+  column wide or two; the tile editor's **Size on Home** does the same outside
+  edit mode. Two small tiles stack beside a large one. The grid button
   next to a section's name makes all its tiles large or small. Quick actions
   and Around the house start with small tiles.
 - **Hide**: the eye button hides a section and keeps its place. Hidden
@@ -151,9 +154,9 @@ is in the sidebar on wide screens and the top bar on phones. It shows
 **Up to date** with a green dot after a successful sync with no pending changes.
 In Chat, Enter sends and Shift+Enter starts a new line on a keyboard.
 
-On a phone, slide left or right along the bar at the bottom to switch tabs:
-the pill follows your finger a tab at a time and the tab opens when you let
-go. A short flick moves one tab.
+On a phone, slide left or right along the bar at the bottom to switch tabs
+quickly: every half tab of sliding moves to the next tab at once, and a short
+flick switches one tab.
 
 Press Ctrl+K (⌘K on a Mac), the search button, or swipe up on the bar at the
 bottom of a phone for the command palette: one search over pages, actions,
@@ -171,6 +174,10 @@ the chat list); manage a person or ask for their location (admins).
 On a wide screen, the arrows next to **Chats** fold the chat list away for a
 wider conversation; the arrows at the top of the conversation bring it back.
 The browser remembers the choice.
+
+**Edit** on Tasks orders and hides its sections, and hides grocery store
+sections (such as one per shop) together with their items; the choice syncs
+to every device.
 
 Tap a task to open it like in Todoist: edit its title, due date (in words,
 such as "tomorrow 9am"), priority and description, tick off subtasks, read and

@@ -71,8 +71,8 @@ when you leave the app, and Up next at the end of an episode. See
 Tap or long-press the weather tile for the forecast, as on the web.
 Flick up on the tab bar, or tap the search button on Home, for the same
 command palette as the web app. Slide left or right along the tab bar to
-switch tabs, as on the web: the pill follows your finger and the tab opens
-when you let go. Long-press a Home tile, a task, a chat or a
+switch tabs quickly, as on the web: each half tab of sliding switches at once,
+with a tick. Long-press a Home tile, a task, a chat or a
 person for their menu. In Chat, tap the conversation's title to switch
 conversations (with **Archived** at the bottom of that list); the pencil starts
 a new one and **⋯** archives or deletes the open one. The message field and

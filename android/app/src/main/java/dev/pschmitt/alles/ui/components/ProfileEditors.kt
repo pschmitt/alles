@@ -62,6 +62,8 @@ import dev.pschmitt.alles.net.Profile
 import dev.pschmitt.alles.net.ProfileSettings
 import dev.pschmitt.alles.net.ProfileUpdate
 import dev.pschmitt.alles.net.Tile
+import dev.pschmitt.alles.ui.screens.SizeGlyph
+import dev.pschmitt.alles.ui.screens.TileSizes
 import dev.pschmitt.alles.ui.theme.Alles
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -360,7 +362,12 @@ internal fun TileEditorSheet(
     onDismiss: () -> Unit,
     onSave: (Tile) -> Unit,
     onDelete: (() -> Unit)?,
+    /** Its size on Home as (compact, wide), where it is placed; null hides the choice. */
+    homeSize: Pair<Boolean, Boolean>? = null,
+    /** Called before [onSave] when the size changed. */
+    onHomeSize: (compact: Boolean, wide: Boolean) -> Unit = { _, _ -> },
 ) {
+    var size by remember { mutableStateOf(homeSize) }
     val locked =
         tile != null && (tile.kind() == "todoist_quick_add" || (tile.kind() == "service" && !admin))
     var title by remember { mutableStateOf(tile?.title.orEmpty()) }
@@ -497,7 +504,7 @@ internal fun TileEditorSheet(
                             },
                     )
                     val list = entities
-                    val matches =
+                    val all =
                         list
                             ?.filter { it.entityId.substringBefore('.') in kind.domains }
                             ?.filter {
@@ -505,7 +512,10 @@ internal fun TileEditorSheet(
                                     it.entityId.contains(query, ignoreCase = true) ||
                                     it.name?.contains(query, ignoreCase = true) == true
                             }
-                            ?.take(40)
+                            // The chosen entity stays on top; a few more, then type to narrow.
+                            ?.sortedByDescending { it.entityId == entity }
+                    val matches = all?.take(ENTITY_PICKER_ROWS)
+                    val more = (all?.size ?: 0) - (matches?.size ?: 0)
                     Column(
                         Modifier.fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
@@ -516,13 +526,15 @@ internal fun TileEditorSheet(
                             matches == null -> Muted("Loading entities…")
                             problem != null -> Muted(problem!!)
                             matches.isEmpty() -> Muted("No matching entities.")
-                            else ->
+                            else -> {
                                 matches.forEach { item ->
                                     EntityRow(item, item.entityId == entity) {
                                         entity = item.entityId
                                         if (title.isBlank()) title = item.name ?: item.entityId
                                     }
                                 }
+                                if (more > 0) Muted("$more more: type to narrow down.")
+                            }
                         }
                     }
                 }
@@ -584,6 +596,37 @@ internal fun TileEditorSheet(
                             )
                             .pressable(onClick = { color = name }, label = name)
                     )
+                }
+            }
+            size?.let { current ->
+                Heading("Size on Home")
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TileSizes.forEach { option ->
+                        val chosen =
+                            option.compact == current.first && option.wide == current.second
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier =
+                                Modifier.clip(RoundedCornerShape(20.dp))
+                                    .background(if (chosen) Alles.Lime else Alles.SurfaceHigh)
+                                    .pressable(
+                                        onClick = { size = option.compact to option.wide },
+                                        label = option.label,
+                                    )
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                        ) {
+                            SizeGlyph(option, if (chosen) Alles.Ink else Alles.TextSoft)
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                option.label,
+                                color = if (chosen) Alles.Ink else Alles.Text,
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
+                    }
                 }
             }
             SwitchRow(
@@ -661,7 +704,12 @@ internal fun TileEditorSheet(
                                                 if (kind == Kind.Service)
                                                     "Enter the service and valid JSON data."
                                                 else "Pick an entity for this tile."
-                                        else ->
+                                        else -> {
+                                            size
+                                                ?.takeIf { it != homeSize }
+                                                ?.let { (compact, wide) ->
+                                                    onHomeSize(compact, wide)
+                                                }
                                             onSave(
                                                 Tile(
                                                     id = tile?.id ?: newId(title),
@@ -674,6 +722,7 @@ internal fun TileEditorSheet(
                                                     action = action,
                                                 )
                                             )
+                                        }
                                     }
                                 },
                             )
@@ -1007,3 +1056,6 @@ private fun squarePhoto(context: android.content.Context, uri: android.net.Uri):
         out.toByteArray()
     }
 }
+
+/** How many entities the tile editor lists before asking to search, as on the web. */
+private const val ENTITY_PICKER_ROWS = 8

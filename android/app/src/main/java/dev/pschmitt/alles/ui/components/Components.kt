@@ -46,7 +46,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -134,24 +133,26 @@ fun PillNav(
                 },
             )
         }
-    var preview by remember { mutableStateOf<Tab?>(null) }
     val latestTabs by rememberUpdatedState(tabs)
     val latestCurrent by rememberUpdatedState(current)
     val latestSelect by rememberUpdatedState(onSelect)
+    // A quick switcher: every half tab (at most 48 dp) of sliding switches at once, with a tick;
+    // a short flick switches one tab.
     val slide =
         Modifier.pointerInput(Unit) {
             var travelled = 0f
             var start = 0
             var moved = 0
-            fun show(steps: Int) {
+            fun go(steps: Int) {
                 val list = latestTabs
+                moved = steps
                 val target = list[(start + steps).coerceIn(0, list.lastIndex)]
-                if (target != (preview ?: latestCurrent)) {
+                if (target != latestCurrent) {
                     haptics.performHapticFeedback(
                         androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove
                     )
+                    latestSelect(target)
                 }
-                preview = target
             }
             detectHorizontalDragGestures(
                 onDragStart = {
@@ -162,21 +163,15 @@ fun PillNav(
                 onHorizontalDrag = { change, amount ->
                     change.consume()
                     travelled += amount
-                    val steps =
-                        (travelled / (size.width / latestTabs.size.coerceAtLeast(1))).toInt()
-                    if (steps != moved) {
-                        moved = steps
-                        show(steps)
-                    }
+                    val step =
+                        minOf(48.dp.toPx(), size.width / latestTabs.size.coerceAtLeast(1) / 2f)
+                    val steps = (travelled / step).toInt()
+                    if (steps != moved) go(steps)
                 },
                 onDragEnd = {
-                    if (moved == 0 && abs(travelled) > 32.dp.toPx()) {
-                        show(if (travelled > 0) 1 else -1)
-                    }
-                    preview?.takeIf { it != latestCurrent }?.let(latestSelect)
-                    preview = null
+                    if (moved == 0 && abs(travelled) > 20.dp.toPx())
+                        go(if (travelled > 0) 1 else -1)
                 },
-                onDragCancel = { preview = null },
             )
         }
     Surface(
@@ -192,7 +187,7 @@ fun PillNav(
         ) {
             val compact = tabs.size > 5
             tabs.forEach { tab ->
-                val selected = tab == (preview ?: current)
+                val selected = tab == current
                 val background by
                     animateColorAsState(
                         if (selected) Alles.Lime else Color.Transparent,

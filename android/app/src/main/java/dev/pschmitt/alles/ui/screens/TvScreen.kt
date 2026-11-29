@@ -465,7 +465,7 @@ fun TvScreen(
             labels = tvSectionLabels,
             sections = sectionOrder,
             onDismiss = { editingSections = false },
-            onSave = { draft ->
+            onSave = { draft, _ ->
                 checkNotNull(user)
                 val current = repository.api.profile(user)
                 repository.api.saveProfile(

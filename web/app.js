@@ -1002,7 +1002,10 @@ function renderToday(content) {
       if (!panel && !grid.children.length) continue;
       const group = node("section", null, "home-layout-section");
       if (panel) group.append(panel);
-      else group.append(sectionTitle(section.title || dashboardLabels[section.id] || "Section"));
+      // The greeting and Next up came from sections that never showed a heading.
+      else if (section.title || !["briefing", "nextUp"].includes(section.id)) {
+        group.append(sectionTitle(section.title || dashboardLabels[section.id] || "Section"));
+      }
       if (grid.children.length) group.append(grid);
       rest.append(group);
     }
@@ -1035,6 +1038,11 @@ function tile(tag, iconName, value, label, slot, href) {
 
 function overviewTile(section, queued) {
   const {briefing, tasks, user} = snapshot;
+  if (section === "briefing") return briefingTile(briefing);
+  if (section === "nextUp") {
+    const next = briefing.nextTask;
+    return next && !queued.has(next.id) ? nextUpTile(next) : null;
+  }
   if (section === "weather" && briefing.weather) {
     const {condition, temperature, unit} = briefing.weather;
     const result = tile("div", weatherIcon(condition),
@@ -1070,6 +1078,31 @@ function overviewTile(section, queued) {
     return tile("div", "home", `${home}/${briefing.people.length}`, "people at home", "coral");
   }
   return null;
+}
+
+/** The greeting as a tile: large shows it with the summary, small just the summary. */
+function briefingTile(briefing) {
+  const card = node("article", null, "briefing-tile");
+  const greeting = node("h2", briefing.greeting, "briefing-tile-greeting");
+  card.append(greeting);
+  if (briefing.summary) card.append(node("p", briefing.summary, "briefing-tile-summary"));
+  return card;
+}
+
+/** The next task due today, ticked off from the tile itself. */
+function nextUpTile(next) {
+  const card = node("article", null, "next-up next-up-tile");
+  const body = node("div", null, "body");
+  body.append(node("p", next.time ? `${overviewLabels.nextUp} at ${next.time}` : overviewLabels.nextUp, "next-up-label"),
+    node("p", next.content, "next-up-content"));
+  const done = iconButton("check", "Mark done", async event => {
+    event?.stopPropagation?.();
+    card.classList.add("done");
+    await new Promise(resolve => setTimeout(resolve, reducedMotion.matches ? 0 : 450));
+    enqueue("task_close", {taskId: next.id});
+  }, "icon-button check");
+  card.append(body, done);
+  return card;
 }
 
 function weatherIcon(condition = "") {
@@ -1322,7 +1355,7 @@ const dashboardLabels = {
   shortcuts: "Home Assistant tiles",
 };
 
-const overviewLabels = {weather: "Weather", tasks: "Tasks", peopleAtHome: "People at home", overdue: "Overdue tasks", groceries: "Groceries"};
+const overviewLabels = {briefing: "Greeting", nextUp: "Next up", weather: "Weather", tasks: "Tasks", peopleAtHome: "People at home", overdue: "Overdue tasks", groceries: "Groceries"};
 
 function overviewCards() {
   return snapshot.overviewCards ?? ["weather", "tasks", "peopleAtHome"].map(section => ({section, visible: true}));
@@ -1356,6 +1389,12 @@ function effectiveHomeLayout() {
  * highlight, both with compact tiles. Saving the layout stores the result.
  */
 function normalizeHomeLayout(sections) {
+  // The greeting and Next up are tiles now, wide in a section of their own.
+  if (sections.some(section => section.kind === "briefing" || section.kind === "nextUp")) {
+    sections = sections.map(section => section.kind === "briefing" || section.kind === "nextUp"
+      ? {...section, kind: "cards", cards: [{kind: "overview", id: section.kind, visible: true, wide: true}, ...section.cards]}
+      : section);
+  }
   if (!sections.some(section => section.kind === "quickActions" || section.kind === "aroundTheHouse")) return sections;
   const {briefing, shortcuts} = snapshot;
   const pinned = shortcuts.filter(item => item.pinned);
@@ -1391,6 +1430,40 @@ const homeTileSizes = [
   {size: "regular", wide: false, label: "Large"},
   {size: "regular", wide: true, label: "Large, wide"},
 ];
+
+/** Where a card sits on Home: the editor's draft while editing, else the saved layout. */
+function homeCardPlacement(card, sections = homeEdit?.draft ?? (snapshot?.homeLayout && normalizeHomeLayout(snapshot.homeLayout))) {
+  const key = homeCardKey(card);
+  for (const section of sections ?? []) {
+    const found = section.cards.find(entry => homeCardKey(entry) === key);
+    if (found) return {section, card: found};
+  }
+  return null;
+}
+
+/** Resize a card from outside the Home editor (the tile editor): in the draft, or saved at once. */
+async function setHomeCardSize(card, option) {
+  if (homeEdit) {
+    const placed = homeCardPlacement(card);
+    if (placed) resizeHomeCard(placed.card, placed.section, option);
+    return;
+  }
+  const user = username;
+  const current = await loadProfile(user);
+  const layout = normalizeHomeLayout(structuredClone(current.homeLayout ?? snapshot.homeLayout ?? []));
+  const placed = homeCardPlacement(card, layout);
+  if (!placed) return;
+  if (option.size === (placed.section.size ?? "regular")) delete placed.card.size;
+  else placed.card.size = option.size;
+  if (option.wide) placed.card.wide = true;
+  else delete placed.card.wide;
+  const stored = await saveProfile(user, {homeLayout: layout}, current.version);
+  if (snapshot?.user.username === user) {
+    snapshot = {...snapshot, homeLayout: stored.homeLayout, profileVersion: stored.version};
+    write("snapshot", snapshot);
+    render();
+  }
+}
 
 /** Sets a tile's size; one matching its section's drops the override. */
 function resizeHomeCard(card, section, {size, wide}) {
@@ -1712,17 +1785,8 @@ function homeEditView(panels) {
     render();
   };
   const blank = () => addSection({id: `section-${crypto.randomUUID()}`, kind: "cards", title: "", visible: true, cards: []});
-  add.onclick = () => {
-    // Briefing and Next up exist once; offer them again after a delete.
-    const missing = ["briefing", "nextUp"].filter(kind => !edit.draft.some(section => section.kind === kind));
-    if (!missing.length) { blank(); return; }
-    const box = add.getBoundingClientRect();
-    contextMenu(box.left + box.width / 2, box.top, [
-      {label: "Tile section", icon: "plus", run: blank},
-      ...missing.map(kind => ({label: dashboardLabels[kind], icon: kind === "briefing" ? "sun" : "clock",
-        run: () => addSection({id: kind, kind, title: "", visible: true, cards: []})})),
-    ], "Add section", {above: true});
-  };
+  // The greeting and Next up are tiles: Add tile places them.
+  add.onclick = blank;
   root.append(list, add);
   return root;
 }
@@ -1981,7 +2045,7 @@ function homeAddSheet(section) {
     render();
   };
   const kindLabel = {overview: "Overview", bookmark: "Bookmark", shortcut: "Home Assistant", person: "Person", highlight: "Highlight"};
-  const kindIcon = card => card.kind === "overview" ? {weather: "sun", tasks: "tasks", peopleAtHome: "home", overdue: "alert", groceries: "cart"}[card.id]
+  const kindIcon = card => card.kind === "overview" ? {briefing: "sun", nextUp: "check", weather: "sun", tasks: "tasks", peopleAtHome: "home", overdue: "alert", groceries: "cart"}[card.id]
     : card.kind === "bookmark" ? "external" : card.kind === "person" ? "users"
     : card.kind === "highlight" ? homeHighlight(card.id)?.icon || "bolt" : dashboardItemData(card)?.icon ?? "bulb";
   if (available.length) {
@@ -2412,7 +2476,7 @@ function showTileControls(shortcut, trigger) {
 
   if (canWrite("home") && online() && shortcut.action?.kind !== "todoist_quick_add") {
     const foot = node("div", null, "tile-controls-foot");
-    foot.append(button("Edit tile", () => {
+    foot.append(button("Edit", () => {
       dialog.close();
       editTile({user: username, tile: bareTile(shortcut), admin: snapshot.user.admin,
         onSave: tile => saveOwnTiles(list => list.map(item => item.id === tile.id ? tile : item), "Tile saved"),
@@ -2483,9 +2547,12 @@ function taskSectionLayout(settings) {
 }
 
 function editTaskSections() {
+  const stores = Array.isArray(snapshot.groceries) ? snapshot.grocerySections ?? [] : [];
   editSections({
     title: "Edit task sections", labels: taskSectionLabels, setting: "taskSections", layout: taskSectionLayout,
     shown: section => section === "groceries" ? Array.isArray(snapshot.groceries) : !snapshot.groceriesOnly,
+    toggles: stores.length ? {title: "Grocery sections", setting: "hiddenGrocerySections",
+      items: stores.map(({id, name}) => ({id, label: name}))} : null,
   });
 }
 
@@ -2510,7 +2577,7 @@ function sectionLayout(saved, labels) {
 }
 
 /** Order and show or hide a page's sections; synced in the profile's settings. */
-function editSections({title: heading, labels, setting, layout, shown = () => true}) {
+function editSections({title: heading, labels, setting, layout, shown = () => true, toggles = null}) {
   const user = username;
   const draft = layout(snapshot.settings).map(entry => ({...entry}));
   const available = draft.filter(({section}) => shown(section));
@@ -2525,7 +2592,22 @@ function editSections({title: heading, labels, setting, layout, shown = () => tr
   actions.append(button("Cancel", () => dialog.close()), save);
   const head = node("div", null, "sheet-head");
   head.append(node("h2", heading), closeButton(() => dialog.close()));
-  form.append(head, rows, errors, actions);
+  // Extra show/hide switches, such as the grocery store sections.
+  const hidden = new Set(toggles ? snapshot.settings?.[toggles.setting] ?? [] : []);
+  const extra = node("div", null, "section-toggles");
+  if (toggles) {
+    extra.append(node("h3", toggles.title));
+    for (const item of toggles.items) {
+      const label = node("label", null, "dashboard-row");
+      const checkbox = node("input");
+      checkbox.type = "checkbox";
+      checkbox.checked = !hidden.has(item.id);
+      checkbox.onchange = () => { if (checkbox.checked) hidden.delete(item.id); else hidden.add(item.id); };
+      label.append(checkbox, document.createTextNode(item.label));
+      extra.append(label);
+    }
+  }
+  form.append(head, rows, ...(toggles ? [extra] : []), errors, actions);
   function draw(focus) {
     rows.replaceChildren();
     available.forEach((entry, index) => {
@@ -2565,7 +2647,9 @@ function editSections({title: heading, labels, setting, layout, shown = () => tr
       const current = await loadProfile(user);
       const ids = new Set(available.map(entry => entry.section));
       const remaining = layout(current.settings).filter(entry => !ids.has(entry.section));
-      const stored = await saveProfile(user, {settings: {...current.settings, [setting]: [...available, ...remaining]}}, current.version);
+      const settings = {...current.settings, [setting]: [...available, ...remaining]};
+      if (toggles) settings[toggles.setting] = [...hidden];
+      const stored = await saveProfile(user, {settings}, current.version);
       if (snapshot?.user.username === user) {
         snapshot = {...snapshot, settings: stored.settings, profileVersion: stored.version};
         write("snapshot", snapshot);
@@ -2609,7 +2693,9 @@ function renderTasks(content) {
     const unsectioned = groceries.filter(task => !known.has(task.sectionId));
     const section = node("section", null, "task-group");
     section.append(sectionTitle("Groceries"));
-    const groups = [{id: null, name: "No section", tasks: unsectioned}, ...sections.map(({id, name}) =>
+    // Sections hidden in Edit are left out with their items.
+    const hidden = new Set(snapshot.settings?.hiddenGrocerySections ?? []);
+    const groups = [{id: null, name: "No section", tasks: unsectioned}, ...sections.filter(({id}) => !hidden.has(id)).map(({id, name}) =>
       ({id, name, tasks: groceries.filter(task => task.sectionId === id)}))];
     for (const group of groups) {
       const block = taskSection(`grocery-section-${group.id ?? "none"}`, group.name, group.tasks, "h3", {group, groups});
@@ -5780,8 +5866,11 @@ function editTile({user, tile, admin, onSave, onDelete}) {
     let entities = [];
     const drawList = () => {
       const query = search.value.trim().toLowerCase();
-      const matches = entities.filter(entity => domains.includes(entity.entityId.split(".")[0])
-        && (!query || entity.entityId.includes(query) || entity.name?.toLowerCase().includes(query))).slice(0, 60);
+      // The chosen entity stays on top; a few more, then type to narrow down.
+      const all = entities.filter(entity => domains.includes(entity.entityId.split(".")[0])
+        && (!query || entity.entityId.includes(query) || entity.name?.toLowerCase().includes(query)))
+        .sort((a, b) => (b.entityId === draft.action.entity_id) - (a.entityId === draft.action.entity_id));
+      const matches = all.slice(0, 8);
       list.replaceChildren();
       for (const entity of matches) {
         const option = node("button", null, "entity");
@@ -5799,6 +5888,7 @@ function editTile({user, tile, admin, onSave, onDelete}) {
         };
         list.append(option);
       }
+      if (all.length > matches.length) list.append(node("p", `${all.length - matches.length} more: type to narrow down.`, "muted small entity-more"));
       if (!matches.length) list.append(node("p", entities.length ? "No matching entities." : "Loading entities…", "muted"));
     };
     search.oninput = drawList;
@@ -5862,6 +5952,26 @@ function editTile({user, tile, admin, onSave, onDelete}) {
   pinText.append(node("strong", "Pin"), node("small", "Comes first in app shortcuts and Android's Quick Settings tile."));
   pinned.append(pinText, pin);
 
+  // Its size on Home, where it is placed there (the layout keeps it, not the tile).
+  const placed = tile && user === username ? homeCardPlacement({kind: "shortcut", id: tile.id}) : null;
+  let size = placed && {size: homeCardSize(placed.card, placed.section), wide: !!placed.card.wide};
+  const sizes = node("div", null, "segmented tile-sizes");
+  sizes.setAttribute("role", "radiogroup");
+  sizes.setAttribute("aria-label", "Size on Home");
+  const drawSizes = () => {
+    sizes.replaceChildren();
+    for (const option of homeTileSizes) {
+      const choice = node("button");
+      choice.type = "button";
+      choice.setAttribute("role", "radio");
+      choice.setAttribute("aria-checked", String(option.size === size.size && option.wide === size.wide));
+      choice.append(icon(`size-${option.size === "compact" ? "small" : "large"}${option.wide ? "-wide" : ""}`), node("span", option.label));
+      choice.onclick = () => { size = {size: option.size, wide: option.wide}; drawSizes(); };
+      sizes.append(choice);
+    }
+  };
+  if (placed) drawSizes();
+
   const actions = node("div", null, "sheet-actions");
   if (onDelete) {
     actions.append(button("Delete", async () => {
@@ -5877,7 +5987,7 @@ function editTile({user, tile, admin, onSave, onDelete}) {
 
   form.append(head, preview, field("Title", title), field("Subtitle", subtitle),
     node("h3", "What it does"), kinds, kindHint, target,
-    node("h3", "Look"), icons, colors, pinned, actions);
+    node("h3", "Look"), icons, colors, ...(placed ? [node("h3", "Size on Home"), sizes] : []), pinned, actions);
   form.onsubmit = event => {
     event.preventDefault();
     if (!form.reportValidity()) return;
@@ -5891,7 +6001,12 @@ function editTile({user, tile, admin, onSave, onDelete}) {
       subtitle: subtitle.value.trim() || null,
       pinned: pin.checked,
     };
-    void run(async () => { await onSave(bareTile(result)); dialog.close(); }, save);
+    const resized = placed && (size.size !== homeCardSize(placed.card, placed.section) || size.wide !== !!placed.card.wide);
+    void run(async () => {
+      await onSave(bareTile(result));
+      if (resized) await setHomeCardSize(placed.card, size);
+      dialog.close();
+    }, save);
   };
   dialog.append(form);
   dialog.addEventListener("close", () => dialog.remove());
@@ -7009,6 +7124,7 @@ document.addEventListener("click", event => {
 });
 
 function openLink(link) {
+  $("#app").classList.remove("nav-away");
   const path = new URL(link.href).pathname;
   if (path === location.pathname && view !== "chat") return;
   composingChat = false;
@@ -7017,8 +7133,22 @@ function openLink(link) {
   void run(renderRoute);
 }
 
-/* Slide along the bottom bar to move the pill a tab at a time; the tab opens
-   when the finger lifts, and a short flick moves one tab. */
+/* On phones the tab bar steps aside while the page scrolls down and comes
+   back on the way up, near the top or on another tab. Chat keeps it. */
+{
+  const bottomBar = matchMedia("(max-width: 860px)");
+  let last = scrollY;
+  addEventListener("scroll", () => {
+    const y = scrollY, delta = y - last;
+    if (Math.abs(delta) < 6) return;
+    last = y;
+    const hide = bottomBar.matches && view !== "chat" && delta > 0 && y > 80;
+    $("#app").classList.toggle("nav-away", hide);
+  }, {passive: true});
+}
+
+/* A quick switcher: slide along the bottom bar and each half tab (at most
+   48px) switches to the next tab at once; a short flick switches one. */
 let navSlid = false;
 {
   const nav = $("#navigation");
@@ -7027,33 +7157,33 @@ let navSlid = false;
     if (!bottomBar.matches || !event.isPrimary || event.button !== 0) return;
     const tabs = [...nav.querySelectorAll("a[data-view]")].filter(tab => !tab.hidden);
     const start = Math.max(0, tabs.findIndex(tab => tab.getAttribute("aria-current") === "page"));
-    const width = nav.getBoundingClientRect().width / Math.max(1, tabs.length);
+    const step = Math.min(48, nav.getBoundingClientRect().width / Math.max(1, tabs.length) / 2);
     const origin = {x: event.clientX, y: event.clientY};
-    let target = null, sliding = false;
+    let shown = 0, sliding = false;
     const listeners = new AbortController();
     const options = {signal: listeners.signal};
-    const show = steps => {
-      target = tabs[Math.min(tabs.length - 1, Math.max(0, start + steps))];
-      for (const tab of tabs) tab.classList.toggle("nav-preview", tab === target && tab !== tabs[start]);
-      placeIndicator(false, target);
+    const go = steps => {
+      const target = tabs[Math.min(tabs.length - 1, Math.max(0, start + steps))];
+      shown = steps;
+      if (target.getAttribute("aria-current") !== "page") openLink(target);
     };
     addEventListener("pointermove", move => {
       if (move.pointerId !== event.pointerId) return;
       const dx = move.clientX - origin.x;
-      if (!sliding && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(move.clientY - origin.y)) sliding = true;
-      if (sliding) show(Math.trunc(dx / width));
+      if (!sliding && Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(move.clientY - origin.y)) sliding = true;
+      if (!sliding) return;
+      const steps = Math.trunc(dx / step);
+      if (steps !== shown) go(steps);
     }, options);
     const end = up => {
       if (up.pointerId !== event.pointerId) return;
       listeners.abort();
-      const dx = up.clientX - origin.x;
-      if (sliding && target === tabs[start] && up.type === "pointerup" && Math.abs(dx) > 32) show(dx > 0 ? 1 : -1);
-      for (const tab of tabs) tab.classList.remove("nav-preview");
       if (!sliding) return;
+      const dx = up.clientX - origin.x;
+      if (shown === 0 && up.type === "pointerup" && Math.abs(dx) > 20) go(dx > 0 ? 1 : -1);
+      // The click that follows the lift is not a tap on a tab.
       navSlid = true;
       setTimeout(() => { navSlid = false; }, 0);
-      if (up.type === "pointerup" && target && target !== tabs[start]) openLink(target);
-      else placeIndicator();
     };
     addEventListener("pointerup", end, options);
     addEventListener("pointercancel", end, options);

@@ -242,7 +242,13 @@ impl HomeLayoutCard {
             HomeCardKind::Overview => {
                 matches!(
                     self.id.as_str(),
-                    "weather" | "tasks" | "peopleAtHome" | "overdue" | "groceries"
+                    "briefing"
+                        | "nextUp"
+                        | "weather"
+                        | "tasks"
+                        | "peopleAtHome"
+                        | "overdue"
+                        | "groceries"
                 )
             }
             // People and highlights come from the server config, which can
@@ -424,6 +430,10 @@ pub struct Settings {
     /// `task_sections`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tv_sections: Option<Vec<TvSectionPreference>>,
+    /// Todoist sections of the grocery project to leave off the Tasks page.
+    /// Left out of an update, it stays as it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hidden_grocery_sections: Option<Vec<String>>,
     /// The accent color on web and Android; unset means the default lime. Left
     /// out of an update, it stays as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -822,6 +832,21 @@ pub async fn save(
         if settings.accent.is_none() {
             settings.accent = current.profile.settings.accent;
         }
+        match &mut settings.hidden_grocery_sections {
+            Some(hidden) => {
+                if hidden.len() > 200 || hidden.iter().any(|id| id.is_empty() || id.len() > 64) {
+                    return Err(ApiError::BadRequest(
+                        "Hidden grocery sections must be up to 200 section ids.".into(),
+                    ));
+                }
+                hidden.sort();
+                hidden.dedup();
+            }
+            None => {
+                settings.hidden_grocery_sections =
+                    current.profile.settings.hidden_grocery_sections.clone();
+            }
+        }
         next.settings = settings;
     }
     if next == current.profile {
@@ -1194,6 +1219,7 @@ mod tests {
                 location_sharing: true,
                 task_sections: None,
                 tv_sections: None,
+                hidden_grocery_sections: None,
                 accent: Some(Accent::Sky),
             },
             tabs: Default::default(),
