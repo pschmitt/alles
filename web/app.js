@@ -4482,6 +4482,8 @@ const rememberSubtitles = language => { try { localStorage.setItem("alles.subtit
 
 async function playItem(item, {fromStart = false} = {}) {
   if (!online()) { toast("Playing needs a connection.", "info"); return; }
+  // The player takes over: the details dialog it was started from goes, as for Stash.
+  tvDetailsDialog?.close();
   const player = new Player();
   await player.open({itemId: item.id, ...(fromStart ? {startMs: 0} : {})}, item);
 }
