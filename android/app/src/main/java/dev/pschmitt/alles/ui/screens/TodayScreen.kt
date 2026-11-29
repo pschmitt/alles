@@ -72,7 +72,6 @@ import dev.pschmitt.alles.net.Profile
 import dev.pschmitt.alles.net.ProfileUpdate
 import dev.pschmitt.alles.net.Snapshot
 import dev.pschmitt.alles.net.Tile
-import dev.pschmitt.alles.net.TileSize
 import dev.pschmitt.alles.net.TodaySection
 import dev.pschmitt.alles.net.canWrite
 import dev.pschmitt.alles.net.dashboardItemOrder
@@ -625,9 +624,7 @@ fun TodayScreen(
                                     color = Alles.Text,
                                 )
                             }
-                            HomeTileGrid(placedCards, group?.size == TileSize.Compact) {
-                                card,
-                                compact ->
+                            HomeTileGrid(placedCards, group) { card, compact ->
                                 HomeCard(card, compact, live = true)
                             }
                         }

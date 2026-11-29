@@ -82,6 +82,11 @@ const icons = {
   redo: "m15 14 5-5-5-5M20 9H9a5 5 0 0 0 0 10h1",
   "tiles-small": "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
   "tiles-large": "M4 4h16v7H4zM4 13h16v7H4z",
+  resize: "M15 4h5v5M9 20H4v-5M20 4l-6 6M4 20l6-6",
+  "size-small": "M3 3h18v18H3zM7 7h4v4H7z",
+  "size-small-wide": "M3 3h18v18H3zM7 7h10v4H7z",
+  "size-large": "M3 3h18v18H3zM7 7h4v10H7z",
+  "size-large-wide": "M3 3h18v18H3zM7 7h10v10H7z",
   blank: "",
 };
 const iconAliases = {light: "bulb", heating: "thermometer", ac: "snow", temperature: "thermometer"};
@@ -969,10 +974,10 @@ function renderToday(content) {
     const queuedShortcuts = queuedShortcutIds();
     for (const section of normalizeHomeLayout(snapshot.homeLayout).filter(entry => entry.visible)) {
       const panel = sections[section.kind];
-      const grid = node("div", null, `home-layout-cards${section.size === "compact" ? " compact" : ""}`);
+      const grid = node("div", null, "home-layout-cards");
       for (const item of section.cards.filter(card => card.visible)) {
         const card = homeLayoutTile(item, queued, queuedShortcuts);
-        if (card) grid.append(card);
+        if (card) grid.append(sizeHomeTile(card, item, section));
       }
       if (!panel && !grid.children.length) continue;
       const group = node("section", null, "home-layout-section");
@@ -1250,6 +1255,33 @@ function normalizeHomeLayout(sections) {
     if (section.kind === "aroundTheHouse") return {...section, kind: "cards", size: "compact", cards: [...house, ...cards]};
     return {...section, cards};
   });
+}
+
+/** A tile's own size, else its section's: "compact" or "regular". */
+const homeCardSize = (card, section) => card.size ?? section.size ?? "regular";
+
+/** Small tiles take one grid row, large ones two; a wide tile spans two columns. */
+function sizeHomeTile(element, card, section) {
+  element.classList.toggle("is-compact", homeCardSize(card, section) === "compact");
+  element.classList.toggle("is-wide", !!card.wide);
+  return element;
+}
+
+const homeTileSizes = [
+  {size: "compact", wide: false, label: "Small"},
+  {size: "compact", wide: true, label: "Small, wide"},
+  {size: "regular", wide: false, label: "Large"},
+  {size: "regular", wide: true, label: "Large, wide"},
+];
+
+/** Sets a tile's size; one matching its section's drops the override. */
+function resizeHomeCard(card, section, {size, wide}) {
+  if (size === (section.size ?? "regular")) delete card.size;
+  else card.size = size;
+  if (wide) card.wide = true;
+  else delete card.wide;
+  scheduleHomeSave();
+  render();
 }
 
 const homePerson = id => snapshot.briefing.people.find(person => person.entityId === id);
@@ -1629,10 +1661,12 @@ function homeEditSection(section, panels, queued, queuedShortcuts) {
     const size = iconButton(compact ? "tiles-large" : "tiles-small", compact ? `Use large tiles in ${name}` : `Use small tiles in ${name}`, () => {
       section.size = compact ? "regular" : "compact";
       if (section.size === "regular") delete section.size;
+      // The section's size applies to all its tiles again.
+      for (const card of section.cards) delete card.size;
       scheduleHomeSave();
       render();
     }, "icon-button small");
-    size.title = compact ? "Large tiles" : "Small tiles";
+    size.title = compact ? "Make all tiles large" : "Make all tiles small";
     bar.append(size);
   }
   bar.append(iconButton(section.visible ? "eye" : "eye-off", section.visible ? `Hide ${name}` : `Show ${name}`, () => {
@@ -1660,7 +1694,7 @@ function homeEditSection(section, panels, queued, queuedShortcuts) {
     box.append(preview);
   }
 
-  const grid = node("div", null, `home-edit-cards${section.size === "compact" ? " compact" : ""}`);
+  const grid = node("div", null, "home-edit-cards");
   grid.dataset.sectionId = section.id;
   for (const card of section.cards) grid.append(homeEditCard(card, section, queued, queuedShortcuts));
   if (section.kind === "cards") grid.append(homeEditAddTile(section));
@@ -1711,6 +1745,24 @@ function homeEditCard(card, section, queued, queuedShortcuts) {
     setTimeout(() => render(), reducedMotion.matches ? 0 : 160);
   };
   element.append(remove);
+  sizeHomeTile(element, card, section);
+  const resize = node("button", null, "home-edit-resize");
+  resize.type = "button";
+  resize.append(icon("resize"));
+  resize.setAttribute("aria-label", `Resize ${name}`);
+  resize.title = "Size";
+  resize.onclick = event => {
+    event.stopPropagation();
+    const box = resize.getBoundingClientRect();
+    const current = homeCardSize(card, section);
+    contextMenu(box.left, box.bottom + 4, homeTileSizes.map(option => ({
+      label: option.label,
+      icon: `size-${option.size === "compact" ? "small" : "large"}${option.wide ? "-wide" : ""}`,
+      checked: option.size === current && option.wide === !!card.wide,
+      run: () => resizeHomeCard(card, section, option),
+    })), name);
+  };
+  element.append(resize);
   element.addEventListener("pointerdown", event => startHomeDrag(event, element, "card"));
   element.addEventListener("contextmenu", event => event.preventDefault());
   element.addEventListener("dragstart", event => event.preventDefault());
@@ -1777,7 +1829,7 @@ function openHomeCard(card, section) {
 }
 
 function homeEditAddTile(section) {
-  const add = node("button", null, "home-edit-add");
+  const add = node("button", null, `home-edit-add${section.size === "compact" ? " is-compact" : ""}`);
   add.type = "button";
   const glyph = node("span", null, "glyph");
   glyph.append(icon("plus"));
@@ -1880,7 +1932,7 @@ function homeAddSheet(section) {
 let homeDrag = null;
 function startHomeDrag(event, item, type) {
   if (!event.isPrimary || event.button !== 0 || homeDrag || !homeEdit) return;
-  if (type === "card" && event.target.closest(".home-edit-remove")) return;
+  if (type === "card" && event.target.closest(".home-edit-remove, .home-edit-resize")) return;
   const root = item.closest(".home-edit");
   const list = root.querySelector(".home-edit-sections");
   const hold = event.pointerType === "touch" && type === "card";
@@ -2455,7 +2507,13 @@ function taskSection(id, heading, tasks, headingTag, grocery) {
   const list = node("ul", null, "task-list");
   for (const task of tasks) list.append(taskRow(task, grocery));
   section.append(list);
-  if (grocery?.group.id && !tasks.length) section.append(node("p", "Empty section", "muted grocery-section-empty"));
+  if (grocery?.group.id && !tasks.length) {
+    // A dashed slot that items can be dragged into.
+    const slot = node("div", null, "grocery-section-empty");
+    slot.append(icon("cart"), node("span", "Nothing here yet"));
+    if (canWrite("tasks")) slot.append(node("small", "Drag items here"));
+    section.append(slot);
+  }
   return section;
 }
 
@@ -2857,7 +2915,7 @@ async function taskSheet(id) {
 
     body.append(node("h3", detail.comments?.length ? `Comments · ${detail.comments.length}` : "Comments"));
     const thread = node("div", null, "comments");
-    for (const comment of detail.comments ?? []) thread.append(commentView(comment));
+    for (const comment of detail.comments ?? []) thread.append(commentView(comment, detail.id));
     if (!detail.comments?.length) thread.append(node("p", detail.offline ? "Comments need a connection." : "No comments yet.", "muted"));
     body.append(thread);
     if (!taskLocked(detail)) {
@@ -2881,7 +2939,7 @@ async function taskSheet(id) {
           detail.comments = [...(detail.comments ?? []), saved];
           input.value = "";
           thread.querySelector(".muted")?.remove();
-          const view = commentView(saved);
+          const view = commentView(saved, detail.id);
           view.classList.add("new");
           thread.append(view);
           view.scrollIntoView({block: "nearest", behavior: reducedMotion.matches ? "auto" : "smooth"});
@@ -2911,19 +2969,44 @@ async function taskSheet(id) {
   });
   draw();
 }
-function commentView(comment) {
+function commentView(comment, taskId) {
   const item = node("article", null, "comment");
   item.append(linkified(comment.content, "comment-text"));
-  if (comment.attachment?.fileUrl) {
-    const file = node("a", null, "comment-file");
-    file.href = comment.attachment.fileUrl;
-    file.target = "_blank";
-    file.rel = "noopener noreferrer";
-    file.append(icon("clip"), document.createTextNode(comment.attachment.fileName ?? "Attachment"));
-    item.append(file);
+  const file = comment.attachment;
+  if (file?.image && taskId) {
+    // Todoist's links need its token: alles fetches the file and shows it.
+    const path = `/tasks/${encodeURIComponent(taskId)}/comments/${encodeURIComponent(comment.id)}/file`;
+    const name = file.fileName ?? "Image";
+    const thumb = node("button", null, "comment-image");
+    thumb.type = "button";
+    thumb.setAttribute("aria-label", `Open ${name}`);
+    thumb.title = name;
+    const image = node("img");
+    image.alt = name;
+    thumb.append(image);
+    thumb.onclick = () => void showChatAttachment({name, type: file.fileType ?? ""},
+      async signal => (await api(path, {signal})).blob());
+    void api(`${path}?thumbnail=true`).then(response => response.blob()).then(blob => {
+      const url = URL.createObjectURL(blob);
+      image.onload = image.onerror = () => URL.revokeObjectURL(url);
+      image.src = url;
+      thumb.classList.add("loaded");
+    }).catch(() => { if (file.fileUrl) thumb.replaceWith(commentFileLink(file)); });
+    item.append(thumb);
+  } else if (file?.fileUrl) {
+    item.append(commentFileLink(file));
   }
   if (comment.postedAt) item.append(node("time", dateTime(comment.postedAt)));
   return item;
+}
+
+function commentFileLink(file) {
+  const link = node("a", null, "comment-file");
+  link.href = file.fileUrl;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.append(icon("clip"), document.createTextNode(file.fileName ?? "Attachment"));
+  return link;
 }
 
 /* ---------- Chat ---------- */

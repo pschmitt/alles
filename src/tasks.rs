@@ -18,6 +18,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/tasks/{id}", get(detail).patch(update))
         .route("/tasks/{id}/comments", post(comment))
+        .route("/tasks/{id}/comments/{comment}/file", get(comment_file))
 }
 
 fn todoist<'a>(state: &'a AppState, user: &CurrentUser) -> ApiResult<&'a Todoist> {
@@ -71,6 +72,69 @@ async fn detail(
     let client = todoist(&state, &user)?;
     let project = restricted_project(&state, &user.username, client)?;
     Ok(Json(client.task(&id, project).await.map_err(upstream)?))
+}
+
+#[derive(Deserialize)]
+struct FileQuery {
+    #[serde(default)]
+    thumbnail: bool,
+}
+
+/// A comment's file through alles, as Todoist's file links need the account's
+/// token. Images and PDFs show inline; anything else downloads.
+async fn comment_file(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Path((id, comment)): Path<(String, String)>,
+    axum::extract::Query(query): axum::extract::Query<FileQuery>,
+) -> ApiResult<axum::response::Response> {
+    use axum::http::header;
+
+    crate::access::require(&state, &user.username, Tab::Tasks, Access::Read).await?;
+    let client = todoist(&state, &user)?;
+    let project = restricted_project(&state, &user.username, client)?;
+    let file = client
+        .comment_file(&id, &comment, project, query.thumbnail)
+        .await
+        .map_err(upstream)?;
+    let content_type = file
+        .content_type
+        .as_deref()
+        .and_then(|t| t.split(';').next())
+        .map(str::trim)
+        .filter(|t| inline_type(t))
+        .unwrap_or("application/octet-stream");
+    let name: String = url::form_urlencoded::byte_serialize(
+        file.name.as_deref().unwrap_or("attachment").as_bytes(),
+    )
+    .collect();
+    let disposition = if content_type == "application/octet-stream" {
+        "attachment"
+    } else {
+        "inline"
+    };
+    axum::http::Response::builder()
+        .header(header::CONTENT_TYPE, content_type)
+        .header(header::CACHE_CONTROL, "private, max-age=3600")
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .header(header::CONTENT_SECURITY_POLICY, "sandbox")
+        .header(
+            header::CONTENT_DISPOSITION,
+            format!(
+                "{disposition}; filename*=UTF-8''{}",
+                name.replace('+', "%20")
+            ),
+        )
+        .body(axum::body::Body::from(file.bytes))
+        .map_err(|error| ApiError::Internal(error.into()))
+}
+
+/// Types safe to show from alles's own origin: raster images and PDFs.
+fn inline_type(content_type: &str) -> bool {
+    matches!(
+        content_type,
+        "image/png" | "image/jpeg" | "image/gif" | "image/webp" | "image/avif" | "application/pdf"
+    )
 }
 
 async fn update(

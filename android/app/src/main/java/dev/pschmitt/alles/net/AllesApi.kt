@@ -422,6 +422,41 @@ class AllesApi(private val session: SessionStore) {
                 ?: "application/octet-stream"
         }
 
+    private fun commentFileRequest(task: String, comment: String, thumbnail: Boolean): Request =
+        Request.Builder()
+            .url(
+                url(
+                    "/api/v1/tasks/$task/comments/$comment/file" +
+                        if (thumbnail) "?thumbnail=true" else ""
+                )
+            )
+            .build()
+
+    /** Todoist's thumbnail of an image on a task comment. */
+    suspend fun commentThumbnail(task: String, comment: String): ByteArray =
+        execute(commentFileRequest(task, comment, thumbnail = true)).use { response ->
+            if (!response.isSuccessful) throw ApiException(response.code, "Preview unavailable.")
+            withContext(Dispatchers.IO) {
+                val source = response.body.source()
+                if (source.request(4 * 1024 * 1024 + 1L)) throw IOException("Preview is too large.")
+                source.readByteArray()
+            }
+        }
+
+    /** A task comment's file into [target]; returns its type. */
+    suspend fun downloadCommentFile(task: String, comment: String, target: File): String =
+        execute(commentFileRequest(task, comment, thumbnail = false)).use { response ->
+            if (!response.isSuccessful)
+                throw ApiException(response.code, "This attachment is unavailable.")
+            withContext(Dispatchers.IO) {
+                target.outputStream().use { output ->
+                    response.body.byteStream().use { it.copyTo(output) }
+                }
+            }
+            response.body.contentType()?.let { "${it.type}/${it.subtype}" }
+                ?: "application/octet-stream"
+        }
+
     suspend fun vapid(): Vapid = get("/api/v1/push/vapid")
 
     suspend fun subscribePush(subscription: PushSubscription) {

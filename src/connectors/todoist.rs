@@ -576,6 +576,11 @@ pub struct Comment {
 pub struct Attachment {
     pub file_name: Option<String>,
     pub file_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_type: Option<String>,
+    /// An image: clients show a thumbnail through `GET .../comments/{id}/file`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub image: bool,
 }
 
 #[derive(Deserialize)]
@@ -593,7 +598,40 @@ struct RawComment {
 struct RawAttachment {
     file_name: Option<String>,
     file_url: Option<String>,
+    file_type: Option<String>,
+    resource_type: Option<String>,
+    /// Todoist's thumbnails of an image: `[url, width, height]`.
+    tn_m: Option<serde_json::Value>,
+    tn_l: Option<serde_json::Value>,
+    tn_s: Option<serde_json::Value>,
 }
+
+impl RawAttachment {
+    fn is_image(&self) -> bool {
+        self.resource_type.as_deref() == Some("image")
+            || self
+                .file_type
+                .as_deref()
+                .is_some_and(|t| t.starts_with("image/"))
+    }
+
+    fn thumbnail(&self) -> Option<String> {
+        [&self.tn_m, &self.tn_l, &self.tn_s]
+            .into_iter()
+            .flatten()
+            .find_map(|tn| tn.get(0)?.as_str().map(str::to_owned))
+    }
+}
+
+/// A comment's file as fetched from Todoist.
+pub struct CommentFile {
+    pub name: Option<String>,
+    pub content_type: Option<String>,
+    pub bytes: Vec<u8>,
+}
+
+/// The largest comment file alles passes on.
+const COMMENT_FILE_LIMIT: usize = 25 * 1024 * 1024;
 
 impl From<RawComment> for Comment {
     fn from(raw: RawComment) -> Self {
@@ -602,8 +640,10 @@ impl From<RawComment> for Comment {
             content: raw.content,
             posted_at: raw.posted_at,
             attachment: raw.file_attachment.map(|a| Attachment {
+                image: a.is_image(),
                 file_name: a.file_name,
                 file_url: a.file_url,
+                file_type: a.file_type,
             }),
         }
     }
@@ -698,6 +738,70 @@ impl Todoist {
         })
     }
 
+    /// A comment's file, fetched with this account's token: Todoist's thumbnail
+    /// of an image, or the file itself. Only from Todoist's own hosts, so the
+    /// token never goes elsewhere.
+    pub async fn comment_file(
+        &self,
+        task: &str,
+        comment: &str,
+        allowed_project: Option<&str>,
+        thumbnail: bool,
+    ) -> anyhow::Result<CommentFile> {
+        let task = task_id(task)?;
+        let comment = task_id(comment)?;
+        let raw: RawTask = self.get(&format!("tasks/{task}"), &[]).await?;
+        require_project(&raw, allowed_project)?;
+        let comments: Paged<RawComment> = self.get("comments", &[("task_id", task)]).await?;
+        let file = comments
+            .results
+            .into_iter()
+            .find(|c| c.id == comment && !c.is_deleted)
+            .and_then(|c| c.file_attachment)
+            .ok_or(NotFound)?;
+        let url = thumbnail
+            .then(|| file.thumbnail())
+            .flatten()
+            .or_else(|| file.file_url.clone())
+            .ok_or(NotFound)?;
+        let url = reqwest::Url::parse(&url).context("invalid Todoist file URL")?;
+        if !todoist_host(&url) {
+            bail!(NotFound);
+        }
+        let response = self
+            .http
+            .get(url)
+            .bearer_auth(&self.token)
+            .send()
+            .await
+            .context("Todoist unreachable")?;
+        if response.status() == reqwest::StatusCode::NOT_FOUND {
+            bail!(NotFound);
+        }
+        let response = response.error_for_status()?;
+        if response
+            .content_length()
+            .is_some_and(|length| length > COMMENT_FILE_LIMIT as u64)
+        {
+            bail!("Todoist file too large");
+        }
+        let content_type = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned)
+            .or(file.file_type);
+        let bytes = response.bytes().await?;
+        if bytes.len() > COMMENT_FILE_LIMIT {
+            bail!("Todoist file too large");
+        }
+        Ok(CommentFile {
+            name: file.file_name,
+            content_type,
+            bytes: bytes.to_vec(),
+        })
+    }
+
     pub async fn check_project(&self, id: &str, project: &str) -> anyhow::Result<()> {
         let id = task_id(id)?;
         let task: RawTask = self.get(&format!("tasks/{id}"), &[]).await?;
@@ -752,6 +856,15 @@ fn require_project(task: &RawTask, project: Option<&str>) -> anyhow::Result<()> 
 #[derive(Debug, thiserror::Error)]
 #[error("not found in Todoist")]
 pub struct NotFound;
+
+/// Todoist's own hosts over HTTPS: the only ones that get the account's token.
+fn todoist_host(url: &reqwest::Url) -> bool {
+    let host = url.host_str().unwrap_or_default();
+    url.scheme() == "https"
+        && (host == "todoist.com"
+            || host.ends_with(".todoist.com")
+            || host.ends_with(".todoist.net"))
+}
 
 fn task_id(id: &str) -> anyhow::Result<&str> {
     if id.is_empty() || id.len() > 64 || !id.bytes().all(|b| b.is_ascii_alphanumeric()) {
@@ -874,6 +987,39 @@ pub async fn watch(account: String, client: Arc<Todoist>, app: AppState) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn comment_images_and_their_thumbnails() {
+        let raw: RawComment = serde_json::from_value(json!({
+            "id": "1",
+            "content": "",
+            "file_attachment": {
+                "file_name": "product.jpg",
+                "file_type": "image/jpeg",
+                "file_url": "https://files.todoist.com/abc/product.jpg",
+                "resource_type": "image",
+                "tn_m": ["https://files.todoist.com/abc/tn_m.jpg", 400, 300]
+            }
+        }))
+        .unwrap();
+        let file = raw.file_attachment.as_ref().unwrap();
+        assert_eq!(
+            file.thumbnail().as_deref(),
+            Some("https://files.todoist.com/abc/tn_m.jpg")
+        );
+        let comment = Comment::from(raw);
+        assert!(comment.attachment.unwrap().image);
+    }
+
+    #[test]
+    fn only_todoist_hosts_get_the_token() {
+        let ok = |url: &str| todoist_host(&reqwest::Url::parse(url).unwrap());
+        assert!(ok("https://files.todoist.com/a.jpg"));
+        assert!(ok("https://todoist.com/a.jpg"));
+        assert!(!ok("http://files.todoist.com/a.jpg"));
+        assert!(!ok("https://todoist.com.evil.example/a.jpg"));
+        assert!(!ok("https://eviltodoist.com/a.jpg"));
+    }
 
     #[test]
     fn grocery_keys_fit_between_neighbors() {

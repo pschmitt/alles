@@ -61,8 +61,10 @@ choose **Done** when you are finished.
   just drag it; on a touch screen, hold it for a moment until it lifts. Drag a
   section by the handle next to its name.
 - **Rename**: tap a section's name and type. An empty name keeps the default.
-- **Size**: the grid button switches a section between large and small
-  tiles. Quick actions and Around the house start with small tiles.
+- **Size**: the resize badge in a tile's corner makes it small or large, one
+  column wide or two. Two small tiles stack beside a large one. The grid button
+  next to a section's name makes all its tiles large or small. Quick actions
+  and Around the house start with small tiles.
 - **Hide**: the eye button hides a section and keeps its place. Hidden
   sections and tiles stay visible, dimmed, while editing.
 - **Remove**: the minus badge takes a tile off Home; it stays available under
@@ -160,7 +162,8 @@ the chat list); manage a person or ask for their location (admins).
 
 Tap a task to open it like in Todoist: edit its title, due date (in words,
 such as "tomorrow 9am"), priority and description, tick off subtasks, read and
-add comments, or open it in Todoist. Each task has its own address
+add comments, or open it in Todoist. Images on comments show as thumbnails;
+tap one to view it. Each task has its own address
 (`/tasks/<id>`). Editing and comments need a connection; offline, the sheet
 shows the saved copy.
 

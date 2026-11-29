@@ -15,6 +15,7 @@ All `/api/v1` routes except `/auth/token` need `Authorization: Bearer
 | `GET` | `/api/v1/tasks/{id}` | The caller's Todoist task with `projectName`, `url`, open `subtasks` and `comments` |
 | `PATCH` | `/api/v1/tasks/{id}` | Edit it: `{content?, description?, dueString?, priority?, labels?}`; `dueString` takes natural language, `"no date"` clears it |
 | `POST` | `/api/v1/tasks/{id}/comments` | `{content}`: comment on the task |
+| `GET` | `/api/v1/tasks/{id}/comments/{commentId}/file` | A comment's file, fetched with the caller's Todoist token; `?thumbnail=true` gives Todoist's thumbnail of an image. Raster images and PDFs show inline, anything else downloads. A comment's `attachment` has `image: true` for images |
 | `POST` | `/api/v1/auth/impersonate` | Admin only, `{username}` issues a one-hour session for a configured non-admin account. Use `/auth/logout` with the temporary token to revoke it. |
 | `GET` | `/api/v1/users/{username}/profile` | That user or an admin: `{username, version, updatedAt, updatedBy, shortcuts, bookmarks, dashboard, todayDashboard, mergedDashboard?, overviewCards, dashboardItems, homeLayout?, settings, tabs, availableTabs}` |
 | `PUT` | `/api/v1/users/{username}/profile` | That user or an admin: `{version, shortcuts?, bookmarks?, dashboard?, todayDashboard?, mergedDashboard?, overviewCards?, dashboardItems?, homeLayout?, settings?, tabs?}` replaces the given sections; only admins may change `tabs.access`; a stale `version` answers 409 |
@@ -72,7 +73,9 @@ An explicitly saved `homeLayout` is an ordered list of
 `{id, kind, title, visible, size?, cards}` sections. The section kind is
 `briefing`, `nextUp`, `quickActions`, `aroundTheHouse`, or `cards`. `size` is
 `compact` for small tiles; it is left out for regular ones. Each card is a
-`{kind, id, visible}` object. Card kinds are `bookmark`, `shortcut`,
+`{kind, id, visible, size?, wide?}` object: `size` (`compact` or `regular`)
+overrides the section's size for that tile, and `wide: true` makes it span two
+columns. Card kinds are `bookmark`, `shortcut`,
 `overview`, `person`, and `highlight`. For an overview card, the ID is
 `weather`, `tasks`, `peopleAtHome`, `overdue`, or `groceries`; for a person, a `person.*` entity; for
 a highlight, the entity of one of the user's highlights (the briefing's

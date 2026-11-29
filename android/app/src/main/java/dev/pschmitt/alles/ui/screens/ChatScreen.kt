@@ -1171,6 +1171,21 @@ private suspend fun fetchOriginal(
     message: MessageEntity,
     index: Int,
     attachment: ChatAttachment,
+): AttachmentSource =
+    cachedAttachment(context, attachment.name) { destination ->
+        repository.api.downloadChatAttachment(
+            message.conversationId,
+            message.id,
+            index,
+            destination,
+        )
+    }
+
+/** Downloads a file into the shareable cache (kept a day) for the viewer and other apps. */
+internal suspend fun cachedAttachment(
+    context: Context,
+    fileName: String,
+    download: suspend (File) -> String,
 ): AttachmentSource {
     val (target, mime) =
         withContext(Dispatchers.IO) {
@@ -1182,18 +1197,12 @@ private suspend fun fetchOriginal(
                 ?.forEach { it.deleteRecursively() }
             val directory = File(root, UUID.randomUUID().toString()).apply { mkdir() }
             val name =
-                attachment.name.substringAfterLast('/').substringAfterLast('\\').take(200).takeIf {
+                fileName.substringAfterLast('/').substringAfterLast('\\').take(200).takeIf {
                     it.isNotBlank() && it != "." && it != ".."
                 } ?: "attachment"
             val destination = File(directory, name)
             try {
-                val type =
-                    repository.api.downloadChatAttachment(
-                        message.conversationId,
-                        message.id,
-                        index,
-                        destination,
-                    )
+                val type = download(destination)
                 destination to type
             } catch (error: Exception) {
                 destination.delete()
@@ -1220,9 +1229,9 @@ private fun openAttachmentUri(context: Context, source: AttachmentSource) {
     )
 }
 
-private data class AttachmentSource(val uri: Uri, val mime: String)
+internal data class AttachmentSource(val uri: Uri, val mime: String)
 
-private class AttachmentRequest(val name: String, val load: suspend () -> AttachmentSource)
+internal class AttachmentRequest(val name: String, val load: suspend () -> AttachmentSource)
 
 private fun ChatFile.previewRequest() =
     AttachmentRequest(name) {
@@ -1298,7 +1307,7 @@ private fun PendingAttachmentBubble(
 }
 
 @Composable
-private fun ChatAttachmentDialog(
+internal fun ChatAttachmentDialog(
     request: AttachmentRequest,
     onDismiss: () -> Unit,
     onMessage: (String) -> Unit,

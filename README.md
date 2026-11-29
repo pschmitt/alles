@@ -50,9 +50,11 @@ when the network returns.
   pages, actions, tiles, tasks, chats and people; right-click or long-press
   for actions on them. [Web and admin](docs/web.md)
 - **Task details**: open a Todoist task to edit it, tick off subtasks and
-  read or add comments, in both apps. [API](docs/api.md)
+  read or add comments, with thumbnails of attached images, in both apps.
+  [API](docs/api.md)
 - **Editable dashboard**. Edit Home in place: drag tiles and sections, rename
-  sections inline, and add, change, hide or remove tiles. Your layout syncs
+  sections inline, add, change, hide or remove tiles, and mix small, large and
+  wide tiles in one section. Your layout syncs
   between web and Android.
   [Dashboards](docs/web.md#home-dashboard)
 - **Accent color**: pick one of seven accents in Settings; it follows you

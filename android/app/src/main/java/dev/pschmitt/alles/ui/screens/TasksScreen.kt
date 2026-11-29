@@ -1,5 +1,6 @@
 package dev.pschmitt.alles.ui.screens
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -40,6 +41,7 @@ import androidx.compose.material.icons.rounded.EventBusy
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.Today
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -503,10 +505,9 @@ fun TasksScreen(
                             if (section != null) {
                                 SectionLabel(heading, modifier = Modifier.padding(top = 12.dp))
                                 if (sectionItems.isEmpty()) {
-                                    Text(
-                                        "Empty section",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = Alles.Muted,
+                                    EmptyGrocerySection(
+                                        canDrop = !readOnly,
+                                        target = drop?.section == section && drop?.before == null,
                                     )
                                 }
                             }
@@ -531,7 +532,13 @@ fun TasksScreen(
                             )
                         }
                         item(key = groceryFooterKey(section)) {
-                            if (drop?.section == section && drop?.before == null && drop != null) {
+                            // An empty section lights up its slot instead.
+                            if (
+                                drop?.section == section &&
+                                    drop?.before == null &&
+                                    drop != null &&
+                                    (section == null || sectionItems.isNotEmpty())
+                            ) {
                                 GroceryDropLine()
                             }
                             Spacer(Modifier.height(4.dp))
@@ -781,6 +788,45 @@ private data class GroceryDrop(val section: String?, val before: String?)
 private fun groceryHeaderKey(section: String?) = "grocery-header-${section.orEmpty()}"
 
 private fun groceryFooterKey(section: String?) = "grocery-footer-${section.orEmpty()}"
+
+/** A section with no items: a dashed slot that items can be dragged into, as on the web. */
+@Composable
+private fun EmptyGrocerySection(canDrop: Boolean, target: Boolean) {
+    val outline by animateColorAsState(if (target) Alles.Lime else Alles.Outline, label = "Slot")
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier =
+            Modifier.fillMaxWidth()
+                .padding(top = 6.dp, bottom = 4.dp)
+                .dashed(outline, 16.dp)
+                .background(
+                    if (target) Alles.Lime.copy(alpha = 0.06f) else Color.Transparent,
+                    RoundedCornerShape(16.dp),
+                )
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+    ) {
+        Icon(
+            Icons.Rounded.ShoppingCart,
+            null,
+            tint = if (target) Alles.Lime else Alles.Faint,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(
+            "Nothing here yet",
+            color = if (target) Alles.Text else Alles.Muted,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+        if (canDrop) {
+            Text(
+                "Drag items here",
+                color = Alles.Faint,
+                style = MaterialTheme.typography.labelMedium,
+            )
+        }
+    }
+}
 
 @Composable
 private fun GroceryDropLine() {

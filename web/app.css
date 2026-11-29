@@ -305,7 +305,16 @@ a.tile:active { transform: scale(.98); }
 }
 .tasks-fab .icon { width: 1.65rem; height: 1.65rem; }
 #view:has(.tasks-fab) { padding-bottom: 4.75rem; }
-.grocery-section-empty { margin: .2rem 0 .4rem; font-size: .875rem; }
+.grocery-section-empty {
+  display: flex; align-items: center; gap: .6rem; margin: .35rem 0 .5rem; padding: .75rem .95rem;
+  border: 1.5px dashed var(--outline); border-radius: var(--radius-m); color: var(--muted); font-size: .9rem;
+  transition: border-color .2s, background .2s, color .2s;
+}
+.grocery-section-empty .icon { flex: none; width: 1.1rem; height: 1.1rem; color: var(--faint); transition: color .2s; }
+.grocery-section-empty small { margin-left: auto; color: var(--faint); font-size: .8rem; }
+.grocery-drop-end > .grocery-section-empty { border-color: var(--lime); background: color-mix(in srgb, var(--lime) 6%, transparent); color: var(--text); }
+.grocery-drop-end > .grocery-section-empty .icon { color: var(--lime); }
+.grocery-drop-end:has(> .grocery-section-empty)::after { display: none; }
 .task-add-sheet { gap: .8rem; }
 .grocery-suggestions { display: flex; flex-wrap: wrap; gap: .25rem; }
 .grocery-suggestions:not(:empty) { margin-top: .5rem; }
@@ -694,6 +703,16 @@ button.task-body:hover .task-content { color: var(--lime); }
 .comment-text a, .task-description a { color: var(--sky); }
 .comment time { display: block; margin-top: .35rem; color: var(--muted); font-size: .78rem; }
 .comment-file { display: inline-flex; align-items: center; gap: .35rem; margin-top: .4rem; color: var(--sky); font-size: .9rem; }
+.comment-image {
+  display: block; width: min(100%, 14rem); aspect-ratio: 4 / 3; margin-top: .5rem; padding: 0; overflow: hidden;
+  border: 0; border-radius: var(--radius-m); background: var(--surface-high); cursor: zoom-in;
+  transition: transform .15s var(--ease-out);
+}
+.comment-image:not(.loaded) { animation: comment-image-wait 1.4s ease-in-out infinite; }
+@keyframes comment-image-wait { 50% { opacity: .55; } }
+.comment-image img { display: block; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .2s; }
+.comment-image.loaded img { opacity: 1; }
+.comment-image:active { transform: scale(.97); }
 .task-sheet .composer { margin: .5rem 0 0; }
 
 /* ---------- Command palette ---------- */
@@ -1068,10 +1087,16 @@ video::cue { font: 500 clamp(1rem, 2.6vw, 1.6rem)/1.35 var(--body); color: #fff;
 .dashboard-sortable.grocery-drag-preview { position: fixed; }
 
 .home-layout-section + .home-layout-section { margin-top: 1.75rem; }
-.home-layout-cards {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .75rem;
+/* One grid for small and large tiles: a small tile is one row, a large one two
+   (so two small tiles stack beside a large one), a wide one spans two columns.
+   Tiles stay in their order; none jumps ahead to fill a gap. */
+.home-layout-cards, .home-edit-cards {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr));
+  grid-auto-rows: 4.5rem; gap: .75rem;
 }
-.home-layout-cards > .tile { min-height: 9rem; }
+:is(.home-layout-cards, .home-edit-cards) > * { grid-row: span 2; min-height: 0; height: 100%; }
+:is(.home-layout-cards, .home-edit-cards) > .is-compact { grid-row: span 1; }
+:is(.home-layout-cards, .home-edit-cards) > .is-wide { grid-column: span 2; }
 
 /* ---------- Editing Home in place ---------- */
 .today-toolbar-end { display: flex; align-items: center; gap: .75rem; }
@@ -1116,17 +1141,14 @@ video::cue { font: 500 clamp(1rem, 2.6vw, 1.6rem)/1.35 var(--body); color: #fff;
 .home-edit-panel .summary { margin-top: .75rem; font-size: 1rem; }
 .home-edit-panel .next-up { margin-top: .25rem; min-height: 0; }
 .home-edit-panel > p { margin: .25rem .4rem; }
-.home-edit-cards {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr)); gap: .75rem;
-  margin-top: .5rem; border-radius: var(--radius-l);
-}
+.home-edit-cards { margin-top: .5rem; border-radius: var(--radius-l); }
 .home-edit-cards:empty { display: none; }
 .home-edit-card {
   position: relative; display: grid; min-width: 0; border-radius: var(--radius-l);
   cursor: grab; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
   transition: transform .25s var(--ease-out), opacity .16s;
 }
-.home-edit-card > :first-child { min-height: 9rem; height: 100%; pointer-events: none; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--outline) 70%, transparent); }
+.home-edit-card > :first-child { min-height: 0; height: 100%; pointer-events: none; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--outline) 70%, transparent); }
 .home-edit-card:hover > :first-child { background: var(--surface-high); }
 .home-edit-card:focus-visible { outline-offset: 2px; border-radius: var(--radius-l); }
 .home-edit-card.home-pressing { transform: scale(.95); transition-duration: .28s; }
@@ -1148,10 +1170,22 @@ video::cue { font: 500 clamp(1rem, 2.6vw, 1.6rem)/1.35 var(--body); color: #fff;
 .home-edit-remove:hover::before { background: var(--coral); }
 .home-edit-remove:hover { color: var(--ink); }
 .home-edit-remove:active::before { transform: scale(.88); }
+.home-edit-resize {
+  position: absolute; z-index: 2; top: -.55rem; right: -.55rem; display: grid; place-items: center;
+  width: 2.25rem; height: 2.25rem; padding: 0; border: 0; background: transparent; color: var(--text); cursor: pointer;
+}
+.home-edit-resize::before {
+  content: ""; position: absolute; inset: .3rem; border-radius: 50%; background: var(--surface-top);
+  box-shadow: 0 0 0 2.5px var(--ink); transition: background .15s, transform .15s var(--ease-out);
+}
+.home-edit-resize .icon { position: relative; width: .9rem; height: .9rem; stroke-width: 2.5; }
+.home-edit-resize:hover::before { background: var(--lime); }
+.home-edit-resize:hover { color: var(--ink); }
+.home-edit-resize:active::before { transform: scale(.88); }
 .home-edit-missing .glyph { background: var(--surface-top); color: var(--muted); }
 .home-edit-add {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .6rem;
-  min-height: 9rem; padding: 1rem; border: 1.5px dashed var(--outline); border-radius: var(--radius-l);
+  min-height: 0; padding: 1rem; border: 1.5px dashed var(--outline); border-radius: var(--radius-l);
   background: transparent; color: var(--muted); font-weight: 600;
   transition: border-color .2s, color .2s, background .2s;
 }
@@ -1178,7 +1212,7 @@ video::cue { font: 500 clamp(1rem, 2.6vw, 1.6rem)/1.35 var(--body); color: #fff;
   animation: lift .18s var(--ease-out) both; will-change: transform;
 }
 .home-lift > :first-child { transform: rotate(-1.5deg) scale(1.04); transition: none; background: var(--surface-high); }
-.home-lift .home-edit-remove { display: none; }
+.home-lift :is(.home-edit-remove, .home-edit-resize) { display: none; }
 .home-lift-section { display: flex; align-items: center; gap: .15rem; padding: 0 .75rem; background: var(--surface-high); }
 .home-lift-section > :first-child { transform: none; background: transparent; }
 @keyframes lift { from { box-shadow: 0 0 0 rgb(0 0 0 / 0), 0 0 0 1.5px var(--lime); } }
@@ -1200,8 +1234,7 @@ video::cue { font: 500 clamp(1rem, 2.6vw, 1.6rem)/1.35 var(--body); color: #fff;
 
 @media (max-width: 860px) {
   .home-edit-section { padding-inline: .6rem; }
-  .home-edit-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
-  .home-edit-card > :first-child, .home-edit-add { min-height: 7.5rem; }
+  .home-layout-cards, .home-edit-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
   .home-edit-hint { font-size: .85rem; }
   .today-toolbar-end .home-edit-status { font-size: .8rem; }
 }
@@ -1276,26 +1309,25 @@ video::cue { font: 500 clamp(1rem, 2.6vw, 1.6rem)/1.35 var(--body); color: #fff;
 }
 
 /* ---------- Compact tile sections, person and highlight tiles ---------- */
-.home-layout-cards.compact, .home-edit-cards.compact { grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); gap: .6rem; }
-:is(.home-layout-cards, .home-edit-cards).compact .shortcut,
-:is(.home-layout-cards, .home-edit-cards).compact .tile {
+:is(.shortcut.is-compact, .is-compact > .shortcut),
+:is(.tile.is-compact, .is-compact > .tile) {
   flex-direction: row; align-items: center; justify-content: flex-start; gap: .75rem;
   min-height: 4.5rem; padding: .7rem .9rem; border-radius: var(--radius-m);
 }
-:is(.home-layout-cards, .home-edit-cards).compact .shortcut .glyph { width: 2.5rem; height: 2.5rem; flex: none; border-radius: .85rem; }
-:is(.home-layout-cards, .home-edit-cards).compact .shortcut .glyph svg.icon { width: 1.2rem; height: 1.2rem; }
-:is(.home-layout-cards, .home-edit-cards).compact .shortcut > span:not(.glyph):not(.state):not(.spinner) { min-width: 0; flex: 1; }
-:is(.home-layout-cards, .home-edit-cards).compact .shortcut .title { font-size: 1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-:is(.home-layout-cards, .home-edit-cards).compact .shortcut .subtitle { margin-top: 0; font-size: .8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:is(.shortcut.is-compact, .is-compact > .shortcut) .glyph { width: 2.5rem; height: 2.5rem; flex: none; border-radius: .85rem; }
+:is(.shortcut.is-compact, .is-compact > .shortcut) .glyph svg.icon { width: 1.2rem; height: 1.2rem; }
+:is(.shortcut.is-compact, .is-compact > .shortcut) > span:not(.glyph):not(.state):not(.spinner) { min-width: 0; flex: 1; }
+:is(.shortcut.is-compact, .is-compact > .shortcut) .title { font-size: 1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:is(.shortcut.is-compact, .is-compact > .shortcut) .subtitle { margin-top: 0; font-size: .8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The filled icon shows "on"; the pill would crowd out the title. */
-:is(.home-layout-cards, .home-edit-cards).compact .shortcut .state { display: none; }
-:is(.home-layout-cards, .home-edit-cards).compact .shortcut .spinner { position: static; flex: none; }
-:is(.home-layout-cards, .home-edit-cards).compact .tile .tile-value { font-size: 1.35rem; }
-:is(.home-layout-cards, .home-edit-cards).compact .tile .tile-label { margin-top: 0; font-size: .8rem; }
-.home-edit-cards.compact .home-edit-card > :first-child, .home-edit-cards.compact .home-edit-add { min-height: 4.5rem; border-radius: var(--radius-m); }
-.home-edit-cards.compact .home-edit-add { flex-direction: row; padding: .7rem; }
-.home-edit-cards.compact .home-edit-add .glyph { width: 2.25rem; height: 2.25rem; border-radius: .8rem; }
-.home-edit-cards.compact .home-edit-card-note { inset: auto .4rem .3rem; font-size: .7rem; }
+:is(.shortcut.is-compact, .is-compact > .shortcut) .state { display: none; }
+:is(.shortcut.is-compact, .is-compact > .shortcut) .spinner { position: static; flex: none; }
+:is(.tile.is-compact, .is-compact > .tile) .tile-value { font-size: 1.35rem; }
+:is(.tile.is-compact, .is-compact > .tile) .tile-label { margin-top: 0; font-size: .8rem; }
+.home-edit-card.is-compact > :first-child, .home-edit-add.is-compact { min-height: 4.5rem; border-radius: var(--radius-m); }
+.home-edit-add.is-compact { flex-direction: row; padding: .7rem; }
+.home-edit-add.is-compact .glyph { width: 2.25rem; height: 2.25rem; border-radius: .8rem; }
+.home-edit-card.is-compact .home-edit-card-note { inset: auto .4rem .3rem; font-size: .7rem; }
 .person-tile .glyph { overflow: hidden; border-radius: 50%; background: var(--surface-top); color: var(--muted); font: 700 1rem/1 var(--display); }
 .person-tile .glyph img { width: 100%; height: 100%; object-fit: cover; }
 .person-tile[data-on="true"] .glyph { box-shadow: 0 0 0 2px var(--lime); }
@@ -1303,9 +1335,6 @@ video::cue { font: 500 clamp(1rem, 2.6vw, 1.6rem)/1.35 var(--body); color: #fff;
 .person-tile[data-on="true"] .subtitle { color: var(--lime); }
 .home-layout-cards .person-tile, .home-layout-cards .highlight-tile { cursor: default; }
 .highlight-tile .glyph { background: color-mix(in srgb, var(--sun) 16%, transparent); color: var(--sun); }
-@media (max-width: 860px) {
-  .home-layout-cards.compact, .home-edit-cards.compact { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
-}
 
 /* ---------- Accent color ---------- */
 .accent-swatches { display: flex; flex-wrap: wrap; gap: .65rem; margin-top: .75rem; }

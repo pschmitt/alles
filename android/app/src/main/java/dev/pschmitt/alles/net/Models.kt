@@ -247,7 +247,15 @@ enum class TileSize {
 }
 
 @Serializable
-data class HomeLayoutCard(val kind: HomeCardKind, val id: String, val visible: Boolean = true)
+data class HomeLayoutCard(
+    val kind: HomeCardKind,
+    val id: String,
+    val visible: Boolean = true,
+    /** The tile's own size; null takes the section's. */
+    val size: TileSize? = null,
+    /** Spans two columns. */
+    val wide: Boolean = false,
+)
 
 @Serializable
 data class HomeLayoutSection(
@@ -473,7 +481,14 @@ data class TaskComment(
     val attachment: TaskAttachment? = null,
 )
 
-@Serializable data class TaskAttachment(val fileName: String? = null, val fileUrl: String? = null)
+@Serializable
+data class TaskAttachment(
+    val fileName: String? = null,
+    val fileUrl: String? = null,
+    val fileType: String? = null,
+    /** An image: shown as a thumbnail, fetched through alles. */
+    val image: Boolean = false,
+)
 
 /** A task edit; null fields stay as they are. `dueString` takes natural language. */
 @Serializable

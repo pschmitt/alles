@@ -214,6 +214,12 @@ struct HomeLayoutCard {
     kind: HomeCardKind,
     id: String,
     visible: bool,
+    /// The tile's own size; without one it takes the section's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    size: Option<TileSize>,
+    /// Spans two columns.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    wide: bool,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
@@ -752,6 +758,8 @@ pub async fn save(
                     kind,
                     id: id.clone(),
                     visible: true,
+                    size: None,
+                    wide: false,
                 });
             }
         }
@@ -1216,12 +1224,33 @@ mod tests {
         let json = serde_json::to_value(&layout).unwrap();
         assert_eq!(json[0]["size"], "compact");
         assert!(json[1].get("size").is_none());
+        assert!(json[0]["cards"][0].get("size").is_none());
+        assert!(json[0]["cards"][0].get("wide").is_none());
         layout.0[1].cards.push(HomeLayoutCard {
             kind: HomeCardKind::Person,
             id: "sensor.power".into(),
             visible: true,
+            size: None,
+            wide: false,
         });
         assert!(layout.validate(&[], &[]).is_err());
+    }
+
+    #[test]
+    fn home_layout_keeps_tile_sizes_and_spans() {
+        let mut layout: HomeLayout = serde_json::from_value(serde_json::json!([
+            {"id":"tiles","kind":"cards","title":"","visible":true,"size":"compact","cards":[
+                {"kind":"overview","id":"weather","visible":true,"size":"regular","wide":true},
+                {"kind":"overview","id":"overdue","visible":true}
+            ]}
+        ]))
+        .unwrap();
+        assert!(layout.validate(&[], &[]).is_ok());
+        let json = serde_json::to_value(&layout).unwrap();
+        assert_eq!(json[0]["cards"][0]["size"], "regular");
+        assert_eq!(json[0]["cards"][0]["wide"], true);
+        assert!(json[0]["cards"][1].get("size").is_none());
+        assert!(json[0]["cards"][1].get("wide").is_none());
     }
 
     #[test]

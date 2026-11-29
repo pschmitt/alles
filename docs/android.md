@@ -77,11 +77,11 @@ a new one and **⋯** archives or deletes the open one. The message field and
 
 ## Home and Admin
 
-Tap a task to see and edit its details, subtasks and comments, as in the web
-app (`alles://tasks/<id>` opens one). Choose **Edit** on Home to arrange it in
+Tap a task to see and edit its details, subtasks and comments (with
+thumbnails of attached images), as in the web app (`alles://tasks/<id>` opens one). Choose **Edit** on Home to arrange it in
 place, as in the web app: hold a tile until it lifts and drag it within or
 between sections, drag a section by its handle, tap a section's name to rename
-it, and use the minus badge, the eye and grid buttons, **Add tile** and **Add
+it, and use the minus and resize badges, the eye and grid buttons, **Add tile** and **Add
 section**. Tapping a bookmark or Home Assistant tile edits it. Changes save on
 their own and can be undone and redone step by step with the arrows next to
 **Done**, which leaves edit mode. In Tasks, completing a task or moving a

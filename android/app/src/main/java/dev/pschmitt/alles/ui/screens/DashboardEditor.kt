@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -14,7 +15,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.ViewAgenda
@@ -99,6 +100,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
@@ -114,6 +116,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
@@ -279,26 +282,96 @@ internal fun Snapshot.normalizeHomeLayout(
 }
 
 /** A section's tiles, two to a row, as Home shows them. */
-@OptIn(ExperimentalLayoutApi::class)
+/** A tile's own size, else its section's. */
+internal fun HomeLayoutCard.compactIn(section: HomeLayoutSection?): Boolean =
+    (size ?: section?.size ?: TileSize.Regular) == TileSize.Compact
+
+/** A cell of [TileGrid]: two columns or one, one row or two. */
+internal data class TileSpan(val wide: Boolean, val tall: Boolean)
+
+internal val TileRow = 70.dp
+internal val TileGap = 10.dp
+
+/**
+ * Two columns of 70 dp rows, laid out like the web's CSS grid: a small tile takes one row, a large
+ * one two (so two small tiles stack beside it), a wide one both columns. Tiles keep their order; a
+ * later one never moves up into an earlier gap. Each child gets exactly its cell.
+ */
+@Composable
+internal fun TileGrid(
+    spans: List<TileSpan>,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Layout(content, modifier) { measurables, constraints ->
+        val gap = TileGap.roundToPx()
+        val row = TileRow.roundToPx()
+        val width = constraints.maxWidth
+        val column = (width - gap) / 2
+        val cells = placeTiles(spans.take(measurables.size))
+        val placeables = measurables.mapIndexed { index, measurable ->
+            val cell = cells.getOrNull(index) ?: TileCell(0, 0, TileSpan(false, false))
+            val w = if (cell.span.wide) width else column
+            val h = if (cell.span.tall) row * 2 + gap else row
+            measurable.measure(Constraints.fixed(w, h))
+        }
+        val rows = cells.maxOfOrNull { it.row + if (it.span.tall) 2 else 1 } ?: 0
+        val height = if (rows == 0) 0 else rows * row + (rows - 1) * gap
+        layout(width, height) {
+            placeables.forEachIndexed { index, placeable ->
+                val cell = cells.getOrNull(index) ?: return@forEachIndexed
+                placeable.place(
+                    if (cell.column == 0) 0 else width - column,
+                    cell.row * (row + gap),
+                )
+            }
+        }
+    }
+}
+
+internal data class TileCell(val row: Int, val column: Int, val span: TileSpan)
+
+/** CSS grid's sparse auto-placement on two columns. */
+internal fun placeTiles(spans: List<TileSpan>): List<TileCell> {
+    val taken = mutableSetOf<Pair<Int, Int>>()
+    val placed = ArrayList<TileCell>(spans.size)
+    var row = 0
+    var column = 0
+    for (span in spans) {
+        val width = if (span.wide) 2 else 1
+        val height = if (span.tall) 2 else 1
+        fun cells() =
+            (row until row + height).flatMap { r -> (column until column + width).map { r to it } }
+        while (true) {
+            if (column + width > 2) {
+                row++
+                column = 0
+            } else if (cells().none { it in taken }) {
+                break
+            } else {
+                column++
+            }
+        }
+        taken += cells()
+        placed += TileCell(row, column, span)
+        column += width
+    }
+    return placed
+}
+
+/** Home's tiles outside edit mode. */
 @Composable
 internal fun HomeTileGrid(
     cards: List<HomeLayoutCard>,
-    compact: Boolean,
+    section: HomeLayoutSection?,
     card: @Composable (HomeLayoutCard, Boolean) -> Unit,
 ) {
-    val gap = if (compact) 8.dp else 10.dp
-    // Two to a row, each taking half: no width arithmetic that rounding can break.
-    FlowRow(
-        maxItemsInEachRow = 2,
-        horizontalArrangement = Arrangement.spacedBy(gap),
-        verticalArrangement = Arrangement.spacedBy(gap),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
+    TileGrid(cards.map { TileSpan(it.wide, !it.compactIn(section)) }, Modifier.fillMaxWidth()) {
         for (entry in cards) {
-            key(entry.key) { Box(Modifier.weight(1f)) { card(entry, compact) } }
+            key(entry.key) {
+                Box(propagateMinConstraints = true) { card(entry, entry.compactIn(section)) }
+            }
         }
-        // An odd last tile keeps its half instead of stretching over the row.
-        if (cards.size % 2 == 1) Spacer(Modifier.weight(1f))
     }
 }
 
@@ -664,7 +737,9 @@ internal fun HomeEditMode(
                             .firstOrNull {
                                 it.key in live &&
                                     it.value.contains(start) &&
-                                    badgeBounds[it.key]?.contains(start) != true
+                                    listOf(it.key, "${it.key}#size").none { badge ->
+                                        badgeBounds[badge]?.contains(start) == true
+                                    }
                             }
                             ?.key
                 val held =
@@ -816,7 +891,13 @@ internal fun HomeEditMode(
                                     updateSection(section.id) { it.copy(visible = visible) }
                                 },
                                 onSize = { size ->
-                                    updateSection(section.id) { it.copy(size = size) }
+                                    // The section's size applies to all its tiles again.
+                                    updateSection(section.id) { s ->
+                                        s.copy(
+                                            size = size,
+                                            cards = s.cards.map { it.copy(size = null) },
+                                        )
+                                    }
                                 },
                                 onRemove = {
                                     if (
@@ -836,6 +917,26 @@ internal fun HomeEditMode(
                                     }
                                 },
                                 onRemoveCard = { removed -> update { withoutCard(it, removed) } },
+                                onResizeCard = { resized, size, wide ->
+                                    updateSection(section.id) { s ->
+                                        s.copy(
+                                            cards =
+                                                s.cards.map {
+                                                    if (it.key != resized.key) it
+                                                    else
+                                                        it.copy(
+                                                            // A size matching the section's is no
+                                                            // override.
+                                                            size =
+                                                                size.takeIf {
+                                                                    size != s.size
+                                                                },
+                                                            wide = wide,
+                                                        )
+                                                }
+                                        )
+                                    }
+                                },
                                 onAdd = { adding = section.id },
                                 onSection = { sectionBounds.track(section.id, it) },
                                 onGrid = { gridBounds.track(section.id, it) },
@@ -933,9 +1034,10 @@ internal fun HomeEditMode(
                             clip = true
                         }
                 ) {
-                    val compact = draft.any { s ->
-                        s.size == TileSize.Compact && s.cards.any { it.key == drag.card.key }
-                    }
+                    val compact =
+                        drag.card.compactIn(
+                            draft.find { s -> s.cards.any { it.key == drag.card.key } }
+                        )
                     if (cardAvailable(drag.card)) card(drag.card, compact)
                     else MissingTile(snapshot.cardTitle(drag.card, profile), compact)
                 }
@@ -1203,6 +1305,7 @@ private fun EditSection(
     onRemove: (() -> Unit)?,
     onMove: (Int) -> Unit,
     onRemoveCard: (HomeLayoutCard) -> Unit,
+    onResizeCard: (HomeLayoutCard, TileSize, Boolean) -> Unit,
     onAdd: () -> Unit,
     onSection: (Rect?) -> Unit,
     onGrid: (Rect?) -> Unit,
@@ -1216,7 +1319,6 @@ private fun EditSection(
 ) {
     val shape = RoundedCornerShape(26.dp)
     val compact = section.size == TileSize.Compact
-    val tileHeight = if (compact) 72.dp else 150.dp
     var name by remember(section.id) { mutableStateOf(section.title) }
     val requester = remember { FocusRequester() }
     LaunchedEffect(focus) {
@@ -1342,39 +1444,36 @@ private fun EditSection(
         val showGrid = section.cards.isNotEmpty() || section.kind == HomeSectionKind.Cards
         if (!showGrid) return@Column
         Box(dim.fillMaxWidth().padding(horizontal = 6.dp).padding(top = 8.dp)) {
-            val gap = 10.dp
-            val count = section.cards.size + if (section.kind == HomeSectionKind.Cards) 1 else 0
-            FlowRow(
-                maxItemsInEachRow = 2,
-                horizontalArrangement = Arrangement.spacedBy(gap),
-                verticalArrangement = Arrangement.spacedBy(gap),
-                modifier = Modifier.fillMaxWidth().reportBounds(onGrid),
-            ) {
+            val adding = section.kind == HomeSectionKind.Cards
+            val spans =
+                section.cards.map { TileSpan(it.wide, !it.compactIn(section)) } +
+                    listOfNotNull(TileSpan(false, !compact).takeIf { adding })
+            TileGrid(spans, Modifier.fillMaxWidth().reportBounds(onGrid)) {
                 for (entry in section.cards) {
                     key(entry.key) {
                         EditCard(
                             entry = entry,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier,
                             lifted = cardDrag?.card?.key == entry.key,
                             pressing = pressingKey == entry.key,
                             title = title(entry),
                             available = cardAvailable(entry),
-                            compact = compact,
+                            compact = entry.compactIn(section),
                             onRemove = { onRemoveCard(entry) },
+                            onResize = { size, wide -> onResizeCard(entry, size, wide) },
                             onBounds = { onCard(entry.key, it) },
                             onBadge = { onBadge(entry.key, it) },
+                            onSizeBadge = { onBadge("${entry.key}#size", it) },
                             card = card,
                         )
                     }
                 }
-                if (section.kind == HomeSectionKind.Cards) {
+                if (adding) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                         modifier =
-                            Modifier.weight(1f)
-                                .height(tileHeight)
-                                .animatePlacement()
+                            Modifier.animatePlacement()
                                 .alpha(if (cardDrag != null) .4f else 1f)
                                 .dashed(Alles.Outline, if (compact) 22.dp else 32.dp)
                                 .clip(RoundedCornerShape(if (compact) 22.dp else 32.dp))
@@ -1412,8 +1511,6 @@ private fun EditSection(
                         }
                     }
                 }
-                // An odd last tile keeps its half instead of stretching over the row.
-                if (count % 2 == 1) Spacer(Modifier.weight(1f))
             }
         }
     }
@@ -1429,8 +1526,10 @@ private fun EditCard(
     available: Boolean,
     compact: Boolean,
     onRemove: () -> Unit,
+    onResize: (TileSize, Boolean) -> Unit,
     onBounds: (Rect?) -> Unit,
     onBadge: (Rect?) -> Unit,
+    onSizeBadge: (Rect?) -> Unit,
     card: @Composable (HomeLayoutCard, Boolean) -> Unit,
 ) {
     val shape = RoundedCornerShape(if (compact) 22.dp else 32.dp)
@@ -1461,7 +1560,10 @@ private fun EditCard(
                     )
             }
     ) {
-        Box(Modifier.alpha(if (lifted) 0f else if (entry.visible) 1f else .35f)) {
+        Box(
+            Modifier.fillMaxSize().alpha(if (lifted) 0f else if (entry.visible) 1f else .35f),
+            propagateMinConstraints = true,
+        ) {
             if (available) card(entry, compact) else MissingTile(title, compact)
         }
         if (lifted) {
@@ -1510,8 +1612,92 @@ private fun EditCard(
                 Icon(Icons.Rounded.Remove, null, Modifier.size(16.dp), tint = Alles.Text)
             }
         }
+        var sizing by remember { mutableStateOf(false) }
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier =
+                Modifier.align(Alignment.TopEnd)
+                    .offset(x = 8.dp, y = (-8).dp)
+                    .size(40.dp)
+                    .onGloballyPositioned { onSizeBadge(it.boundsInRoot()) }
+                    .clip(CircleShape)
+                    .pressable(onClick = { sizing = true }, label = "Resize $name"),
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier =
+                    Modifier.size(26.dp)
+                        .border(2.5.dp, Alles.Ink, CircleShape)
+                        .clip(CircleShape)
+                        .background(Color(0xFF25252D)),
+            ) {
+                Icon(Icons.Rounded.OpenInFull, null, Modifier.size(14.dp), tint = Alles.Text)
+            }
+            DropdownMenu(
+                expanded = sizing,
+                onDismissRequest = { sizing = false },
+                containerColor = Alles.SurfaceHigh,
+            ) {
+                for (option in TileSizes) {
+                    val chosen = option.compact == compact && option.wide == entry.wide
+                    DropdownMenuItem(
+                        text = { Text(option.label) },
+                        leadingIcon = {
+                            SizeGlyph(option, if (chosen) Alles.Lime else Alles.Muted)
+                        },
+                        onClick = {
+                            sizing = false
+                            onResize(
+                                if (option.compact) TileSize.Compact else TileSize.Regular,
+                                option.wide,
+                            )
+                        },
+                    )
+                }
+            }
+        }
     }
 }
+
+private data class TileSizeOption(val compact: Boolean, val wide: Boolean, val label: String)
+
+/** The size as a shape in a frame: a quarter, a half or all of it, as on the web. */
+@Composable
+private fun SizeGlyph(option: TileSizeOption, color: Color) {
+    Canvas(Modifier.size(22.dp)) {
+        val stroke = 1.8.dp.toPx()
+        val frame = size.minDimension
+        drawRoundRect(
+            color,
+            topLeft = Offset(stroke / 2, stroke / 2),
+            size = Size(frame - stroke, frame - stroke),
+            cornerRadius = CornerRadius(4.dp.toPx()),
+            style = Stroke(stroke),
+        )
+        val inset = frame * 0.25f
+        val cell = (frame - 2 * inset - frame * 0.08f) / 2
+        val gap = frame * 0.08f
+        drawRoundRect(
+            color,
+            topLeft = Offset(inset, inset),
+            size =
+                Size(
+                    if (option.wide) cell * 2 + gap else cell,
+                    if (option.compact) cell else cell * 2 + gap,
+                ),
+            cornerRadius = CornerRadius(1.5.dp.toPx()),
+        )
+    }
+}
+
+/** The sizes a tile can take, as on the web. */
+private val TileSizes =
+    listOf(
+        TileSizeOption(compact = true, wide = false, "Small"),
+        TileSizeOption(compact = true, wide = true, "Small, wide"),
+        TileSizeOption(compact = false, wide = false, "Large"),
+        TileSizeOption(compact = false, wide = true, "Large, wide"),
+    )
 
 @Composable
 private fun MissingTile(title: String?, compact: Boolean) {
@@ -1637,7 +1823,7 @@ private fun Modifier.reportBounds(report: (Rect?) -> Unit): Modifier = composed 
 }
 
 /** A dashed rounded outline, like the web editor's. */
-private fun Modifier.dashed(color: Color, radius: androidx.compose.ui.unit.Dp): Modifier =
+internal fun Modifier.dashed(color: Color, radius: androidx.compose.ui.unit.Dp): Modifier =
     drawBehind {
         val stroke = 1.5.dp.toPx()
         drawRoundRect(

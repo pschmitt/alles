@@ -1,8 +1,15 @@
 package dev.pschmitt.alles.ui.screens
 
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.net.Uri
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -12,12 +19,15 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,6 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -47,6 +58,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -54,6 +68,7 @@ import com.mikepenz.markdown.m3.Markdown
 import dev.pschmitt.alles.net.AllesApi
 import dev.pschmitt.alles.net.ApiException
 import dev.pschmitt.alles.net.Task
+import dev.pschmitt.alles.net.TaskAttachment
 import dev.pschmitt.alles.net.TaskComment
 import dev.pschmitt.alles.net.TaskDetail
 import dev.pschmitt.alles.net.TaskUpdate
@@ -65,7 +80,9 @@ import dev.pschmitt.alles.ui.theme.Alles
 import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // The same task view as the web app (web/app.js, "Task details").
 
@@ -89,6 +106,8 @@ fun TaskDetailSheet(
     var detail by remember(id) { mutableStateOf<TaskDetail?>(null) }
     var offline by remember(id) { mutableStateOf(false) }
     var missing by remember(id) { mutableStateOf(false) }
+    var opening by remember(id) { mutableStateOf<AttachmentRequest?>(null) }
+    opening?.let { ChatAttachmentDialog(it, { opening = null }, onMessage) }
     // Offline copies and read-only access look the same: nothing can be changed.
     val locked = offline || readOnly
     LaunchedEffect(id) {
@@ -303,7 +322,17 @@ fun TaskDetailSheet(
                             color = Alles.Muted,
                         )
                     }
-                    current.comments.forEach { CommentCard(it) }
+                    current.comments.forEach { comment ->
+                        CommentCard(comment, { api.commentThumbnail(id, comment.id) }) {
+                            opening =
+                                AttachmentRequest(it.fileName ?: "Image") {
+                                    cachedAttachment(context, it.fileName ?: "attachment") { target
+                                        ->
+                                        api.downloadCommentFile(id, comment.id, target)
+                                    }
+                                }
+                        }
+                    }
                     if (locked) {
                         Text(
                             if (offline)
@@ -445,7 +474,11 @@ private fun Fact(text: String, folder: Boolean = false) {
 }
 
 @Composable
-private fun CommentCard(comment: TaskComment) {
+private fun CommentCard(
+    comment: TaskComment,
+    loadThumbnail: suspend () -> ByteArray,
+    onOpenImage: (TaskAttachment) -> Unit,
+) {
     val context = LocalContext.current
     Column(
         Modifier.fillMaxWidth()
@@ -454,29 +487,35 @@ private fun CommentCard(comment: TaskComment) {
             .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
         Markdown(comment.content)
-        comment.attachment?.fileUrl?.let { url ->
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier =
-                    Modifier.padding(top = 6.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .pressable(
-                            onClick = {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                            },
-                            label = "Open attachment",
-                        ),
-            ) {
-                Icon(
-                    Icons.Rounded.AttachFile,
-                    null,
-                    tint = Alles.Sky,
-                    modifier = Modifier.size(16.dp),
-                )
-                Spacer(Modifier.width(4.dp))
-                Text(comment.attachment.fileName ?: "Attachment", color = Alles.Sky)
+        val attachment = comment.attachment
+        if (attachment?.image == true) {
+            CommentImage(attachment, loadThumbnail) { onOpenImage(attachment) }
+        } else
+            attachment?.fileUrl?.let { url ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier =
+                        Modifier.padding(top = 6.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .pressable(
+                                onClick = {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                                    )
+                                },
+                                label = "Open attachment",
+                            ),
+                ) {
+                    Icon(
+                        Icons.Rounded.AttachFile,
+                        null,
+                        tint = Alles.Sky,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(comment.attachment.fileName ?: "Attachment", color = Alles.Sky)
+                }
             }
-        }
         comment.postedAt?.let { posted ->
             val label =
                 runCatching {
@@ -491,6 +530,52 @@ private fun CommentCard(comment: TaskComment) {
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(top = 4.dp),
             )
+        }
+    }
+}
+
+/** An image on a comment: Todoist's thumbnail, opening the viewer on tap. */
+@Composable
+private fun CommentImage(
+    attachment: TaskAttachment,
+    load: suspend () -> ByteArray,
+    onOpen: () -> Unit,
+) {
+    val name = attachment.fileName ?: "Image"
+    val thumbnail by
+        produceState<ImageBitmap?>(null, attachment) {
+            value =
+                try {
+                    val bytes = load()
+                    withContext(Dispatchers.Default) {
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                    }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    null
+                }
+        }
+    val waiting = rememberInfiniteTransition(label = "Thumbnail")
+    val glow by
+        waiting.animateFloat(
+            0.55f,
+            1f,
+            infiniteRepeatable(tween(700), RepeatMode.Reverse),
+            label = "Thumbnail glow",
+        )
+    Box(
+        Modifier.padding(top = 8.dp)
+            .widthIn(max = 240.dp)
+            .fillMaxWidth()
+            .aspectRatio(4f / 3f)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Alles.Surface.copy(alpha = if (thumbnail == null) glow else 1f))
+            .pressable(onClick = onOpen, label = "Open $name")
+    ) {
+        val image = thumbnail
+        if (image != null) {
+            Image(image, name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
     }
 }
