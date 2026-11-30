@@ -238,6 +238,7 @@ class Repository(
                 SnapshotFetch.NotModified -> db.snapshots().touch(now())
             }
             reachable(true)
+            if (!haChecked && !impersonating) loadHaDirect()
             true
         } catch (e: ApiException) {
             if (e.unauthorized) signOutLocally()
@@ -246,6 +247,27 @@ class Repository(
         } catch (_: java.io.IOException) {
             reachable(false)
             false
+        }
+    }
+
+    /** Asked once per run: Home Assistant's address and token, kept for calling it directly. */
+    private var haChecked = false
+
+    private suspend fun loadHaDirect() {
+        try {
+            val access = api.haDirect()
+            session.haDirect = access.url to access.token
+            haChecked = true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: ApiException) {
+            // Refused (no token of one's own, no Home tab): the outbox it is.
+            if (e.permanent) {
+                session.haDirect = null
+                haChecked = true
+            }
+        } catch (_: java.io.IOException) {
+            // Unreachable: keep what we have and ask next time.
         }
     }
 
@@ -342,8 +364,33 @@ class Repository(
      */
     suspend fun flush(): Boolean = flushLock.withLock {
         var changed = false
+        // Home Assistant tiles' actions, for sending them to Home Assistant directly.
+        val shortcuts =
+            if (session.haDirect == null) emptyList()
+            else
+                db.snapshots()
+                    .get()
+                    ?.let {
+                        runCatching { api.json.decodeFromString<Snapshot>(it.json).shortcuts }
+                            .getOrNull()
+                    }
+                    .orEmpty()
         for (action in db.outbox().all()) {
             val params = api.json.decodeFromString<JsonObject>(action.paramsJson)
+            // Home Assistant first, directly; alles is the fallback.
+            val direct = session.haDirect
+            val call = direct?.let {
+                HaDirect.callFor(action.kind, params) { id ->
+                    shortcuts.firstOrNull { it.id == id }?.action
+                }
+            }
+            if (
+                direct != null && call != null && HaDirect.send(direct.first, direct.second, call)
+            ) {
+                db.outbox().remove(action.id)
+                changed = true
+                continue
+            }
             try {
                 val result = api.action(action.id, action.kind, params, action.createdAt)
                 db.outbox().remove(action.id)

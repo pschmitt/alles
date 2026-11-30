@@ -632,6 +632,15 @@ internal fun TileEditorSheet(
             }
 
             Heading("Look")
+            OutlinedTextField(
+                iconQuery,
+                { iconQuery = it.take(40) },
+                placeholder = { Text("Search Home Assistant's icons") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                colors = allesFieldColors(),
+                modifier = Modifier.fillMaxWidth(),
+            )
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -641,8 +650,9 @@ internal fun TileEditorSheet(
                 val names =
                     (listOf("auto") +
                             tileIcons +
-                            listOfNotNull(iconName.takeIf { it.startsWith("mdi:") }) +
-                            foundIcons.take(60))
+                            listOfNotNull(
+                                iconName.takeIf { it.startsWith("mdi:") && it !in foundIcons }
+                            ))
                         .distinct()
                 names.forEach { name ->
                     val selected = name == iconName
@@ -678,15 +688,24 @@ internal fun TileEditorSheet(
                     }
                 }
             }
-            OutlinedTextField(
-                iconQuery,
-                { iconQuery = it.take(40) },
-                placeholder = { Text("Search Home Assistant's icons") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                colors = allesFieldColors(),
-                modifier = Modifier.fillMaxWidth(),
-            )
+            // The search's results get a box of their own: nothing above moves while typing.
+            if (iconQuery.isNotBlank()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .height(150.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Alles.Ink)
+                            .verticalScroll(rememberScrollState())
+                            .padding(6.dp),
+                ) {
+                    foundIcons.take(60).forEach { name ->
+                        IconChoice(name, name == iconName) { iconName = name }
+                    }
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 tileColors.forEach { name ->
                     val selected = name == color
@@ -1141,3 +1160,27 @@ private fun squarePhoto(context: android.content.Context, uri: android.net.Uri):
 
 /** How many entities the tile editor lists before asking to search, as on the web. */
 private const val ENTITY_PICKER_ROWS = 8
+
+/** One icon of a picker: framed, lime when chosen. */
+@Composable
+internal fun IconChoice(name: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier =
+            Modifier.size(46.dp)
+                .clip(RoundedCornerShape(15.dp))
+                .border(
+                    BorderStroke(1.5.dp, if (selected) Alles.Lime else Alles.Outline),
+                    RoundedCornerShape(15.dp),
+                )
+                .background(if (selected) Alles.Lime.copy(alpha = 0.14f) else Color.Transparent)
+                .pressable(onClick = onClick, label = name.removePrefix("mdi:")),
+    ) {
+        Icon(
+            iconFor(name),
+            name,
+            tint = if (selected) Alles.Lime else Alles.TextSoft,
+            modifier = Modifier.size(22.dp),
+        )
+    }
+}

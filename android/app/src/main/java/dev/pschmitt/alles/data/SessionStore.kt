@@ -45,9 +45,31 @@ class SessionStore(context: Context, private val temporary: Boolean = false) {
         _token.value = token
     }
 
+    /**
+     * Home Assistant's address and the user's token, for calling it directly (encrypted like the
+     * session token). Null until the server hands them out, or when it refuses.
+     */
+    var haDirect: Pair<String, String>?
+        get() {
+            val url = prefs.getString(KEY_HA_URL, null) ?: return null
+            val token = prefs.getString(KEY_HA_TOKEN, null)?.let(::decrypt) ?: return null
+            return url to token
+        }
+        set(value) = prefs.edit {
+            if (value == null || temporary) {
+                remove(KEY_HA_URL)
+                remove(KEY_HA_TOKEN)
+            } else {
+                putString(KEY_HA_URL, value.first)
+                putString(KEY_HA_TOKEN, encrypt(value.second))
+            }
+        }
+
     fun signOut() {
         prefs.edit {
             remove(KEY_TOKEN)
+            remove(KEY_HA_URL)
+            remove(KEY_HA_TOKEN)
             remove(KEY_PUSH_ENDPOINT)
             remove(KEY_AUTO_LOCATION)
             remove(KEY_SETTINGS_DIRTY)
@@ -151,6 +173,8 @@ class SessionStore(context: Context, private val temporary: Boolean = false) {
         const val KEY_ALIAS = "alles-session"
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val KEY_TOKEN = "token"
+        const val KEY_HA_URL = "ha_url"
+        const val KEY_HA_TOKEN = "ha_token"
         const val KEY_NAME = "display_name"
         const val KEY_SERVER = "server_url"
         const val KEY_VERIFIER = "pkce_verifier"

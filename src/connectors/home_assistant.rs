@@ -466,6 +466,16 @@ impl HomeAssistant {
         })
     }
 
+    /// Where apps reach Home Assistant themselves, and the connection's
+    /// token, for admins without a token of their own (`/ha/direct`).
+    pub fn base_url(&self) -> &str {
+        self.base.as_str()
+    }
+
+    pub fn connection_token(&self) -> &str {
+        &self.token
+    }
+
     pub async fn health(&self) -> Health {
         *self.health.read().await
     }

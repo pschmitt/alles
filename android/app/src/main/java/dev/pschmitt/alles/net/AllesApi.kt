@@ -477,6 +477,9 @@ class AllesApi(private val session: SessionStore) {
 
     suspend fun weather(): WeatherDetail = get("/api/v1/weather")
 
+    /** Home Assistant's address and the user's token, for calling it directly. */
+    suspend fun haDirect(): HaDirectAccess = get("/api/v1/ha/direct")
+
     /** Material Design Icons' paths by name (`mdi:lightbulb`), for [MdiIcons]. */
     suspend fun mdiPaths(names: List<String>): Map<String, String> =
         get(

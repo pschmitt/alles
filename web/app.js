@@ -512,6 +512,8 @@ function forgetAccount() {
   eventController?.abort();
   liveConnected = false;
   fetchedAt = 0;
+  haDirect = null;
+  try { localStorage.removeItem("alles.ha"); } catch { /* blocked */ }
   if (username) {
     for (const name of ["snapshot", "outbox", "conversations", "recipient"]) store.removeItem(key(name));
     for (const name of Object.keys(store)) if (name.startsWith(key("chat."))) store.removeItem(name);
@@ -640,6 +642,79 @@ async function refresh(redraw = true) {
   updateSync();
   markNav();
   if (redraw && !["chat", "admin", "settings", "manage"].includes(view) && !homeEdit) render();
+  if (haDirect?.user !== username) void loadHaDirect();
+}
+
+/* ---------- Home Assistant, directly ---------- */
+// Tiles and controls call Home Assistant themselves (the default route, and what
+// still works while alles is down); the server's outbox is the fallback. The
+// address and token stay on this device for that.
+let haDirect = (() => {
+  try { return JSON.parse(localStorage.getItem("alles.ha") ?? "null"); } catch { return null; }
+})();
+async function loadHaDirect() {
+  if (!snapshot?.user.connectors.homeAssistant || !canWrite("home")) return;
+  try {
+    haDirect = {...await json("/ha/direct"), user: username};
+    try { localStorage.setItem("alles.ha", JSON.stringify(haDirect)); } catch { /* blocked */ }
+  } catch (error) {
+    // Refused (no token of one's own): the outbox it is. Unreachable: keep what we have.
+    if (error.status && error.status < 500) {
+      haDirect = {user: username, url: null};
+      try { localStorage.removeItem("alles.ha"); } catch { /* blocked */ }
+    }
+  }
+}
+
+/** The Home Assistant service call of an outbox action, as the server makes it. */
+function haServiceFor({kind, params}) {
+  if (kind === "home_toggle") return ["homeassistant", "toggle", {entity_id: params.entityId}];
+  if (kind === "run_shortcut") {
+    const action = snapshot?.shortcuts?.find(item => item.id === params.shortcutId)?.action;
+    const target = {entity_id: action?.entity_id};
+    return {toggle: ["homeassistant", "toggle", target], script: ["script", "turn_on", target],
+      scene: ["scene", "turn_on", target], service: action && [action.domain, action.service, action.data ?? {}]}[action?.kind] ?? null;
+  }
+  if (kind !== "tile_control" && kind !== "entity_control") return null;
+  const {entityId, control, value} = params;
+  const domain = entityId.split(".")[0];
+  const target = {entity_id: entityId};
+  switch (control) {
+    case "toggle": return ["homeassistant", "toggle", target];
+    case "run": {
+      const call = {scene: ["scene", "turn_on"], script: ["script", "turn_on"], automation: ["automation", "trigger"],
+        button: ["button", "press"], input_button: ["input_button", "press"]}[domain];
+      return call ? [...call, target] : null;
+    }
+    case "lock": case "unlock": return ["lock", control, target];
+    case "play_pause": return ["media_player", "media_play_pause", target];
+    case "start": return ["vacuum", "start", target];
+    case "return": return ["vacuum", "return_to_base", target];
+    case "open": return ["cover", "open_cover", target];
+    case "close": return ["cover", "close_cover", target];
+    case "stop": return ["cover", "stop_cover", target];
+    case "position": return ["cover", "set_cover_position", {...target, position: value}];
+    case "brightness": return ["light", "turn_on", {...target, brightness_pct: value}];
+    case "temperature": return ["light", "turn_on", {...target, color_temp_kelvin: value}];
+    case "color": return ["light", "turn_on", {...target, rgb_color: [value >> 16, (value >> 8) & 255, value & 255]}];
+    default: return null;
+  }
+}
+
+/** Sends an action straight to Home Assistant; false when it can't (the outbox takes it). */
+async function sendDirect(action) {
+  const call = haServiceFor(action);
+  if (!call || !haDirect?.url || haDirect.user !== username) return false;
+  const [domain, service, data] = call;
+  try {
+    const response = await fetch(`${haDirect.url}/api/services/${domain}/${service}`, {
+      method: "POST", body: JSON.stringify(data), signal: AbortSignal.timeout(6000),
+      headers: {Authorization: `Bearer ${haDirect.token}`, "Content-Type": "application/json"},
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
 }
 
 /* ---------- Outbox ---------- */
@@ -776,7 +851,8 @@ async function flush() {
       const [action] = outbox();
       if (!action) break;
       let failure;
-      try {
+      // Home Assistant first, directly; alles is the fallback.
+      if (!await sendDirect(action)) try {
         const result = await json("/actions", {method: "POST", body: action});
         if (result.status !== "done") failure = result.error || `Action ${result.status}.`;
       } catch (error) {
@@ -2464,9 +2540,9 @@ function homeCardLookDialog(card, section) {
   const colors = node("div", null, "swatches");
   colors.setAttribute("role", "radiogroup");
   colors.setAttribute("aria-label", "Color");
+  const results = node("div", null, "icon-grid icon-results");
   const drawLook = () => {
-    const names = [null, ...tileIcons, ...(look.icon?.startsWith("mdi:") && !found.includes(look.icon) ? [look.icon] : []), ...found.slice(0, 60)];
-    icons.replaceChildren(...names.map(value => {
+    const iconChoice = value => {
       const choice = node("button", null, `icon-choice${value === null ? " is-auto" : ""}`);
       choice.type = "button";
       choice.setAttribute("role", "radio");
@@ -2477,7 +2553,10 @@ function homeCardLookDialog(card, section) {
       choice.append(value === null ? (preview ?? icon("bolt")) : icon(value));
       choice.onclick = () => { look.icon = value; drawLook(); };
       return choice;
-    }));
+    };
+    icons.replaceChildren(...[null, ...tileIcons, ...(look.icon?.startsWith("mdi:") && !found.includes(look.icon) ? [look.icon] : [])].map(iconChoice));
+    results.replaceChildren(...found.slice(0, 60).map(iconChoice));
+    results.hidden = !search.value.trim();
     colors.replaceChildren(...[null, ...tileColors].map(value => {
       const choice = node("button", null, `swatch${value === null ? " is-default" : ""}`);
       choice.type = "button";
@@ -2508,7 +2587,7 @@ function homeCardLookDialog(card, section) {
     render();
     dialog.close();
   }, "button primary", "check"));
-  body.append(head, labelField, node("h3", "Icon"), icons, search, node("h3", "Color"), colors, node("h3", "Size"), sizes, actions);
+  body.append(head, labelField, node("h3", "Icon"), search, icons, results, node("h3", "Color"), colors, node("h3", "Size"), sizes, actions);
   dialog.append(body);
   dialog.addEventListener("close", () => dialog.remove(), {once: true});
   dialog.addEventListener("click", event => { if (event.target === dialog) dialog.close(); });
@@ -6553,9 +6632,10 @@ function editTile({user, tile, admin, onSave, onDelete}) {
       drawLook();
     }, 200);
   };
+  // The search's results get a box of their own below, so nothing above moves while typing.
+  const results = node("div", null, "icon-grid icon-results");
   const drawLook = () => {
-    const names = ["auto", ...tileIcons, ...(draft.icon.startsWith("mdi:") && !found.includes(draft.icon) ? [draft.icon] : []), ...found.slice(0, 60)];
-    icons.replaceChildren(...names.map(name => {
+    const iconChoice = name => {
       const choice = node("button", null, "icon-choice");
       choice.type = "button";
       choice.setAttribute("role", "radio");
@@ -6566,7 +6646,10 @@ function editTile({user, tile, admin, onSave, onDelete}) {
       choice.append(icon(name === "auto" ? haIcon() : name));
       choice.onclick = () => { draft.icon = name; drawLook(); };
       return choice;
-    }));
+    };
+    icons.replaceChildren(...["auto", ...tileIcons, ...(draft.icon.startsWith("mdi:") && !found.includes(draft.icon) ? [draft.icon] : [])].map(iconChoice));
+    results.replaceChildren(...found.slice(0, 60).map(iconChoice));
+    results.hidden = !iconSearch.value.trim();
     colors.replaceChildren(...tileColors.map(name => {
       const choice = node("button", null, "swatch");
       choice.type = "button";
@@ -6622,7 +6705,7 @@ function editTile({user, tile, admin, onSave, onDelete}) {
 
   form.append(head, preview, field("Title", title), field("Subtitle", subtitle),
     node("h3", "What it does"), target, kindHint,
-    node("h3", "Look"), icons, iconSearch, colors, ...(placed ? [node("h3", "Size on Home"), sizes] : []), pinned, actions);
+    node("h3", "Look"), iconSearch, icons, results, colors, ...(placed ? [node("h3", "Size on Home"), sizes] : []), pinned, actions);
   form.onsubmit = event => {
     event.preventDefault();
     if (!form.reportValidity()) return;

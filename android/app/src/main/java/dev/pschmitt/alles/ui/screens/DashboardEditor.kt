@@ -151,6 +151,7 @@ import dev.pschmitt.alles.net.dashboardItemOrder
 import dev.pschmitt.alles.net.dashboardSections
 import dev.pschmitt.alles.net.defaultOverviewCards
 import dev.pschmitt.alles.ui.components.CloseButton
+import dev.pschmitt.alles.ui.components.IconChoice
 import dev.pschmitt.alles.ui.components.TileEditorSheet
 import dev.pschmitt.alles.ui.components.allesFieldColors
 import dev.pschmitt.alles.ui.components.iconFor
@@ -1903,6 +1904,14 @@ private fun CardLookSheet(
                 modifier = Modifier.fillMaxWidth(),
             )
             Text("Icon", style = MaterialTheme.typography.titleSmall, color = Alles.Text)
+            OutlinedTextField(
+                query,
+                { query = it.take(40) },
+                placeholder = { Text("Search Home Assistant's icons") },
+                singleLine = true,
+                colors = allesFieldColors(),
+                modifier = Modifier.fillMaxWidth(),
+            )
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1911,8 +1920,7 @@ private fun CardLookSheet(
                 val names: List<String?> =
                     (listOf(null) +
                             tileIcons +
-                            listOfNotNull(icon?.takeIf { it.startsWith("mdi:") }) +
-                            found.take(60))
+                            listOfNotNull(icon?.takeIf { it.startsWith("mdi:") && it !in found }))
                         .distinct()
                 names.forEach { name ->
                     val selected = name == icon
@@ -1944,14 +1952,24 @@ private fun CardLookSheet(
                     }
                 }
             }
-            OutlinedTextField(
-                query,
-                { query = it.take(40) },
-                placeholder = { Text("Search Home Assistant's icons") },
-                singleLine = true,
-                colors = allesFieldColors(),
-                modifier = Modifier.fillMaxWidth(),
-            )
+            // The search's results get a box of their own: nothing above moves while typing.
+            if (query.isNotBlank()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .height(150.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Alles.Ink)
+                            .verticalScroll(rememberScrollState())
+                            .padding(6.dp),
+                ) {
+                    found.take(60).forEach { name ->
+                        IconChoice(name, name == icon) { icon = name }
+                    }
+                }
+            }
             Text("Color", style = MaterialTheme.typography.titleSmall, color = Alles.Text)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 (listOf<String?>(null) + tileColors).forEach { name ->

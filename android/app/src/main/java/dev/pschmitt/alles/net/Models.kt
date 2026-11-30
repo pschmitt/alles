@@ -504,6 +504,8 @@ data class EntityHistory(
 
 @Serializable data class StateChange(val at: Long, val state: String)
 
+@Serializable data class HaDirectAccess(val url: String, val token: String)
+
 @Serializable data class EntityActivity(val at: Long, val message: String)
 
 @Serializable

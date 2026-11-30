@@ -26,6 +26,44 @@ pub fn routes() -> Router<AppState> {
         .route("/ha/entities", get(search))
         .route("/ha/entities/{id}", get(entity))
         .route("/ha/entities/{id}/history", get(history))
+        .route("/ha/direct", get(direct))
+}
+
+#[derive(Serialize)]
+struct DirectAccess {
+    url: String,
+    token: String,
+}
+
+/// Home Assistant's address and the user's own token, so the apps call it
+/// themselves (their default route for tiles and controls, and what still
+/// works while alles is down). Admins without a token of their own get the
+/// connection's; anyone else needs one (`home_assistant_token_file`).
+async fn direct(
+    State(state): State<AppState>,
+    user: CurrentUser,
+) -> ApiResult<impl axum::response::IntoResponse> {
+    crate::access::require(&state, &user.username, Tab::Home, Access::Write).await?;
+    let ha = state
+        .home_assistant_for(&user.username)
+        .ok_or(ApiError::NotConfigured("home_assistant"))?;
+    let token = state
+        .home_assistant_token_for(&user.username)
+        .map(str::to_owned)
+        .or_else(|| {
+            crate::profile::is_admin(&state, &user.username)
+                .then(|| ha.connection_token().to_owned())
+        })
+        .ok_or_else(|| {
+            ApiError::Denied("Direct access needs your own Home Assistant token.".into())
+        })?;
+    Ok((
+        [(axum::http::header::CACHE_CONTROL, "no-store")],
+        Json(DirectAccess {
+            url: ha.base_url().trim_end_matches('/').to_owned(),
+            token,
+        }),
+    ))
 }
 
 #[derive(Serialize)]

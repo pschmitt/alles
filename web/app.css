@@ -1559,3 +1559,7 @@ svg.icon.mdi { fill: currentColor; stroke: none; }
 .card-look h3 { margin: 1rem 0 .4rem; font-size: .95rem; }
 .link-button { padding: 0; border: 0; background: none; color: var(--lime); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .kind-hint { margin: .5rem 0 0; font-size: .9rem; }
+/* Search results sit in a box of fixed height: typing never moves the rest. */
+.icon-results { height: 7.5rem; overflow-y: auto; align-content: start; margin-top: .5rem; padding: .35rem; border-radius: var(--radius-s); background: var(--ink); }
+.icon-results[hidden] { display: none; }
+.icon-search { margin: 0 0 .5rem; }

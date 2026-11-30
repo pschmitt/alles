@@ -46,6 +46,16 @@ requested control and value. Brightness and position use percentages, color
 temperature uses kelvin, and color uses a packed RGB integer. Cover movement
 buttons omit `value`.
 
+Home Assistant actions (`run_shortcut` for Home Assistant tiles,
+`tile_control`, `entity_control`, `home_toggle`) go to Home Assistant directly
+first: the apps keep its address and the user's token from `/ha/direct` and
+call its REST API (`POST /api/services/<domain>/<service>`) with the same
+service calls the server would make. Only when that fails (unreachable, refused,
+or no token) does the action go to `/actions`, so tiles keep working while alles
+is down. The web app needs the alles origin in Home Assistant's allowed CORS
+origins (Settings > System > Network > HTTP Server); without it, the browser
+blocks the call and the server takes the action as before.
+
 An `entity_control` action takes `entityId`, `control` and an optional
 `value`, from an entity found with the Home Assistant search. `control` is
 `toggle`, a command (`run` for scenes, scripts, automations and buttons;
