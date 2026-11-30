@@ -43,6 +43,8 @@ import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckBox
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DragIndicator
@@ -51,6 +53,7 @@ import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.People
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Thermostat
@@ -59,6 +62,7 @@ import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -1541,15 +1545,16 @@ private val OverviewCard.glyph
     get() =
         when (this) {
             OverviewCard.Briefing -> iconFor("sun")
-            OverviewCard.NextUp -> iconFor("check")
-            OverviewCard.Weather -> iconFor("cloud")
-            OverviewCard.Tasks -> iconFor("tasks")
+            // Material icons: Android's iconFor() knows only the tile icons.
+            OverviewCard.NextUp -> Icons.Rounded.Check
+            OverviewCard.Weather -> Icons.Rounded.Cloud
+            OverviewCard.Tasks -> Icons.Rounded.CheckBox
             OverviewCard.PeopleAtHome -> iconFor("home")
-            OverviewCard.Overdue -> iconFor("alert")
+            OverviewCard.Overdue -> Icons.Rounded.Warning
             OverviewCard.Groceries -> iconFor("cart")
             OverviewCard.HaSearch -> Icons.Rounded.Search
             OverviewCard.Announcements -> iconFor("mdi:bullhorn")
-            OverviewCard.Resume -> iconFor("play")
+            OverviewCard.Resume -> Icons.Rounded.PlayArrow
         }
 
 @Composable
