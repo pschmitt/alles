@@ -49,6 +49,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -296,55 +297,59 @@ fun PillNav(
         ) {
             val compact = order.size > 5
             order.forEach { tab ->
-                val selected = tab == current
-                val lifted by
-                    animateFloatAsState(if (tab == dragging) 1.12f else 1f, label = "lift")
-                val background by
-                    animateColorAsState(
-                        if (selected) Alles.Lime else Color.Transparent,
-                        label = "tab",
-                    )
-                val content by
-                    animateColorAsState(
-                        if (selected) Alles.Ink else Alles.TextSoft,
-                        label = "tabContent",
-                    )
-                Row(
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier =
-                        Modifier.height(52.dp)
-                            .then(if (compact) Modifier.weight(1f) else Modifier)
-                            .onGloballyPositioned {
-                                val box = it.boundsInRoot()
-                                spans[tab] = (box.left - barLeft)..(box.right - barLeft)
-                            }
-                            .scale(lifted)
-                            .clip(RoundedCornerShape(26.dp))
-                            .background(
-                                if (tab == dragging) Alles.Outline.copy(alpha = 0.5f)
-                                else background
-                            )
-                            .pressable(onClick = { tapped(tab) }, label = tab.label)
-                            .padding(
-                                horizontal = if (compact) 0.dp else if (selected) 18.dp else 14.dp
-                            ),
-                ) {
-                    Icon(
-                        tab.icon,
-                        contentDescription = null,
-                        tint = content,
-                        modifier = Modifier.size(24.dp),
-                    )
-                    AnimatedContent(selected && !compact, label = "tabLabel") { show ->
-                        if (show) {
-                            Row {
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    tab.label,
-                                    color = content,
-                                    style = MaterialTheme.typography.labelLarge,
+                // Keyed, so a tab keeps its node (and its measured place) when the order changes.
+                key(tab) {
+                    val selected = tab == current
+                    val lifted by
+                        animateFloatAsState(if (tab == dragging) 1.12f else 1f, label = "lift")
+                    val background by
+                        animateColorAsState(
+                            if (selected) Alles.Lime else Color.Transparent,
+                            label = "tab",
+                        )
+                    val content by
+                        animateColorAsState(
+                            if (selected) Alles.Ink else Alles.TextSoft,
+                            label = "tabContent",
+                        )
+                    Row(
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier =
+                            Modifier.height(52.dp)
+                                .then(if (compact) Modifier.weight(1f) else Modifier)
+                                .onGloballyPositioned {
+                                    val box = it.boundsInRoot()
+                                    spans[tab] = (box.left - barLeft)..(box.right - barLeft)
+                                }
+                                .scale(lifted)
+                                .clip(RoundedCornerShape(26.dp))
+                                .background(
+                                    if (tab == dragging) Alles.Outline.copy(alpha = 0.5f)
+                                    else background
                                 )
+                                .pressable(onClick = { tapped(tab) }, label = tab.label)
+                                .padding(
+                                    horizontal =
+                                        if (compact) 0.dp else if (selected) 18.dp else 14.dp
+                                ),
+                    ) {
+                        Icon(
+                            tab.icon,
+                            contentDescription = null,
+                            tint = content,
+                            modifier = Modifier.size(24.dp),
+                        )
+                        AnimatedContent(selected && !compact, label = "tabLabel") { show ->
+                            if (show) {
+                                Row {
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        tab.label,
+                                        color = content,
+                                        style = MaterialTheme.typography.labelLarge,
+                                    )
+                                }
                             }
                         }
                     }
