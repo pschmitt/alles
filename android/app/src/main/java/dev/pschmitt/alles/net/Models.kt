@@ -132,7 +132,13 @@ data class ProfileSettings(
     val accent: String? = null,
 )
 
-@Serializable data class TaskSectionPreference(val section: String, val visible: Boolean = true)
+/** A page section: shown or hidden, and whether it starts collapsed (null: the page's default). */
+@Serializable
+data class TaskSectionPreference(
+    val section: String,
+    val visible: Boolean = true,
+    val collapsed: Boolean? = null,
+)
 
 /** A Home tile as stored in the profile. */
 @Serializable
@@ -296,6 +302,8 @@ data class HomeLayoutSection(
     val cards: List<HomeLayoutCard>,
     /** How big the section's tiles are. */
     val size: TileSize = TileSize.Regular,
+    /** Starts collapsed to its heading on Home. */
+    val collapsed: Boolean = false,
 )
 
 @Serializable

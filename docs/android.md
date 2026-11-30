@@ -86,8 +86,11 @@ Tap a task to see and edit its details, subtasks and comments (with
 thumbnails of attached images), as in the web app (`alles://tasks/<id>` opens one). Choose **Edit** on Home to arrange it in
 place, as in the web app: hold a tile until it lifts and drag it within or
 between sections, drag a section by its handle, tap a section's name to rename
-it, and use the minus and resize badges, the eye and grid buttons, **Add tile** and **Add
-section**. Tapping a bookmark or Home Assistant tile edits it. Changes save on
+it, and use the minus and resize badges, the arrow, eye and grid buttons, **Add tile** and **Add
+section**. The arrow has a section start collapsed: only its heading shows until
+you tap it, here and with **Edit** on Tasks, TV and Admin (Admin's tools start
+collapsed, so the page is a list). Tapping a heading opens or closes it until the
+app restarts. Tapping a bookmark or Home Assistant tile edits it. Changes save on
 their own and can be undone and redone step by step with the arrows next to
 **Done**, which leaves edit mode. In Tasks, completing a task or moving a
 grocery item shows a snackbar with **Undo**, and the undo button in the Tasks

@@ -22,6 +22,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DragIndicator
+import androidx.compose.material.icons.rounded.UnfoldLess
+import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.ButtonDefaults
@@ -52,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import dev.pschmitt.alles.net.TaskSectionPreference
+import dev.pschmitt.alles.ui.components.SectionFolds
 import dev.pschmitt.alles.ui.theme.Alles
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -72,6 +75,8 @@ internal fun SectionEditMode(
     stores: List<Pair<String, String>> = emptyList(),
     storesIn: String? = null,
     hiddenStores: Set<String> = emptySet(),
+    /** The page, for which sections start collapsed by default (see [SectionFolds]). */
+    page: String = "",
 ) {
     var draft by remember { mutableStateOf(sections) }
     var hidden by remember { mutableStateOf(hiddenStores) }
@@ -147,7 +152,7 @@ internal fun SectionEditMode(
             }
         }
         Text(
-            "Drag sections to move them. The eye hides a section.",
+            "Drag sections to move them. The arrow shows a section collapsed, the eye hides it.",
             color = Alles.Muted,
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.padding(bottom = 14.dp),
@@ -231,6 +236,24 @@ internal fun SectionEditMode(
                                 modifier = Modifier.weight(1f).padding(start = 4.dp),
                             )
                             if (!entry.visible) HiddenBadge()
+                            val folded = SectionFolds.collapsed(page, key, entry.collapsed)
+                            if (entry.visible && folded) HiddenBadge("Collapsed")
+                            // Collapsed: only the header shows until it's tapped.
+                            IconButton(
+                                onClick = {
+                                    draft = draft.map {
+                                        if (it.section == key) it.copy(collapsed = !folded) else it
+                                    }
+                                    changed()
+                                }
+                            ) {
+                                Icon(
+                                    if (folded) Icons.Rounded.UnfoldMore
+                                    else Icons.Rounded.UnfoldLess,
+                                    if (folded) "Show $name open" else "Show $name collapsed",
+                                    tint = Alles.TextSoft,
+                                )
+                            }
                             IconButton(
                                 onClick = {
                                     draft = draft.map {
@@ -297,9 +320,9 @@ internal fun SectionEditMode(
 }
 
 @Composable
-private fun HiddenBadge() {
+private fun HiddenBadge(text: String = "Hidden") {
     Text(
-        "Hidden",
+        text,
         style = MaterialTheme.typography.labelSmall,
         color = Alles.Muted,
         modifier =

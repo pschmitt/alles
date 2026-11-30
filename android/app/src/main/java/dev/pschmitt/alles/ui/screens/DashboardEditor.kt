@@ -53,6 +53,8 @@ import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Thermostat
+import androidx.compose.material.icons.rounded.UnfoldLess
+import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -1029,6 +1031,9 @@ internal fun HomeEditMode(
                                 onVisible = { visible ->
                                     updateSection(section.id) { it.copy(visible = visible) }
                                 },
+                                onFolded = { folded ->
+                                    updateSection(section.id) { it.copy(collapsed = folded) }
+                                },
                                 onSize = { size ->
                                     // The section's size applies to all its tiles again.
                                     updateSection(section.id) { s ->
@@ -1492,6 +1497,7 @@ private fun EditSection(
     onFocused: () -> Unit,
     onTitle: (String) -> Unit,
     onVisible: (Boolean) -> Unit,
+    onFolded: (Boolean) -> Unit = {},
     onSize: (TileSize) -> Unit,
     onRemove: (() -> Unit)?,
     onMove: (Int) -> Unit,
@@ -1598,6 +1604,29 @@ private fun EditSection(
                             .background(Alles.SurfaceHigh)
                             .padding(horizontal = 8.dp, vertical = 3.dp),
                 )
+            }
+            if (section.visible && section.collapsed) {
+                Text(
+                    "Collapsed",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Alles.Muted,
+                    modifier =
+                        Modifier.clip(CircleShape)
+                            .background(Alles.SurfaceHigh)
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
+            if (!collapsed && section.kind == HomeSectionKind.Cards) {
+                // Collapsed on Home: only the heading shows until it's tapped.
+                IconButton(onClick = { onFolded(!section.collapsed) }) {
+                    Icon(
+                        if (section.collapsed) Icons.Rounded.UnfoldMore
+                        else Icons.Rounded.UnfoldLess,
+                        if (section.collapsed) "Show ${section.name} open"
+                        else "Show ${section.name} collapsed",
+                        tint = Alles.TextSoft,
+                    )
+                }
             }
             if (!collapsed && section.kind == HomeSectionKind.Cards) {
                 IconButton(

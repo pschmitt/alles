@@ -1235,13 +1235,16 @@ function renderToday(content) {
       }
       if (!panel && !grid.children.length) continue;
       const group = node("section", null, "home-layout-section");
+      let titled = false;
       if (panel) group.append(panel);
       // The greeting and Next up came from sections that never showed a heading.
       else if (section.title || !["briefing", "nextUp"].includes(section.id)) {
         group.append(sectionTitle(section.title || dashboardLabels[section.id] || "Section"));
+        titled = true;
       }
       if (grid.children.length) group.append(grid);
-      rest.append(group);
+      // A section with a heading can fold to it.
+      rest.append(titled ? collapsible(group, "home", section.id, !!section.collapsed) : group);
     }
   } else for (const {section, visible} of layout) {
     if (!visible) continue;
@@ -2494,6 +2497,15 @@ function homeEditSection(section, panels, queued, queuedShortcuts) {
     size.title = compact ? "Make all tiles large" : "Make all tiles small";
     bar.append(size);
   }
+  if (section.visible && section.collapsed) bar.append(node("span", "Collapsed", "home-edit-badge"));
+  if (section.kind === "cards") {
+    // Collapsed: only the heading shows on Home until it's tapped.
+    bar.append(iconButton(section.collapsed ? "down" : "up", section.collapsed ? `Show ${name} open` : `Show ${name} collapsed`, () => {
+      if (section.collapsed) delete section.collapsed; else section.collapsed = true;
+      scheduleHomeSave();
+      render();
+    }, "icon-button small"));
+  }
   bar.append(iconButton(section.visible ? "eye" : "eye-off", section.visible ? `Hide ${name}` : `Show ${name}`, () => {
     section.visible = !section.visible;
     scheduleHomeSave();
@@ -3319,6 +3331,46 @@ function sectionLayout(saved, labels) {
   });
 }
 
+/** Sections that start collapsed when the user hasn't chosen: Admin's tools, so the page is a list. */
+const collapsedByDefault = (page, section) => page === "admin" && section !== "services";
+const sectionCollapsed = (page, entry) => entry.collapsed ?? collapsedByDefault(page, entry.section);
+// Opened or closed by tapping the header, until the next reload.
+const sectionOpenNow = new Map();
+
+/**
+ * Let a section fold to its header: tapping the header shows or hides the
+ * rest. `collapsed` is the user's choice (Edit), a tap overrides it for now.
+ */
+function collapsible(element, page, section, collapsed) {
+  const header = element.querySelector(".section-title, h2");
+  if (!header) return element;
+  let keep = header;
+  while (keep.parentElement && keep.parentElement !== element) keep = keep.parentElement;
+  keep.classList.add("collapse-keep");
+  const key = `${page}:${section}`;
+  const apply = shut => {
+    element.classList.toggle("is-collapsed", shut);
+    header.setAttribute("aria-expanded", String(!shut));
+  };
+  header.classList.add("collapse-toggle");
+  header.tabIndex = 0;
+  header.setAttribute("role", "button");
+  const chevron = icon("down");
+  chevron.classList.add("collapse-chevron");
+  header.append(chevron);
+  const toggle = () => {
+    const shut = !element.classList.contains("is-collapsed");
+    sectionOpenNow.set(key, !shut);
+    apply(shut);
+  };
+  header.addEventListener("click", event => { if (!event.target.closest("a, button, input")) toggle(); });
+  header.addEventListener("keydown", event => {
+    if (event.key === "Enter" || event.key === " ") { event.preventDefault(); toggle(); }
+  });
+  apply(sectionOpenNow.has(key) ? !sectionOpenNow.get(key) : collapsed);
+  return element;
+}
+
 /**
  * Edit mode for Tasks and the media page, the same as Home's: the sections as
  * cards with a grip to drag and an eye to hide, saved as they change, Done to
@@ -3374,7 +3426,7 @@ function pageEditView(content, {title, labels, setting, layout, shown = () => tr
   const end = node("div", null, "today-toolbar-end");
   end.append(status, button("Done", done, "button primary", "check"));
   head.append(node("h1", title, "page-title"), end);
-  const hint = node("p", "Drag sections to move them. The eye hides a section.", "home-edit-hint");
+  const hint = node("p", "Drag sections to move them. The arrow shows a section collapsed, the eye hides it.", "home-edit-hint");
   const list = node("div", null, "home-edit-sections page-edit-sections");
   const available = () => edit.draft.filter(({section}) => shown(section));
   const move = (from, to) => {
@@ -3403,6 +3455,14 @@ function pageEditView(content, {title, labels, setting, layout, shown = () => tr
       grip.classList.add("home-edit-grip");
       bar.append(grip, node("span", name, "home-edit-title page-edit-title"));
       if (!entry.visible) bar.append(node("span", "Hidden", "home-edit-badge"));
+      const folded = sectionCollapsed(edit.page, entry);
+      if (entry.visible && folded) bar.append(node("span", "Collapsed", "home-edit-badge"));
+      // Collapsed: only the header shows until it's tapped.
+      bar.append(iconButton(folded ? "down" : "up", folded ? `Show ${name} open` : `Show ${name} collapsed`, () => {
+        entry.collapsed = !folded;
+        save();
+        draw(entry.section);
+      }, "icon-button small"));
       bar.append(iconButton(entry.visible ? "eye" : "eye-off", entry.visible ? `Hide ${name}` : `Show ${name}`, () => {
         entry.visible = !entry.visible;
         save();
@@ -3510,8 +3570,10 @@ function renderTasks(content) {
     if (!group.length) block.append(node("p", "Nothing due today.", "muted task-empty"));
     sectionsById.set(id, block);
   }
-  for (const {section, visible} of taskSectionLayout(snapshot.settings)) {
-    if (visible && sectionsById.has(section)) content.append(sectionsById.get(section));
+  for (const entry of taskSectionLayout(snapshot.settings)) {
+    if (entry.visible && sectionsById.has(entry.section)) {
+      content.append(collapsible(sectionsById.get(entry.section), "tasks", entry.section, sectionCollapsed("tasks", entry)));
+    }
   }
   if (openTaskId && !document.querySelector("dialog.task-sheet")) void taskSheet(openTaskId);
 }
@@ -5168,14 +5230,16 @@ function drawTv(body, data) {
   const service = {continueWatching: "Jellyfin", nextUp: "Jellyfin", recentlyAdded: "Jellyfin",
     downloads: "Transmission", requests: "Seerr", upcoming: "Sonarr and Radarr"};
   const anyService = data.watching || data.requests || data.downloads || data.upcoming;
-  for (const {section, visible} of tvSectionLayout(snapshot?.settings)) {
+  for (const entry of tvSectionLayout(snapshot?.settings)) {
+    const {section, visible} = entry;
     if (!visible) continue;
-    if (built[section]) { body.append(built[section]); continue; }
+    const folded = sectionCollapsed("tv", entry);
+    if (built[section]) { body.append(collapsible(built[section], "tv", section, folded)); continue; }
     if (!anyService) continue;
     const placeholder = node("section", null, "tv-list tv-empty-section");
     placeholder.append(sectionTitle(tvSectionLabels[section]),
       node("p", source[section] ? quiet[section] : `${service[section]} ${section === "upcoming" ? "aren't" : "isn't"} connected.`, "muted"));
-    body.append(placeholder);
+    body.append(collapsible(placeholder, "tv", section, folded));
   }
   const nothing = !body.querySelector("section");
   if (nothing && anyService) {
@@ -6446,9 +6510,10 @@ function renderAdmin() {
   // left, right, left... in the chosen order; one column, in order, on phones.
   const columns = [node("div", null, "panels-col"), node("div", null, "panels-col")];
   const shown = adminEditOptions().layout(snapshot?.settings).filter(({section, visible}) => visible && built[section]);
-  shown.forEach(({section}, index) => {
-    built[section].style.order = String(index);
-    columns[index % 2].append(built[section]);
+  shown.forEach((entry, index) => {
+    const panel = collapsible(built[entry.section], "admin", entry.section, sectionCollapsed("admin", entry));
+    panel.style.order = String(index);
+    columns[index % 2].append(panel);
   });
   const flow = node("div", null, "panels-flow");
   flow.append(...columns);

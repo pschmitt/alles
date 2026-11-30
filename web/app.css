@@ -1612,3 +1612,13 @@ svg.icon.mdi { fill: currentColor; stroke: none; }
 .service-summary > svg.icon { color: var(--muted); transition: transform .2s var(--ease-out); }
 .service-summary[aria-expanded="true"] > svg.icon { transform: rotate(180deg); }
 .service-details[hidden] { display: none; }
+
+/* Collapsible sections (Edit chooses which start collapsed; tapping the header toggles). */
+.collapse-toggle { cursor: pointer; user-select: none; -webkit-user-select: none; }
+.collapse-toggle .collapse-chevron { margin-left: auto; align-self: center; flex: none; width: 1.15rem; height: 1.15rem; color: var(--muted); transition: transform .2s var(--ease-out); }
+.collapse-toggle[aria-expanded="true"] .collapse-chevron { transform: rotate(180deg); }
+.is-collapsed > :not(.collapse-keep) { display: none !important; }
+.panel.is-collapsed { padding-block: 1.1rem; }
+.panel.is-collapsed h2 { margin-bottom: 0; }
+.is-collapsed .section-title { margin-bottom: 0; }
+.panel h2 svg.collapse-chevron { color: var(--muted); }

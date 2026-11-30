@@ -5,6 +5,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -102,8 +103,10 @@ import dev.pschmitt.alles.net.dashboardItemOrder
 import dev.pschmitt.alles.net.tabInfo
 import dev.pschmitt.alles.ui.components.Avatar
 import dev.pschmitt.alles.ui.components.CloseButton
+import dev.pschmitt.alles.ui.components.FoldChevron
 import dev.pschmitt.alles.ui.components.ItemMenu
 import dev.pschmitt.alles.ui.components.MenuEntry
+import dev.pschmitt.alles.ui.components.SectionFolds
 import dev.pschmitt.alles.ui.components.SectionLabel
 import dev.pschmitt.alles.ui.components.SyncPill
 import dev.pschmitt.alles.ui.components.TileEditorSheet
@@ -829,15 +832,40 @@ fun TodayScreen(
                             // The greeting and Next up came from sections without a heading.
                             val headless =
                                 customTitle == null && group?.id in setOf("briefing", "nextUp")
-                            if (section == null && !headless) {
+                            val titled = section == null && !headless && group != null
+                            // A section with a heading folds to it (Edit sets how it starts).
+                            val expanded =
+                                !titled || SectionFolds.isOpen("home", group!!.id, group.collapsed)
+                            if (titled) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier =
+                                        Modifier.fillMaxWidth().clickable(
+                                            onClickLabel =
+                                                if (expanded) "Collapse $title" else "Expand $title"
+                                        ) {
+                                            SectionFolds.toggle("home", group!!.id, group.collapsed)
+                                        },
+                                ) {
+                                    Text(
+                                        title,
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = Alles.Text,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    FoldChevron(expanded)
+                                }
+                            } else if (section == null && !headless) {
                                 Text(
                                     title,
                                     style = MaterialTheme.typography.titleLarge,
                                     color = Alles.Text,
                                 )
                             }
-                            HomeTileGrid(placedCards, group) { card, size ->
-                                HomeCard(card, size, live = true)
+                            if (expanded) {
+                                HomeTileGrid(placedCards, group) { card, size ->
+                                    HomeCard(card, size, live = true)
+                                }
                             }
                         }
                     }

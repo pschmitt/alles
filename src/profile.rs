@@ -178,6 +178,9 @@ struct HomeLayoutSection {
     kind: HomeSectionKind,
     title: String,
     visible: bool,
+    /// Starts collapsed to its heading on Home.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    collapsed: bool,
     /// How big the section's tiles are.
     #[serde(default, skip_serializing_if = "TileSize::is_regular")]
     size: TileSize,
@@ -548,6 +551,10 @@ pub enum TaskSection {
 pub struct TaskSectionPreference {
     pub section: TaskSection,
     pub visible: bool,
+    /// Starts collapsed to its header; unset means the page's default
+    /// (Admin's tools collapsed, the rest open).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collapsed: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
@@ -565,6 +572,10 @@ pub enum TvSection {
 pub struct TvSectionPreference {
     pub section: TvSection,
     pub visible: bool,
+    /// Starts collapsed to its header; unset means the page's default
+    /// (Admin's tools collapsed, the rest open).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collapsed: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
@@ -581,6 +592,10 @@ pub enum AdminSection {
 pub struct AdminSectionPreference {
     pub section: AdminSection,
     pub visible: bool,
+    /// Starts collapsed to its header; unset means the page's default
+    /// (Admin's tools collapsed, the rest open).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collapsed: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]

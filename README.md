@@ -57,7 +57,9 @@ when the network returns.
   wide tiles in one section. Your layout syncs
   between web and Android. A search tile finds and controls any Home
   Assistant entity; sensor tiles open a graph and recent activity. Tiles call
-  Home Assistant directly, so they keep working while alles is down.
+  Home Assistant directly, so they keep working while alles is down. Sections
+  on every page (Home, Tasks, TV, Admin) can start collapsed to their heading;
+  tap a heading to open or close it. Admin starts as a list of its tools.
   [Dashboards](docs/web.md#home-dashboard)
 - **Accent color**: pick one of seven accents in Settings; it follows you
   between web and Android. On Android 12+ a phone can follow its Material You

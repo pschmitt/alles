@@ -4,6 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
@@ -87,8 +88,10 @@ import dev.pschmitt.alles.net.Task
 import dev.pschmitt.alles.net.TaskSectionPreference
 import dev.pschmitt.alles.net.readOnlyText
 import dev.pschmitt.alles.ui.components.Divider
+import dev.pschmitt.alles.ui.components.FoldChevron
 import dev.pschmitt.alles.ui.components.ItemMenu
 import dev.pschmitt.alles.ui.components.MenuEntry
+import dev.pschmitt.alles.ui.components.SectionFolds
 import dev.pschmitt.alles.ui.components.pressable
 import dev.pschmitt.alles.ui.theme.Alles
 import java.time.LocalDate
@@ -361,6 +364,7 @@ fun TasksScreen(
                 if (groceries != null) grocerySections.map { it.id to it.name } else emptyList(),
             storesIn = "groceries",
             hiddenStores = hiddenSections,
+            page = "tasks",
             onDone = { editingSections = false },
             onSave = { draft, hidden ->
                 checkNotNull(user)
@@ -511,65 +515,70 @@ fun TasksScreen(
                 }
             }
             for (entry in visibleSections) {
+                // A collapsed section is just its heading.
+                val expanded = SectionFolds.isOpen("tasks", entry.section, entry.collapsed)
                 if (entry.section == "groceries" && groceries != null) {
                     item {
                         SectionHeading(
                             "Groceries",
                             rootItems.values.sumOf { items -> items.size },
+                            fold = entry,
                         )
                     }
-                    for ((section, heading) in sectionNames) {
-                        val sectionItems = groceriesBySection[section].orEmpty()
-                        item(key = groceryHeaderKey(section)) {
-                            if (section != null) {
-                                // Store sections sit under Groceries: smaller, as on the web.
-                                Text(
-                                    heading,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = Alles.TextSoft,
-                                    modifier = Modifier.padding(top = 12.dp, bottom = 2.dp),
-                                )
-                                if (sectionItems.isEmpty()) {
-                                    EmptyGrocerySection(
-                                        canDrop = !readOnly,
-                                        target = drop?.section == section && drop?.before == null,
+                    if (expanded)
+                        for ((section, heading) in sectionNames) {
+                            val sectionItems = groceriesBySection[section].orEmpty()
+                            item(key = groceryHeaderKey(section)) {
+                                if (section != null) {
+                                    // Store sections sit under Groceries: smaller, as on the web.
+                                    Text(
+                                        heading,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = Alles.TextSoft,
+                                        modifier = Modifier.padding(top = 12.dp, bottom = 2.dp),
                                     )
+                                    if (sectionItems.isEmpty()) {
+                                        EmptyGrocerySection(
+                                            canDrop = !readOnly,
+                                            target =
+                                                drop?.section == section && drop?.before == null,
+                                        )
+                                    }
                                 }
                             }
-                        }
-                        items(sectionItems, key = { it.id }) { task ->
-                            val canMove = !readOnly && task.id in itemSections
-                            if (drop?.before == task.id) GroceryDropLine()
-                            TaskRow(
-                                task,
-                                task.id in state.pendingTaskIds,
-                                false,
-                                onComplete,
-                                onOpenTask,
-                                menuFor(task, grocery = true),
-                                dragging = draggingId == task.id,
-                                onMenu =
-                                    if (canMove) {
-                                        { rowMenu = task.id }
-                                    } else null,
-                                menuOpen = rowMenu == task.id,
-                                onMenuDismiss = { rowMenu = null },
-                            )
-                        }
-                        item(key = groceryFooterKey(section)) {
-                            // An empty section lights up its slot instead.
-                            if (
-                                drop?.section == section &&
-                                    drop?.before == null &&
-                                    drop != null &&
-                                    (section == null || sectionItems.isNotEmpty())
-                            ) {
-                                GroceryDropLine()
+                            items(sectionItems, key = { it.id }) { task ->
+                                val canMove = !readOnly && task.id in itemSections
+                                if (drop?.before == task.id) GroceryDropLine()
+                                TaskRow(
+                                    task,
+                                    task.id in state.pendingTaskIds,
+                                    false,
+                                    onComplete,
+                                    onOpenTask,
+                                    menuFor(task, grocery = true),
+                                    dragging = draggingId == task.id,
+                                    onMenu =
+                                        if (canMove) {
+                                            { rowMenu = task.id }
+                                        } else null,
+                                    menuOpen = rowMenu == task.id,
+                                    onMenuDismiss = { rowMenu = null },
+                                )
                             }
-                            Spacer(Modifier.height(4.dp))
+                            item(key = groceryFooterKey(section)) {
+                                // An empty section lights up its slot instead.
+                                if (
+                                    drop?.section == section &&
+                                        drop?.before == null &&
+                                        drop != null &&
+                                        (section == null || sectionItems.isNotEmpty())
+                                ) {
+                                    GroceryDropLine()
+                                }
+                                Spacer(Modifier.height(4.dp))
+                            }
                         }
-                    }
-                    if (groceries.isEmpty()) {
+                    if (expanded && groceries.isEmpty()) {
                         item { Text("No grocery items.", color = Alles.Muted) }
                     }
                 }
@@ -579,37 +588,44 @@ fun TasksScreen(
                             "Overdue",
                             overdue.count { it.id !in state.pendingTaskIds },
                             Alles.Coral,
+                            fold = entry,
                         )
                     }
-                    items(overdue, key = { it.id }) {
-                        TaskRow(
-                            it,
-                            it.id in state.pendingTaskIds,
-                            overdue = true,
-                            onComplete,
-                            onOpenTask,
-                            menuFor(it),
-                        )
-                    }
+                    if (expanded)
+                        items(overdue, key = { it.id }) {
+                            TaskRow(
+                                it,
+                                it.id in state.pendingTaskIds,
+                                overdue = true,
+                                onComplete,
+                                onOpenTask,
+                                menuFor(it),
+                            )
+                        }
                 }
                 // Nothing overdue needs no section; an empty Today still says so.
                 if (entry.section == "today" && !groceriesOnly) {
                     item {
-                        SectionHeading("Today", due.count { it.id !in state.pendingTaskIds })
-                    }
-                    if (due.isEmpty()) {
-                        item { Text("Nothing due today.", color = Alles.Muted) }
-                    }
-                    items(due, key = { it.id }) {
-                        TaskRow(
-                            it,
-                            it.id in state.pendingTaskIds,
-                            overdue = false,
-                            onComplete,
-                            onOpenTask,
-                            menuFor(it),
+                        SectionHeading(
+                            "Today",
+                            due.count { it.id !in state.pendingTaskIds },
+                            fold = entry,
                         )
                     }
+                    if (expanded && due.isEmpty()) {
+                        item { Text("Nothing due today.", color = Alles.Muted) }
+                    }
+                    if (expanded)
+                        items(due, key = { it.id }) {
+                            TaskRow(
+                                it,
+                                it.id in state.pendingTaskIds,
+                                overdue = false,
+                                onComplete,
+                                onOpenTask,
+                                menuFor(it),
+                            )
+                        }
                 }
             }
         }
@@ -719,16 +735,38 @@ internal fun sectionLayout(
 
 /** A section's name with how many of its tasks are still open, as on Home and the web. */
 @Composable
-private fun SectionHeading(title: String, open: Int, color: Color = Alles.Text) {
+private fun SectionHeading(
+    title: String,
+    open: Int,
+    color: Color = Alles.Text,
+    fold: TaskSectionPreference? = null,
+) {
+    // Tapping a section's heading folds it (see SectionFolds).
+    val expanded = fold?.let { SectionFolds.isOpen("tasks", it.section, it.collapsed) } ?: true
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.padding(top = 20.dp, bottom = 4.dp),
+        modifier =
+            Modifier.fillMaxWidth()
+                .then(
+                    if (fold == null) Modifier
+                    else
+                        Modifier.clickable(
+                            onClickLabel = if (expanded) "Collapse $title" else "Expand $title"
+                        ) {
+                            SectionFolds.toggle("tasks", fold.section, fold.collapsed)
+                        }
+                )
+                .padding(top = 20.dp, bottom = 4.dp),
     ) {
         Text(title, style = MaterialTheme.typography.titleLarge, color = color)
         // An empty section says so in words; a 0 adds nothing.
         if (open > 0) {
             Spacer(Modifier.width(8.dp))
             Text("$open", style = MaterialTheme.typography.labelLarge, color = Alles.Faint)
+        }
+        if (fold != null) {
+            Spacer(Modifier.weight(1f))
+            FoldChevron(expanded)
         }
     }
 }

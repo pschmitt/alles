@@ -197,7 +197,10 @@ wider conversation; the arrows at the top of the conversation bring it back.
 The browser remembers the choice.
 
 **Edit** on Tasks works like Home's: drag a section by its handle to move it,
-and use its eye to hide it. Inside Groceries, each store section (such as one
+use its eye to hide it, and its arrow to have it start collapsed (only its
+heading shows until you tap it; tapping any heading opens or closes its section
+until you reload). TV, Admin and Home's tile sections work the same way; Admin's
+tools start collapsed, so the page is a list. Inside Groceries, each store section (such as one
 per shop) has an eye too, which hides it along with its items. Changes save as
 you go and sync to every device; **Done** leaves.
 

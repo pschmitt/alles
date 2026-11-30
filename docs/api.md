@@ -119,7 +119,9 @@ A profile's `settings.accent` is the accent color: `lime` (the default),
 leaves it out keeps the current value, so older clients don't reset it.
 
 `settings.taskSections`, `settings.tvSections` and `settings.adminSections` order the Tasks, media
-and Admin pages' sections, each `{section, visible}`. `settings.hiddenGrocerySections`
+and Admin pages' sections, each `{section, visible, collapsed?}` (`collapsed`
+unset: the page's default, Admin's tools collapsed and the rest open); a
+`homeLayout` section's `collapsed: true` starts it folded to its heading. `settings.hiddenGrocerySections`
 lists Todoist section IDs of the grocery project that the Tasks page leaves
 out; like the accent, an update without it keeps it.
 

@@ -11,6 +11,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,8 +54,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -88,8 +91,10 @@ import dev.pschmitt.alles.net.TaskSectionPreference
 import dev.pschmitt.alles.ui.components.AccessCard
 import dev.pschmitt.alles.ui.components.Avatar
 import dev.pschmitt.alles.ui.components.AvatarEditor
+import dev.pschmitt.alles.ui.components.FoldChevron
 import dev.pschmitt.alles.ui.components.HomeEditor
 import dev.pschmitt.alles.ui.components.ManagedSettingsCard
+import dev.pschmitt.alles.ui.components.SectionFolds
 import dev.pschmitt.alles.ui.components.allesFieldColors
 import dev.pschmitt.alles.ui.components.iconFor
 import dev.pschmitt.alles.ui.components.pressable
@@ -134,6 +139,7 @@ fun AdminScreen(
             title = "Admin",
             labels = adminSectionLabels,
             sections = sectionOrder,
+            page = "admin",
             onDone = { editingSections = false },
             onSave = { draft, _ ->
                 val current = api.profile(me)
@@ -458,7 +464,9 @@ fun AdminScreen(
             for (entry in sectionOrder) {
                 if (!entry.visible) continue
                 val body = bodies[entry.section] ?: continue
-                item(key = "admin-${entry.section}") { body() }
+                item(key = "admin-${entry.section}") {
+                    CompositionLocalProvider(LocalPanelFold provides entry) { body() }
+                }
             }
         }
 
@@ -653,22 +661,50 @@ private fun Panel(
     title: String,
     content: @Composable () -> Unit,
 ) {
+    // The page section this panel is (Admin's list): its title row folds it.
+    val fold = LocalPanelFold.current
+    val expanded = fold?.let { SectionFolds.isOpen("admin", it.section, it.collapsed) } ?: true
     Column(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier =
             Modifier.fillMaxWidth()
                 .clip(RoundedCornerShape(28.dp))
                 .background(Alles.Surface)
-                .padding(18.dp),
+                .padding(horizontal = 18.dp, vertical = if (expanded) 18.dp else 4.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier =
+                Modifier.fillMaxWidth()
+                    .then(
+                        if (fold == null) Modifier
+                        else
+                            Modifier.clip(RoundedCornerShape(14.dp))
+                                .clickable(
+                                    onClickLabel =
+                                        if (expanded) "Collapse $title" else "Expand $title"
+                                ) {
+                                    SectionFolds.toggle("admin", fold.section, fold.collapsed)
+                                }
+                                .padding(vertical = if (expanded) 0.dp else 12.dp)
+                    ),
+        ) {
             Icon(icon, null, tint = tint)
             Spacer(Modifier.width(10.dp))
-            Text(title, style = MaterialTheme.typography.titleLarge, color = Alles.Text)
+            Text(
+                title,
+                style = MaterialTheme.typography.titleLarge,
+                color = Alles.Text,
+                modifier = Modifier.weight(1f),
+            )
+            if (fold != null) FoldChevron(expanded)
         }
-        content()
+        if (expanded) content()
     }
 }
+
+/** Which Admin section a [Panel] is, so it can fold; null outside the section list. */
+private val LocalPanelFold = compositionLocalOf<TaskSectionPreference?> { null }
 
 @Composable
 private fun PrimaryButton(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {

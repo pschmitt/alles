@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -77,6 +78,7 @@ import dev.pschmitt.alles.data.Repository
 import dev.pschmitt.alles.data.formatBytes
 import dev.pschmitt.alles.net.ApiException
 import dev.pschmitt.alles.net.ProfileUpdate
+import dev.pschmitt.alles.net.TaskSectionPreference
 import dev.pschmitt.alles.net.TvDownload
 import dev.pschmitt.alles.net.TvDownloadDetails
 import dev.pschmitt.alles.net.TvItem
@@ -91,8 +93,10 @@ import dev.pschmitt.alles.ui.components.Artwork
 import dev.pschmitt.alles.ui.components.CloseButton
 import dev.pschmitt.alles.ui.components.Divider
 import dev.pschmitt.alles.ui.components.DownloadProgress
+import dev.pschmitt.alles.ui.components.FoldChevron
 import dev.pschmitt.alles.ui.components.ItemMenu
 import dev.pschmitt.alles.ui.components.MenuEntry
+import dev.pschmitt.alles.ui.components.SectionFolds
 import dev.pschmitt.alles.ui.components.downloadLabel
 import dev.pschmitt.alles.ui.components.pressable
 import dev.pschmitt.alles.ui.player.PlayerActivity
@@ -452,6 +456,7 @@ fun TvScreen(
             title = "TV",
             labels = tvSectionLabels,
             sections = sectionOrder,
+            page = "tv",
             onDone = { editingSections = false },
             onSave = { draft, _ ->
                 checkNotNull(user)
@@ -649,10 +654,14 @@ fun TvScreen(
                 data.downloads != null ||
                 data.upcoming != null
         // A section with nothing in it still shows, with a word on why (as on the web).
+        // The section a heading belongs to, so it can fold (by its label).
+        fun foldFor(title: String) = sectionOrder.firstOrNull {
+            tvSectionLabels[it.section] == title
+        }
         val placeholder: (String, Boolean, String, String) -> Unit =
             { title, answered, quiet, service ->
                 if (anyService) {
-                    item { Heading(title) }
+                    item { Heading(title, fold = foldFor(title)) }
                     item { Muted(if (answered) quiet else "$service isn't connected.") }
                 }
             }
@@ -669,7 +678,7 @@ fun TvScreen(
                     "Jellyfin",
                 )
             } else {
-                item { Heading(title, list.size) }
+                item { Heading(title, list.size, foldFor(title)) }
                 item {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(list) {
@@ -684,6 +693,12 @@ fun TvScreen(
         // Each section in the order the user chose; hidden ones are left out.
         for (entry in sectionOrder.filter { it.visible }) {
             val title = tvSectionLabels.getValue(entry.section)
+            // A collapsed section is just its heading; tapping it opens it.
+            if (!SectionFolds.isOpen("tv", entry.section, entry.collapsed)) {
+                if (anyService)
+                    item(key = "tv-fold-${entry.section}") { Heading(title, fold = entry) }
+                continue
+            }
             when (entry.section) {
                 "continueWatching" -> strip(title, watching?.resume.orEmpty(), true)
                 "nextUp" -> strip(title, watching?.nextUp.orEmpty(), true)
@@ -695,7 +710,9 @@ fun TvScreen(
                         val active = downloads.count {
                             it.status in listOf("downloading", "checking", "queued")
                         }
-                        item { Heading(title, active.takeIf { it > 0 } ?: downloads.size) }
+                        item {
+                            Heading(title, active.takeIf { it > 0 } ?: downloads.size, entry)
+                        }
                         items(downloads.take(15), key = { "download-${it.id}" }) { item ->
                             DownloadRow(
                                 item,
@@ -713,7 +730,7 @@ fun TvScreen(
                     if (requests.isEmpty()) {
                         placeholder(title, data.requests != null, "No open requests.", "Seerr")
                     } else {
-                        item { Heading(title, requests.size) }
+                        item { Heading(title, requests.size, entry) }
                         items(requests, key = { "request-${it.id}" }) { item ->
                             RequestRow(item) { selectedDetail = "requests/${item.id}" }
                         }
@@ -721,7 +738,7 @@ fun TvScreen(
                 "upcoming" ->
                     if (upcoming.isEmpty()) {
                         if (anyService) {
-                            item { Heading(title) }
+                            item { Heading(title, fold = entry) }
                             item {
                                 Muted(
                                     if (data.upcoming != null) "Nothing is coming up."
@@ -730,7 +747,7 @@ fun TvScreen(
                             }
                         }
                     } else {
-                        item { Heading(title, upcoming.size) }
+                        item { Heading(title, upcoming.size, entry) }
                         upcoming
                             .groupBy { dayLabel(it.at) }
                             .forEach { (day, entries) ->
@@ -1092,11 +1109,24 @@ private fun Notice(title: String, text: String) {
 }
 
 @Composable
-private fun Heading(title: String, count: Int? = null) {
+private fun Heading(title: String, count: Int? = null, fold: TaskSectionPreference? = null) {
     // As on Home and the web: a title, with its count when there is something to count.
+    // A page section's heading folds it (see SectionFolds).
+    val expanded = fold?.let { SectionFolds.isOpen("tv", it.section, it.collapsed) } ?: true
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.padding(top = 16.dp),
+        modifier =
+            Modifier.fillMaxWidth()
+                .then(
+                    if (fold == null) Modifier
+                    else
+                        Modifier.clickable(
+                            onClickLabel = if (expanded) "Collapse $title" else "Expand $title"
+                        ) {
+                            SectionFolds.toggle("tv", fold.section, fold.collapsed)
+                        }
+                )
+                .padding(top = 16.dp),
     ) {
         Text(title, style = MaterialTheme.typography.titleLarge, color = Alles.Text)
         if (count != null && count > 0) {
@@ -1106,6 +1136,10 @@ private fun Heading(title: String, count: Int? = null) {
                 style = MaterialTheme.typography.labelLarge,
                 color = Alles.Faint,
             )
+        }
+        if (fold != null) {
+            Spacer(Modifier.weight(1f))
+            FoldChevron(expanded)
         }
     }
 }
