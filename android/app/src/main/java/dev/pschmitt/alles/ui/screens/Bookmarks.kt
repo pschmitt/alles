@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,6 +59,7 @@ import dev.pschmitt.alles.net.HomeLayoutCard
 import dev.pschmitt.alles.net.Profile
 import dev.pschmitt.alles.net.ProfileUpdate
 import dev.pschmitt.alles.net.Snapshot
+import dev.pschmitt.alles.ui.components.AppIcon
 import dev.pschmitt.alles.ui.components.ItemMenu
 import dev.pschmitt.alles.ui.components.MenuEntry
 import dev.pschmitt.alles.ui.components.pressable
@@ -307,6 +309,20 @@ private fun BookmarkTile(
                 wide = false,
                 menu = entries,
                 onClick = onOpen,
+                leading =
+                    if (bookmark.kind != BookmarkKind.AndroidApp) null
+                    else {
+                        {
+                            AppIcon(bookmark.target, 36.dp) {
+                                Icon(
+                                    Icons.Rounded.Apps,
+                                    null,
+                                    tint = Alles.onSlot("sky"),
+                                    modifier = Modifier.size(30.dp),
+                                )
+                            }
+                        }
+                    },
             )
         }
         return
@@ -326,20 +342,25 @@ private fun BookmarkTile(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Box(
-                Modifier.size(30.dp)
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(Alles.Sky.copy(alpha = .15f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    if (bookmark.kind == BookmarkKind.Website) Icons.Rounded.OpenInNew
-                    else Icons.Rounded.Apps,
-                    null,
-                    Modifier.size(17.dp),
-                    tint = Alles.Sky,
-                )
+            val glyph: @Composable () -> Unit = {
+                Box(
+                    Modifier.size(30.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(Alles.Sky.copy(alpha = .15f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        if (bookmark.kind == BookmarkKind.Website) Icons.Rounded.OpenInNew
+                        else Icons.Rounded.Apps,
+                        null,
+                        Modifier.size(17.dp),
+                        tint = Alles.Sky,
+                    )
+                }
             }
+            if (bookmark.kind == BookmarkKind.AndroidApp)
+                AppIcon(bookmark.target, 30.dp) { glyph() }
+            else glyph()
             Text(bookmark.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (entries.isNotEmpty()) {
@@ -362,6 +383,8 @@ internal fun BookmarkEditor(
     onDismiss: () -> Unit,
     onSave: (Bookmark) -> Unit,
     onDelete: (() -> Unit)? = null,
+    /** Start with the app picker (a new app bookmark). */
+    pickApp: Boolean = false,
 ) {
     var name by rememberSaveable(bookmark.id) { mutableStateOf(bookmark.title) }
     var url by
@@ -375,10 +398,11 @@ internal fun BookmarkEditor(
             mutableStateOf(bookmark.target.takeIf { bookmark.kind == BookmarkKind.AndroidApp })
         }
     var appLabel by rememberSaveable(bookmark.id) { mutableStateOf(bookmark.target) }
-    var pickingApp by rememberSaveable(bookmark.id) { mutableStateOf(false) }
+    var pickingApp by rememberSaveable(bookmark.id) { mutableStateOf(pickApp) }
     if (pickingApp) {
         AppPicker(
-            onDismiss = { pickingApp = false },
+            // Backing out of the picker of a new app bookmark backs out of it altogether.
+            onDismiss = { if (pickApp && app == null) onDismiss() else pickingApp = false },
             onPick = { packageName, label ->
                 if (name.isBlank()) name = label.take(80)
                 app = packageName
@@ -421,7 +445,11 @@ internal fun BookmarkEditor(
                         enabled = !saving,
                     )
                 } else {
-                    Text(appLabel, style = MaterialTheme.typography.bodyMedium)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        app?.let { AppIcon(it, 32.dp) }
+                        Spacer(Modifier.size(10.dp))
+                        Text(appLabel, style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
                 Row {
                     TextButton(enabled = !saving, onClick = { pickingApp = true }) {
@@ -463,11 +491,16 @@ internal fun BookmarkEditor(
     )
 }
 
+/** An installed app the picker offers. */
+private data class InstalledApp(val packageName: String, val label: String)
+
+/** The apps with a launcher entry, with a search field and their own icons. */
 @Composable
 @Suppress("DEPRECATION") // The int overload also works on Android 10–12.
 private fun AppPicker(onDismiss: () -> Unit, onPick: (String, String) -> Unit) {
     val context = LocalContext.current
-    var apps by remember { mutableStateOf<List<Pair<String, String>>?>(null) }
+    var apps by remember { mutableStateOf<List<InstalledApp>?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(context) {
         apps =
             withContext(Dispatchers.IO) {
@@ -477,23 +510,78 @@ private fun AppPicker(onDismiss: () -> Unit, onPick: (String, String) -> Unit) {
                     .queryIntentActivities(intent, 0)
                     .filter { it.activityInfo.packageName != context.packageName }
                     .distinctBy { it.activityInfo.packageName }
-                    .map { it.activityInfo.packageName to it.loadLabel(manager).toString() }
-                    .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { app -> app.second })
+                    .map {
+                        InstalledApp(it.activityInfo.packageName, it.loadLabel(manager).toString())
+                    }
+                    .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { app -> app.label })
             }
     }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Choose app") },
         text = {
-            when (val available = apps) {
-                null -> Text("Loading apps…")
-                emptyList<Pair<String, String>>() -> Text("No apps available")
-                else ->
-                    LazyColumn(Modifier.heightIn(max = 320.dp)) {
-                        items(available, key = { it.first }) { (packageName, label) ->
-                            TextButton(onClick = { onPick(packageName, label) }) { Text(label) }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    query,
+                    { query = it.take(80) },
+                    placeholder = { Text("Search apps") },
+                    leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                    singleLine = true,
+                    keyboardOptions =
+                        KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                val terms = query.trim()
+                when (val available = apps) {
+                    null -> Text("Loading apps…")
+                    else -> {
+                        // By name or package (com.spotify…).
+                        val found =
+                            if (terms.isEmpty()) available
+                            else
+                                available.filter {
+                                    it.label.contains(terms, ignoreCase = true) ||
+                                        it.packageName.contains(terms, ignoreCase = true)
+                                }
+                        if (found.isEmpty())
+                            Text(
+                                if (available.isEmpty()) "No apps available"
+                                else "No app matches \"$terms\"",
+                                color = Alles.Muted,
+                            )
+                        LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                            items(found, key = { it.packageName }) { app ->
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier =
+                                        Modifier.fillMaxWidth()
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .pressable(
+                                                onClick = { onPick(app.packageName, app.label) },
+                                                label = app.label,
+                                            )
+                                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                                ) {
+                                    AppIcon(app.packageName, 36.dp) {
+                                        Icon(
+                                            Icons.Rounded.Apps,
+                                            null,
+                                            tint = Alles.Sky,
+                                            modifier = Modifier.size(36.dp),
+                                        )
+                                    }
+                                    Spacer(Modifier.size(12.dp))
+                                    Text(
+                                        app.label,
+                                        color = Alles.Text,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
                         }
                     }
+                }
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },

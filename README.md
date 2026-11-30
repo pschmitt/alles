@@ -28,7 +28,8 @@ when the network returns.
   as tiles, launcher shortcuts, and a Quick Settings tile. Press and hold a tile
   for supported [light and cover controls](docs/web.md#home-assistant-tile-controls).
 - **Bookmarks**: open websites and Android apps from Home, with the same
-  bookmarks and order across devices. [Web and admin](docs/web.md#bookmarks)
+  bookmarks and order across devices; app tiles show the app's own icon, and
+  the app picker searches installed apps. [Web and admin](docs/web.md#bookmarks)
 - **Tasks**: today's and overdue Todoist tasks, plus a shared Groceries
   checklist with sortable Todoist sections, suggestions from grocery history, and optional grocery-only access. The Tasks view lets you reorder and hide its sections. [Server](docs/server.md#shared-groceries)
 - **Chat with Hermes**: share, preview, and download original files up to 100 MiB.

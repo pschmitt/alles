@@ -101,6 +101,7 @@ import dev.pschmitt.alles.net.WeatherDetail
 import dev.pschmitt.alles.net.canWrite
 import dev.pschmitt.alles.net.dashboardItemOrder
 import dev.pschmitt.alles.net.tabInfo
+import dev.pschmitt.alles.ui.components.AppIcon
 import dev.pschmitt.alles.ui.components.Avatar
 import dev.pschmitt.alles.ui.components.CloseButton
 import dev.pschmitt.alles.ui.components.FoldChevron
@@ -343,6 +344,11 @@ fun TodayScreen(
                     }
             MiniTile(
                 glyph = glyph,
+                app =
+                    snap.bookmarks
+                        .find { it.id == card.id && it.kind == BookmarkKind.AndroidApp }
+                        ?.takeIf { card.kind == HomeCardKind.Bookmark }
+                        ?.target,
                 slot = if (shortcut?.isOn == true) "lime" else cardSlot,
                 filled = card.kind == HomeCardKind.Shortcut || card.kind == HomeCardKind.Bookmark,
                 label = snap.cardTitle(card) ?: "Tile",
@@ -425,12 +431,13 @@ fun TodayScreen(
                     snap.bookmarks
                         .find { it.id == card.id }
                         ?.let { bookmark ->
+                            val glyph =
+                                if (bookmark.kind == BookmarkKind.AndroidApp) Icons.Rounded.Apps
+                                else Icons.AutoMirrored.Rounded.OpenInNew
                             DashboardTile(
                                 title = bookmark.title,
                                 subtitle = null,
-                                glyph =
-                                    if (bookmark.kind == BookmarkKind.AndroidApp) Icons.Rounded.Apps
-                                    else Icons.AutoMirrored.Rounded.OpenInNew,
+                                glyph = glyph,
                                 slot = "sky",
                                 wide = false,
                                 menu = emptyList(),
@@ -438,6 +445,22 @@ fun TodayScreen(
                                     if (live) openBookmark(context, bookmark, onMessage)
                                 },
                                 compact = compact,
+                                // An app bookmark shows the app's own icon.
+                                leading =
+                                    if (bookmark.kind != BookmarkKind.AndroidApp) null
+                                    else {
+                                        {
+                                            val size = if (compact) 28.dp else 36.dp
+                                            AppIcon(bookmark.target, size) {
+                                                Icon(
+                                                    glyph,
+                                                    null,
+                                                    tint = Alles.onSlot("sky"),
+                                                    modifier = Modifier.size(size),
+                                                )
+                                            }
+                                        }
+                                    },
                             )
                         }
                 HomeCardKind.Person ->
@@ -1686,6 +1709,7 @@ private fun forecastTime(datetime: String, pattern: String): String =
 @Composable
 private fun MiniTile(
     glyph: ImageVector,
+    app: String? = null,
     slot: String,
     filled: Boolean,
     label: String,
@@ -1712,7 +1736,9 @@ private fun MiniTile(
                 .background(background)
                 .pressable(onClick = onClick, onLongClick = onLongClick, label = label),
     ) {
-        // Nothing but the icon on the tile, so it may be big.
-        Icon(glyph, null, tint = tint, modifier = Modifier.size(32.dp))
+        // Nothing but the icon on the tile, so it may be big; an app bookmark's is the app's.
+        if (app != null)
+            AppIcon(app, 40.dp) { Icon(glyph, null, tint = tint, modifier = Modifier.size(32.dp)) }
+        else Icon(glyph, null, tint = tint, modifier = Modifier.size(32.dp))
     }
 }

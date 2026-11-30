@@ -2823,7 +2823,7 @@ function homeAddSheet(section) {
     bookmark.disabled = (snapshot.bookmarks?.length ?? 0) >= 100;
     create.append(bookmark);
     if (snapshot.user.connectors.homeAssistant) {
-      const tile = addRow("bulb", "lime", "New Home Assistant tile", "A light, switch, scene or script", () => {
+      const tile = addRow("si:homeassistant", "lime", "New Home Assistant tile", "A light, switch, scene or script", () => {
         dialog.close();
         editTile({user: edit.user, admin: snapshot.user.admin, onSave: next => {
           section.cards.push({kind: "shortcut", id: next.id, visible: true});

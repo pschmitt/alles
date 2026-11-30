@@ -47,7 +47,6 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.GridView
-import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Remove
@@ -152,6 +151,7 @@ import dev.pschmitt.alles.net.canWrite
 import dev.pschmitt.alles.net.dashboardItemOrder
 import dev.pschmitt.alles.net.dashboardSections
 import dev.pschmitt.alles.net.defaultOverviewCards
+import dev.pschmitt.alles.ui.components.AppIcon
 import dev.pschmitt.alles.ui.components.CloseButton
 import dev.pschmitt.alles.ui.components.IconChoice
 import dev.pschmitt.alles.ui.components.TileEditorSheet
@@ -564,7 +564,8 @@ private data class SectionDrag(val id: String, val grab: Offset, val size: Size)
 private sealed interface Editing {
     data class EditBookmark(val bookmark: Bookmark) : Editing
 
-    data class NewBookmark(val section: String) : Editing
+    /** [app]: an app bookmark, starting with the app picker. */
+    data class NewBookmark(val section: String, val app: Boolean = false) : Editing
 
     data class EditTile(val tile: Tile) : Editing
 
@@ -1261,6 +1262,17 @@ internal fun HomeEditMode(
                 adding = null
                 editing = Editing.NewBookmark(section.id)
             },
+            onNewApp = {
+                adding = null
+                editing = Editing.NewBookmark(section.id, app = true)
+            },
+            appOf = { card ->
+                if (card.kind != HomeCardKind.Bookmark) null
+                else
+                    (current?.bookmarks ?: snapshot.bookmarks)
+                        .find { it.id == card.id && it.kind == BookmarkKind.AndroidApp }
+                        ?.target
+            },
             onNewTile = {
                 adding = null
                 editing = Editing.NewTile(section.id)
@@ -1371,6 +1383,7 @@ internal fun HomeEditMode(
             BookmarkEditor(
                 bookmark = Bookmark(UUID.randomUUID().toString(), "", BookmarkKind.Website, ""),
                 existing = false,
+                pickApp = target.app,
                 canEdit = online && current.bookmarks.size < 100,
                 saving = busy,
                 onDismiss = { editing = null },
@@ -2168,6 +2181,8 @@ private fun AddTileSheet(
     onDismiss: () -> Unit,
     onPick: (HomeLayoutCard) -> Unit,
     onNewBookmark: () -> Unit,
+    onNewApp: () -> Unit,
+    appOf: (HomeLayoutCard) -> String?,
     onNewTile: () -> Unit,
     onNewSensor: () -> Unit,
 ) {
@@ -2198,15 +2213,22 @@ private fun AddTileSheet(
                     Alles.Sky,
                     "New bookmark",
                     "A link to any web page",
-                    onNewBookmark,
+                    onClick = onNewBookmark,
+                )
+                AddTileRow(
+                    Icons.Rounded.Apps,
+                    Alles.Sky,
+                    "New app",
+                    "Opens an app on this phone",
+                    onClick = onNewApp,
                 )
                 if (hasTiles)
                     AddTileRow(
-                        Icons.Rounded.Lightbulb,
+                        iconFor("si:homeassistant"),
                         Alles.Lime,
                         "New Home Assistant tile",
                         "A light, switch, scene or script",
-                        onNewTile,
+                        onClick = onNewTile,
                     )
                 if (hasTiles)
                     AddTileRow(
@@ -2214,7 +2236,7 @@ private fun AddTileSheet(
                         Alles.Sun,
                         "New sensor tile",
                         "A reading with its history",
-                        onNewSensor,
+                        onClick = onNewSensor,
                     )
                 Spacer(Modifier.height(10.dp))
                 Box(Modifier.fillMaxWidth().height(1.dp).background(Alles.Outline))
@@ -2241,6 +2263,7 @@ private fun AddTileSheet(
                             HomeCardKind.Highlight -> "Highlight"
                             HomeCardKind.Sensor -> "Sensor"
                         },
+                        app = appOf(card),
                     ) {
                         onPick(card)
                     }
@@ -2257,6 +2280,7 @@ private fun AddTileRow(
     accent: Color,
     title: String,
     note: String,
+    app: String? = null,
     onClick: () -> Unit,
 ) {
     Row(
@@ -2274,7 +2298,8 @@ private fun AddTileRow(
                     .clip(RoundedCornerShape(14.dp))
                     .background(accent.copy(alpha = .16f)),
         ) {
-            Icon(icon, null, tint = accent)
+            if (app != null) AppIcon(app, 30.dp) { Icon(icon, null, tint = accent) }
+            else Icon(icon, null, tint = accent)
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {

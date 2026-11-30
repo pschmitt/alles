@@ -143,8 +143,11 @@ dropped; one that has is reopened in Todoist.
 On **Home**, choose **Edit**, then **Add tile** in a section and **New
 bookmark** to save a named website
 shortcut. A website link can also open its associated app when the device supports it. On Android,
-**Choose app** adds a shortcut to an installed app by name. App-only shortcuts
-appear on Android, and tapping one requires that app to be installed.
+**New app** (or **Choose app** in a bookmark) adds a shortcut to an installed
+app: search by name or package, each with its own icon, and the tile shows the
+app's icon too. App-only shortcuts appear on Android, and tapping one requires
+that app to be installed. **New Home Assistant tile** carries the Home
+Assistant logo.
 
 While editing Home, tap a bookmark to change or delete it and drag it to move
 it. Bookmarks and their places sync through your Alles profile. You can open saved
