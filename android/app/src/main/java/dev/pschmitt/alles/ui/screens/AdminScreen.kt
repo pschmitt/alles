@@ -885,8 +885,9 @@ private fun ServicesPanel(
                         label = if (expanded) "Hide the services" else "Show the services",
                     ),
         ) {
-            Icon(iconFor(glyph), null, tint = tint, modifier = Modifier.size(26.dp))
-            Spacer(Modifier.width(12.dp))
+            // Same column as the title's icon, the text under the title's text.
+            Icon(iconFor(glyph), null, tint = tint, modifier = Modifier.size(24.dp))
+            Spacer(Modifier.width(10.dp))
             Text(
                 summary,
                 color = Alles.Text,
@@ -917,7 +918,7 @@ private fun ServicesPanel(
                                     "degraded" -> Alles.Sun
                                     else -> Alles.Coral
                                 },
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.padding(horizontal = 2.dp).size(20.dp),
                         )
                         Spacer(Modifier.width(10.dp))
                         Text(
