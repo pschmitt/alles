@@ -1154,9 +1154,11 @@ video::cue { font: 500 clamp(1rem, 2.6vw, 1.6rem)/1.35 var(--body); color: #fff;
 :is(.shortcut, .tile).is-mini, .is-mini > :is(.shortcut, .tile) { flex-direction: row !important; align-items: center !important; justify-content: center !important; padding: 0 !important; gap: 0 !important; }
 :is(.shortcut, .tile).is-mini > :not(.glyph):not(svg.icon), .is-mini > :is(.shortcut, .tile) > :not(.glyph):not(svg.icon) { display: none !important; }
 .home-edit-card.is-mini .home-edit-card-note { display: none; }
-/* Mini tiles show nothing but the icon, so it may be big. */
-:is(.shortcut, .tile).is-mini .glyph, .is-mini > :is(.shortcut, .tile) .glyph { width: 3.25rem; height: 3.25rem; border-radius: 1.1rem; }
-:is(.shortcut, .tile).is-mini svg.icon, .is-mini > :is(.shortcut, .tile) svg.icon { width: 1.9rem; height: 1.9rem; }
+/* Mini tiles keep their tile's own look and show just a big icon, without the chip (as on Android). */
+:is(.shortcut, .tile).is-mini .glyph, .is-mini > :is(.shortcut, .tile) .glyph { width: auto; height: auto; background: none; }
+:is(.shortcut, .tile).is-mini[data-on="true"], .is-mini > .shortcut[data-on="true"] { background: var(--accent); }
+:is(.shortcut, .tile).is-mini[data-on="true"] .glyph, .is-mini > .shortcut[data-on="true"] .glyph { color: var(--ink); }
+:is(.shortcut, .tile).is-mini svg.icon, .is-mini > :is(.shortcut, .tile) svg.icon { width: 2rem; height: 2rem; }
 
 /* ---------- Editing Home in place ---------- */
 .today-toolbar-end { display: flex; align-items: center; gap: .75rem; }

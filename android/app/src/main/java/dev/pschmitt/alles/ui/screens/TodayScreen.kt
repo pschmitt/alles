@@ -1,5 +1,7 @@
 package dev.pschmitt.alles.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -327,10 +329,19 @@ fun TodayScreen(
         val snap = snapshot ?: return
         val compact = size != TileSize.Regular
         if (size == TileSize.Mini) {
-            val (glyph, slot) = snap.cardGlyph(card)
+            val (glyph, cardSlot) = snap.cardGlyph(card)
+            // As in its larger size: shortcuts (lime while on) and bookmarks are filled with
+            // their color, the rest are surface tiles with a colored icon.
+            val shortcut =
+                snap.shortcuts
+                    .find { it.id == card.id }
+                    .takeIf {
+                        card.kind == HomeCardKind.Shortcut
+                    }
             MiniTile(
                 glyph = glyph,
-                slot = slot,
+                slot = if (shortcut?.isOn == true) "lime" else cardSlot,
+                filled = card.kind == HomeCardKind.Shortcut || card.kind == HomeCardKind.Bookmark,
                 label = snap.cardTitle(card) ?: "Tile",
                 onClick =
                     if (!live) ({})
@@ -1648,27 +1659,32 @@ private fun forecastTime(datetime: String, pattern: String): String =
 private fun MiniTile(
     glyph: ImageVector,
     slot: String,
+    filled: Boolean,
     label: String,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
 ) {
+    val background by
+        animateColorAsState(
+            if (filled) Alles.slot(slot) else Alles.Surface,
+            tween(300),
+            label = "Mini tile color",
+        )
+    val tint =
+        when {
+            filled -> Alles.onSlot(slot)
+            slot == "surface" -> Alles.TextSoft
+            else -> Alles.slot(slot)
+        }
     Box(
         contentAlignment = Alignment.Center,
         modifier =
             Modifier.fillMaxSize()
-                .clip(RoundedCornerShape(20.dp))
-                .background(Alles.Surface)
+                .clip(RoundedCornerShape(22.dp))
+                .background(background)
                 .pressable(onClick = onClick, onLongClick = onLongClick, label = label),
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier =
-                Modifier.size(52.dp)
-                    .clip(RoundedCornerShape(17.dp))
-                    .background(Alles.slot(slot).copy(alpha = 0.18f)),
-        ) {
-            // Nothing but the icon on the tile, so it may be big.
-            Icon(glyph, null, tint = Alles.slot(slot), modifier = Modifier.size(30.dp))
-        }
+        // Nothing but the icon on the tile, so it may be big.
+        Icon(glyph, null, tint = tint, modifier = Modifier.size(32.dp))
     }
 }
