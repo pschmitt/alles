@@ -251,14 +251,18 @@ internal fun Snapshot.normalizeHomeLayout(
 ): List<HomeLayoutSection> {
     // The greeting card is gone (its summary cost tokens for nothing): drop it and its
     // section, as on the web. Next up is a tile now, wide in a section of its own.
+    fun HomeLayoutCard.isGreeting() =
+        kind == HomeCardKind.Overview && id == OverviewCard.Briefing.id
     val tiled =
         sections
-            .filter { it.kind != HomeSectionKind.Briefing || it.cards.isNotEmpty() }
+            // A section that held only the greeting (stored as one since tiles came) goes too.
+            .filter { section ->
+                section.cards.any { !it.isGreeting() } ||
+                    (section.kind != HomeSectionKind.Briefing &&
+                        section.cards.none { it.isGreeting() })
+            }
             .map { section ->
-                val cards =
-                    section.cards.filterNot {
-                        it.kind == HomeCardKind.Overview && it.id == OverviewCard.Briefing.id
-                    }
+                val cards = section.cards.filterNot { it.isGreeting() }
                 when (section.kind) {
                     HomeSectionKind.Briefing ->
                         section.copy(kind = HomeSectionKind.Cards, cards = cards)
@@ -946,37 +950,8 @@ internal fun HomeEditMode(
                     .padding(horizontal = 16.dp)
                     .padding(bottom = 140.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
-                ) {
-                    Text(
-                        snapshot.briefing.dateLabel,
-                        color = Alles.Muted,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.weight(1f),
-                    )
-                    SaveStatusLabel(status) { saveLayout() }
-                    IconButton(onClick = { step(back = true) }, enabled = past.isNotEmpty()) {
-                        Icon(Icons.AutoMirrored.Rounded.Undo, "Undo", tint = Alles.TextSoft)
-                    }
-                    IconButton(onClick = { step(back = false) }, enabled = future.isNotEmpty()) {
-                        Icon(Icons.AutoMirrored.Rounded.Redo, "Redo", tint = Alles.TextSoft)
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    TextButton(
-                        onClick = ::finish,
-                        colors =
-                            ButtonDefaults.textButtonColors(
-                                containerColor = Alles.Lime,
-                                contentColor = Alles.Ink,
-                            ),
-                    ) {
-                        Icon(Icons.Rounded.Check, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Done")
-                    }
-                }
+                // Room for the header, which stays at the top while the sections scroll.
+                Spacer(Modifier.height(64.dp))
                 Text(
                     "Hold a tile to move it, or drag a section by its handle. Tap a tile to change it.",
                     color = Alles.Muted,
@@ -1151,6 +1126,42 @@ internal fun HomeEditMode(
                         maxLines = 1,
                     )
                 }
+            }
+        }
+        // Sticky: undo, redo and Done never scroll away.
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier =
+                Modifier.fillMaxWidth()
+                    .background(Alles.Ink)
+                    .padding(horizontal = 16.dp)
+                    .padding(top = 8.dp, bottom = 8.dp),
+        ) {
+            Text(
+                "Edit Home",
+                color = Alles.Text,
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.weight(1f),
+            )
+            SaveStatusLabel(status) { saveLayout() }
+            IconButton(onClick = { step(back = true) }, enabled = past.isNotEmpty()) {
+                Icon(Icons.AutoMirrored.Rounded.Undo, "Undo", tint = Alles.TextSoft)
+            }
+            IconButton(onClick = { step(back = false) }, enabled = future.isNotEmpty()) {
+                Icon(Icons.AutoMirrored.Rounded.Redo, "Redo", tint = Alles.TextSoft)
+            }
+            Spacer(Modifier.width(10.dp))
+            TextButton(
+                onClick = ::finish,
+                colors =
+                    ButtonDefaults.textButtonColors(
+                        containerColor = Alles.Lime,
+                        contentColor = Alles.Ink,
+                    ),
+            ) {
+                Icon(Icons.Rounded.Check, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Done")
             }
         }
     }

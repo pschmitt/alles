@@ -268,7 +268,7 @@ class MediaDownloads(private val context: Context, private val scope: CoroutineS
                             503,
                             504 -> throw Retryable("The media server didn't answer.")
                             404 -> throw Retryable("The download link expired.")
-                            else -> throw ApiException(response.code, response.body.string())
+                            else -> throw ApiException.from(response.code, response.body.string())
                         }
                     val body = response.body
                     val start = if (append) have else 0L

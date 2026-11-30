@@ -119,7 +119,24 @@ fun TaskDetailSheet(
         } catch (e: CancellationException) {
             throw e
         } catch (e: ApiException) {
-            if (e.code == 404) missing = true else onMessage(e.message ?: "Couldn't load the task")
+            when {
+                e.code == 404 -> missing = true
+                // A restarting server is like being offline: the saved copy, locked.
+                e.serverDown -> {
+                    offline = true
+                    detail = cached?.let {
+                        TaskDetail(
+                            it.id,
+                            it.content,
+                            it.description,
+                            it.priority,
+                            it.due,
+                            it.labels,
+                        )
+                    }
+                }
+                else -> onMessage(e.message ?: "Couldn't load the task")
+            }
         } catch (_: java.io.IOException) {
             offline = true
             detail = cached?.let {
@@ -161,6 +178,11 @@ fun TaskDetailSheet(
                 missing ->
                     Text(
                         "This task is gone: it was completed or deleted in Todoist.",
+                        color = Alles.Muted,
+                    )
+                current == null && offline ->
+                    Text(
+                        "This task can't be loaded right now: the server is unreachable.",
                         color = Alles.Muted,
                     )
                 current == null -> Text("Loading…", color = Alles.Muted)

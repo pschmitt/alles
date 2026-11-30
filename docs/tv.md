@@ -27,9 +27,10 @@ keeps the last answer for offline use.
 ## Details and downloads
 
 Android saves original videos in app-private storage. **On this device**
-shows them as posters with their size: the poster plays the saved copy, the
-title opens the same info sheet as everywhere else (with **Delete
-download**); offline, the sheet shows what the saved copy knows. When a local
+shows them as small posters with a check badge and their size: the poster
+plays the saved copy, the title opens the same info sheet as everywhere else
+(with **Delete download**), and holding one offers Play, Details and
+**Delete download**; offline, the sheet shows what the saved copy knows. When a local
 original is available, the player opens it first. Info sheets slide up from
 the bottom on phones, on Android and the web.
 

@@ -403,7 +403,10 @@ async function api(path, {method = "GET", body, signal, onUpload} = {}) {
   setServerDown([502, 503, 504].includes(response.status));
   if (!response.ok) {
     const detail = await response.json().catch(() => ({}));
-    throw Object.assign(new Error(detail.message || `Request failed (${response.status})`), {status: response.status});
+    const fallback = [502, 503, 504].includes(response.status)
+      ? "The server is restarting or unreachable. Try again in a moment."
+      : `Request failed (${response.status})`;
+    throw Object.assign(new Error(detail.message || fallback), {status: response.status});
   }
   return response;
 }
@@ -885,8 +888,11 @@ function renderToday(content) {
   if (homeEdit && homeEdit.user !== username) homeEdit = null;
 
   const toolbar = node("div", null, "today-toolbar");
-  toolbar.append(node("time", briefing.dateLabel));
+  // Editing: a title instead of the date, and the bar stays below the top bar.
+  toolbar.append(homeEdit ? node("h2", "Edit Home", "today-toolbar-title") : node("time", briefing.dateLabel));
   if (homeEdit) {
+    toolbar.classList.add("is-editing");
+    toolbar.style.top = `${document.querySelector(".topbar")?.offsetHeight ?? 0}px`;
     const end = node("div", null, "today-toolbar-end");
     end.append(homeEditStatus(), homeHistoryButtons(), button("Done", stopHomeEdit, "button primary", "check"));
     toolbar.append(end);
@@ -1682,10 +1688,12 @@ function effectiveHomeLayout() {
 function normalizeHomeLayout(sections) {
   // The greeting card is gone (its summary cost tokens for nothing): drop it
   // and its section; saving the layout stores the result.
+  const greeting = card => card.kind === "overview" && card.id === "briefing";
   sections = sections
-    .filter(section => section.kind !== "briefing" || section.cards.length)
+    // A section that held only the greeting (stored as one since tiles came) goes too.
+    .filter(section => section.cards.some(card => !greeting(card)) || (section.kind !== "briefing" && !section.cards.some(greeting)))
     .map(section => ({...section, kind: section.kind === "briefing" ? "cards" : section.kind,
-      cards: section.cards.filter(card => !(card.kind === "overview" && card.id === "briefing"))}));
+      cards: section.cards.filter(card => !greeting(card))}));
   // Next up is a tile now, wide in a section of its own.
   if (sections.some(section => section.kind === "nextUp")) {
     sections = sections.map(section => section.kind === "nextUp"

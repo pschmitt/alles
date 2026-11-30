@@ -54,6 +54,24 @@ class ApiException(val code: Int, message: String) : IOException(message) {
     /** The proxy answered for a server that is restarting or down. */
     val serverDown: Boolean
         get() = code in 502..504
+
+    companion object {
+        /**
+         * An error from a response body: the server's JSON as it is, but never a proxy's HTML page
+         * (it answers for a server that is restarting) as a message.
+         */
+        fun from(code: Int, body: String): ApiException {
+            val friendly =
+                when {
+                    code in 502..504 ->
+                        "The server is restarting or unreachable. Try again in a moment."
+                    body.trimStart().startsWith("<") ->
+                        "The server sent an unexpected answer ($code). Try again in a moment."
+                    else -> null
+                }
+            return ApiException(code, friendly ?: body.take(300))
+        }
+    }
 }
 
 /** Result of a conditional snapshot fetch. */
@@ -114,7 +132,7 @@ class AllesApi(private val session: SessionStore) {
     private suspend fun body(request: Request): String =
         execute(request).use { response ->
             val text = withContext(Dispatchers.IO) { response.body.string() }
-            if (!response.isSuccessful) throw ApiException(response.code, text.take(300))
+            if (!response.isSuccessful) throw ApiException.from(response.code, text)
             text
         }
 
@@ -540,7 +558,7 @@ class AllesApi(private val session: SessionStore) {
                                 val error =
                                     when {
                                         response != null && !response.isSuccessful ->
-                                            ApiException(
+                                            ApiException.from(
                                                 response.code,
                                                 runCatching { response.peekBody(1024).string() }
                                                     .getOrNull()

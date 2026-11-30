@@ -31,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -511,19 +512,40 @@ fun TvScreen(
                             remember(entry.id, downloadChanges) {
                                 downloads.size(MediaDownloads.Key(libraryKey, entry.id))
                             }
+                        var menu by remember { mutableStateOf(false) }
+                        val key = MediaDownloads.Key(libraryKey, entry.id)
+                        fun play() =
+                            context.startActivity(
+                                PlayerActivity.intent(context, entry.id, entry.title, null, "")
+                            )
+                        // Hold for Play, Details and Delete download.
+                        ItemMenu(
+                            menu,
+                            { menu = false },
+                            entry.title,
+                            listOf(
+                                MenuEntry("Play", Icons.Rounded.PlayArrow) { play() },
+                                MenuEntry("Details", Icons.Rounded.Search) {
+                                    selectedDetail = "items/${entry.id}"
+                                },
+                                MenuEntry("Delete download", Icons.Rounded.Delete, danger = true) {
+                                    if (!downloads.delete(key))
+                                        onMessage("Couldn't delete the download.")
+                                },
+                            ),
+                        )
                         MediaCardLayout(
                             title = entry.title,
                             subtitle = size?.let { formatBytes(it) } ?: "Downloaded",
                             image = entry.poster ?: known[entry.id]?.let { it.poster ?: it.thumb },
                             wide = false,
                             artworkLabel = "Play ${entry.title}",
-                            onArtwork = {
-                                context.startActivity(
-                                    PlayerActivity.intent(context, entry.id, entry.title, null, "")
-                                )
-                            },
+                            onArtwork = ::play,
                             onDetails = { selectedDetail = "items/${entry.id}" },
-                            modifier = Modifier.width(120.dp),
+                            // Smaller than the other rows: these are a shelf, not a feed.
+                            modifier = Modifier.width(88.dp),
+                            onMenu = { menu = true },
+                            downloaded = true,
                         )
                     }
                 }
@@ -1247,6 +1269,8 @@ internal fun MediaCardLayout(
     onMenu: (() -> Unit)? = null,
     progress: Double? = null,
     privateArtwork: Boolean = false,
+    /** A small check in the corner: the original is on this device. */
+    downloaded: Boolean = false,
 ) {
     Column(
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -1268,6 +1292,24 @@ internal fun MediaCardLayout(
                 title,
                 privateArtwork = privateArtwork,
             )
+            if (downloaded) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier =
+                        Modifier.align(Alignment.TopEnd)
+                            .padding(6.dp)
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(Alles.Lime),
+                ) {
+                    Icon(
+                        Icons.Rounded.DownloadDone,
+                        contentDescription = "Downloaded",
+                        tint = Alles.Ink,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+            }
             progress
                 ?.takeIf { it > 0 }
                 ?.let {

@@ -1540,3 +1540,7 @@ button.sensor-tile { border: 0; text-align: left; font: inherit; cursor: pointer
 .size-picker-grid button.is-preview { background: color-mix(in srgb, var(--lime) 16%, var(--ink)); }
 .size-picker output { font: 700 1.1rem/1 var(--display); color: var(--text); }
 @media (min-width: 561px) { .size-dialog { width: min(100% - 1.5rem, 22rem); } }
+
+/* The Home editor's bar (Edit Home, undo, redo, Done) stays put while sections scroll. */
+.today-toolbar.is-editing { position: sticky; z-index: 15; margin: 0 calc(var(--gutter) * -1); padding: .6rem var(--gutter); background: var(--ink); border-bottom: 1px solid var(--outline); }
+.today-toolbar-title { margin: 0; font: 800 1.35rem/1.1 var(--display); letter-spacing: -.02em; }
