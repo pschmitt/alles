@@ -4,6 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/pschmitt/alles/actions/workflows/build.yaml"><img src="https://github.com/pschmitt/alles/actions/workflows/build.yaml/badge.svg?branch=main" alt="Build"></a>
+  <a href="https://build.brkn.lol/badge/alles"><img src="https://build.brkn.lol/badge/alles.svg" alt="circus"></a>
 </p>
 
 <h1 align="center">alles</h1>
