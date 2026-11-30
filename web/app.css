@@ -1131,11 +1131,16 @@ video::cue { font: 500 clamp(1rem, 2.6vw, 1.6rem)/1.35 var(--body); color: #fff;
   display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 5.1rem), 1fr));
   grid-auto-rows: 4.5rem; gap: .75rem;
 }
-/* In grid units: mini one, small two across, large two across and two down, wide the whole row. */
+/* In grid units: mini one, small two across, large two across and two down, wide twice as wide. */
 :is(.home-layout-cards, .home-edit-cards) > * { grid-column: span 2; grid-row: span 2; min-height: 0; height: 100%; }
 :is(.home-layout-cards, .home-edit-cards) > .is-compact { grid-row: span 1; }
-/* Wide means the whole row, on a phone and on a wide screen alike. */
-:is(.home-layout-cards, .home-edit-cards) > .is-wide { grid-column: 1 / -1; }
+/* Wide is twice the width, four units; a grid too narrow for four (a phone)
+   gives it the whole row, as the Android app's four columns do. */
+:is(.home-layout-cards, .home-edit-cards) > .is-wide { grid-column: span 4; }
+:has(> :is(.home-layout-cards, .home-edit-cards)) { container-type: inline-size; }
+@container (max-width: 23rem) {
+  :is(.home-layout-cards, .home-edit-cards) > .is-wide { grid-column: 1 / -1; }
+}
 :is(.home-layout-cards, .home-edit-cards) > .is-mini { grid-column: span 1; }
 /* Mini: just the icon, centred. */
 :is(.shortcut, .tile).is-mini, .is-mini > :is(.shortcut, .tile) { flex-direction: row !important; align-items: center !important; justify-content: center !important; padding: 0 !important; gap: 0 !important; }
