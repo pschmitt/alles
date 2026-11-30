@@ -222,6 +222,7 @@ fun TodayScreen(
             api = api,
             onDismiss = { tileEditing = null },
             homeSize = placed?.let { (section, card) -> card.spanIn(section) },
+            haIconOf = { id -> snapshot?.shortcuts?.find { it.id == id }?.state?.icon },
             onHomeSize = { resize = it },
             onSave = { next ->
                 scope.launch {
@@ -424,7 +425,11 @@ fun TodayScreen(
                                 compact = compact,
                                 icon = {
                                     Icon(
-                                        entityGlyph(entity.entityId, entity.deviceClass),
+                                        entityGlyph(
+                                            entity.entityId,
+                                            entity.deviceClass,
+                                            entity.icon,
+                                        ),
                                         null,
                                         tint = Alles.Sun,
                                     )
@@ -833,7 +838,7 @@ private fun TodayShortcut(
         shortcut,
         queued = shortcut.id in state.pendingShortcutIds,
         wide = wide,
-        menu = listOf(MenuEntry("Run", iconFor(shortcut.icon), onClick = run)),
+        menu = listOf(MenuEntry("Run", iconFor(shortcut.displayIcon), onClick = run)),
         onClick = run,
         onLongClick = { openControls(shortcut.id) },
         compact = compact,

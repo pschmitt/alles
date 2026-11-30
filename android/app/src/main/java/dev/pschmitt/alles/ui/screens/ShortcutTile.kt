@@ -66,7 +66,7 @@ internal fun ShortcutTile(
     DashboardTile(
         shortcut.title,
         subtitle,
-        iconFor(shortcut.icon),
+        iconFor(shortcut.displayIcon),
         slot,
         wide,
         menu,

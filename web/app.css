@@ -1544,3 +1544,10 @@ button.sensor-tile { border: 0; text-align: left; font: inherit; cursor: pointer
 /* The Home editor's bar (Edit Home, undo, redo, Done) stays put while sections scroll. */
 .today-toolbar.is-editing { position: sticky; z-index: 15; margin: 0 calc(var(--gutter) * -1); padding: .6rem var(--gutter); background: var(--ink); border-bottom: 1px solid var(--outline); }
 .today-toolbar-title { margin: 0; font: 800 1.35rem/1.1 var(--display); letter-spacing: -.02em; }
+
+/* Home Assistant icons are filled shapes. */
+svg.icon.mdi { fill: currentColor; stroke: none; }
+.icon-search { width: 100%; min-height: 2.6rem; margin: .5rem 0 .25rem; padding: .5rem .9rem; border: 1px solid var(--outline); border-radius: var(--radius-s); background: var(--ink); color: var(--text); outline: none; }
+.icon-search:focus { border-color: var(--lime); }
+.icon-choice.is-auto { position: relative; }
+.icon-choice.is-auto::after { content: "HA"; position: absolute; right: .15rem; bottom: .1rem; font-size: .55rem; font-weight: 800; color: var(--muted); }

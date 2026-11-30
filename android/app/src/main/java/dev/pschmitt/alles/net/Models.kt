@@ -440,6 +440,10 @@ data class Shortcut(
     val isOn: Boolean
         get() = state?.state == "on"
 
+    /** Its icon: its own, or for `auto` its entity's icon in Home Assistant. */
+    val displayIcon: String
+        get() = if (icon == "auto") state?.icon ?: "bulb" else icon
+
     fun toTile(): Tile? = action?.let {
         Tile(id, title, subtitle, icon, color, pinned, stateEntity, it)
     }
@@ -461,6 +465,8 @@ data class EntityState(
     val friendlyName: String? = null,
     val unit: String? = null,
     val attributes: JsonObject? = null,
+    /** Home Assistant's icon for it (`mdi:lightbulb`). */
+    val icon: String? = null,
 ) {
     val deviceClass: String?
         get() = (attributes?.get("device_class") as? JsonPrimitive)?.contentOrNull
@@ -475,6 +481,7 @@ data class EntityView(
     val state: String,
     val unit: String? = null,
     val deviceClass: String? = null,
+    val icon: String? = null,
     val toggle: Boolean = false,
     val on: Boolean = false,
     val controls: List<TileControl> = emptyList(),

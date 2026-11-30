@@ -1001,10 +1001,14 @@ fn validate_tiles(tiles: &[Tile], current: &[Tile], admin: bool) -> ApiResult<()
         {
             return bad("A subtitle can have up to 120 characters.".into());
         }
+        // An app icon (`bulb`), `auto` (Home Assistant's icon for the entity)
+        // or any Material Design Icon Home Assistant knows (`mdi:ceiling-light`).
+        let mdi = tile.icon.strip_prefix("mdi:");
         if tile.icon.is_empty()
-            || tile.icon.len() > 32
-            || !tile
-                .icon
+            || tile.icon.len() > 64
+            || mdi.is_some_and(|name| crate::icons::path(name).is_none())
+            || !mdi
+                .unwrap_or(&tile.icon)
                 .bytes()
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
         {

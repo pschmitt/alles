@@ -45,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -371,6 +372,8 @@ internal fun TileEditorSheet(
     homeSize: TileSpan? = null,
     /** Called before [onSave] when the size changed. */
     onHomeSize: (TileSpan) -> Unit = {},
+    /** Home Assistant's icon for a tile's entity, to preview the `auto` icon. */
+    haIconOf: (String) -> String? = { null },
 ) {
     var size by remember { mutableStateOf(homeSize) }
     val locked =
@@ -386,7 +389,18 @@ internal fun TileEditorSheet(
     var data by remember {
         mutableStateOf(tile?.action?.get("data")?.toString()?.takeUnless { it == "null" } ?: "{}")
     }
-    var iconName by remember { mutableStateOf(tile?.icon ?: "bulb") }
+    // New tiles show Home Assistant's icon for their entity.
+    var iconName by remember { mutableStateOf(tile?.icon ?: "auto") }
+    var iconQuery by remember { mutableStateOf("") }
+    val foundIcons by
+        produceState(emptyList<String>(), iconQuery) {
+            value =
+                if (iconQuery.isBlank()) emptyList()
+                else {
+                    kotlinx.coroutines.delay(200)
+                    runCatching { api.mdiSearch(iconQuery.trim()) }.getOrDefault(emptyList())
+                }
+        }
     var color by remember { mutableStateOf(tile?.color ?: "lime") }
     var pinned by remember { mutableStateOf(tile?.pinned ?: false) }
     var query by remember { mutableStateOf("") }
@@ -580,7 +594,15 @@ internal fun TileEditorSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                tileIcons.forEach { name ->
+                // Home Assistant's own icon first, the app's icons, then the search's.
+                val haIcon = tile?.id?.let { haIconOf(it) } ?: "mdi:home-assistant"
+                val names =
+                    (listOf("auto") +
+                            tileIcons +
+                            listOfNotNull(iconName.takeIf { it.startsWith("mdi:") }) +
+                            foundIcons.take(60))
+                        .distinct()
+                names.forEach { name ->
                     val selected = name == iconName
                     Box(
                         contentAlignment = Alignment.Center,
@@ -598,10 +620,15 @@ internal fun TileEditorSheet(
                                     if (selected) Alles.Lime.copy(alpha = 0.14f)
                                     else Color.Transparent
                                 )
-                                .pressable(onClick = { iconName = name }, label = name),
+                                .pressable(
+                                    onClick = { iconName = name },
+                                    label =
+                                        if (name == "auto") "Home Assistant's icon"
+                                        else name.removePrefix("mdi:"),
+                                ),
                     ) {
                         Icon(
-                            iconFor(name),
+                            iconFor(if (name == "auto") haIcon else name),
                             name,
                             tint = if (selected) Alles.Lime else Alles.TextSoft,
                             modifier = Modifier.size(22.dp),
@@ -609,6 +636,15 @@ internal fun TileEditorSheet(
                     }
                 }
             }
+            OutlinedTextField(
+                iconQuery,
+                { iconQuery = it.take(40) },
+                placeholder = { Text("Search Home Assistant's icons") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                colors = allesFieldColors(),
+                modifier = Modifier.fillMaxWidth(),
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 tileColors.forEach { name ->
                     val selected = name == color

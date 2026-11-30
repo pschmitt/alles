@@ -37,6 +37,8 @@ pub struct EntityView {
     state: String,
     unit: Option<String>,
     device_class: Option<String>,
+    /// Home Assistant's icon for it (`mdi:lightbulb`).
+    icon: Option<String>,
     /// The on/off switch applies.
     toggle: bool,
     on: bool,
@@ -57,6 +59,7 @@ impl EntityView {
                 .get("device_class")
                 .and_then(Value::as_str)
                 .map(str::to_owned),
+            icon: entity.icon.clone(),
             toggle: entity.toggleable(),
             on: entity.is_on(),
             controls: entity.entity_controls(),

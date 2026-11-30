@@ -477,6 +477,16 @@ class AllesApi(private val session: SessionStore) {
 
     suspend fun weather(): WeatherDetail = get("/api/v1/weather")
 
+    /** Material Design Icons' paths by name (`mdi:lightbulb`), for [MdiIcons]. */
+    suspend fun mdiPaths(names: List<String>): Map<String, String> =
+        get(
+            "/api/v1/icons/mdi?names=${java.net.URLEncoder.encode(names.joinToString(","), "UTF-8")}"
+        )
+
+    /** Icon names for the icon picker's search. */
+    suspend fun mdiSearch(query: String): List<String> =
+        get("/api/v1/icons/mdi/search?q=${java.net.URLEncoder.encode(query, "UTF-8")}")
+
     /** Actionable entities (the search tile) or sensors (the sensor picker). */
     suspend fun haEntities(query: String, kind: String = "actionable"): List<EntityView> =
         get("/api/v1/ha/entities?kind=$kind&q=${java.net.URLEncoder.encode(query, "UTF-8")}")

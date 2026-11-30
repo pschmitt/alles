@@ -98,10 +98,47 @@ function icon(name) {
   svg.setAttribute("class", "icon");
   svg.setAttribute("aria-hidden", "true");
   const path = document.createElementNS(svgNs, "path");
-  path.setAttribute("d", icons[iconAliases[name] ?? name] ?? icons.bolt);
+  if (typeof name === "string" && name.startsWith("mdi:")) {
+    // Home Assistant's icons are filled shapes, fetched from the server once.
+    svg.classList.add("mdi");
+    svg.dataset.mdi = name;
+    const known = mdiPaths.get(name);
+    if (known) path.setAttribute("d", known);
+    else loadMdi(name);
+  } else {
+    path.setAttribute("d", icons[iconAliases[name] ?? name] ?? icons.bolt);
+  }
   svg.append(path);
   return svg;
 }
+
+/* Material Design Icons by name (`mdi:lightbulb`), as Home Assistant uses them:
+   loaded in batches and kept for the session and the next ones. */
+const mdiPaths = new Map((() => {
+  try { return Object.entries(JSON.parse(localStorage.getItem("alles.mdi") ?? "{}")); } catch { return []; }
+})());
+const mdiWanted = new Set();
+let mdiTimer;
+function loadMdi(name) {
+  mdiWanted.add(name);
+  clearTimeout(mdiTimer);
+  mdiTimer = setTimeout(async () => {
+    const names = [...mdiWanted].slice(0, 200);
+    names.forEach(n => mdiWanted.delete(n));
+    try {
+      const found = await (await fetch(`/api/v1/icons/mdi?names=${encodeURIComponent(names.join(","))}`)).json();
+      for (const [key, d] of Object.entries(found)) mdiPaths.set(key, d);
+      try { localStorage.setItem("alles.mdi", JSON.stringify(Object.fromEntries([...mdiPaths].slice(-400)))); } catch { /* full or blocked */ }
+      for (const svg of document.querySelectorAll("svg[data-mdi]")) {
+        const d = mdiPaths.get(svg.dataset.mdi);
+        if (d) svg.querySelector("path")?.setAttribute("d", d);
+      }
+    } catch { /* offline: the shapes stay empty until the next render */ }
+  }, 30);
+}
+
+/** A tile's icon: its own, or for `auto` its entity's icon in Home Assistant. */
+const tileIcon = shortcut => shortcut.icon === "auto" ? shortcut.state?.icon || "bulb" : shortcut.icon;
 
 /* ---------- Small helpers ---------- */
 const button = (label, action, className = "button", iconName) => {
@@ -958,7 +995,7 @@ function renderToday(content) {
       const chip = button(shortcut.title, () => {
         chip.classList.add("queued");
         enqueue("run_shortcut", {shortcutId: shortcut.id});
-      }, "chip-button", shortcut.icon);
+      }, "chip-button", tileIcon(shortcut));
       chip.dataset.slot = shortcut.color;
       chip.classList.toggle("queued", queuedShortcuts.has(shortcut.id));
       attachTileControls(chip, shortcut);
@@ -1142,6 +1179,7 @@ const sensorName = entity => entity?.friendlyName || entity?.name;
 
 /** An entity's glyph from its domain and device class. */
 function sensorIcon(entity) {
+  if (entity?.icon) return entity.icon;
   const kind = entity?.attributes?.device_class ?? entity?.deviceClass;
   const domain = (entity?.entityId ?? "").split(".")[0];
   return {temperature: "thermometer", humidity: "cloud", power: "bolt", energy: "bolt", battery: "bolt",
@@ -2664,7 +2702,7 @@ function homeShortcutTile(shortcut, queued) {
   tileButton.type = "button";
   tileButton.dataset.slot = shortcut.color;
   const glyph = node("span", null, "glyph");
-  glyph.append(icon(shortcut.icon));
+  glyph.append(icon(tileIcon(shortcut)));
   const text = node("span");
   text.append(node("span", shortcut.title, "title"));
   if (shortcut.subtitle) text.append(node("span", shortcut.subtitle, "subtitle"));
@@ -2755,7 +2793,7 @@ function showTileControls(shortcut, trigger, options = {}) {
   // Head: the tile itself, its state and, for toggles, a power switch.
   const head = node("div", null, "tile-controls-head");
   const glyph = node("span", null, "glyph");
-  glyph.append(icon(shortcut.icon));
+  glyph.append(icon(tileIcon(shortcut)));
   const heading = node("div", null, "tile-controls-heading");
   const title = node("h2", shortcut.title);
   title.id = "tile-controls-title";
@@ -6181,7 +6219,7 @@ function homeEditor({user, tiles, admin, onSaved}) {
       open.type = "button";
       open.setAttribute("aria-label", `Edit ${item.title}`);
       const glyph = node("span", null, "glyph");
-      glyph.append(icon(item.icon));
+      glyph.append(icon(tileIcon(item)));
       const text = node("span");
       text.append(node("span", item.title, "title"), node("span", describeAction(item.action), "subtitle"));
       open.append(glyph, text);
@@ -6213,7 +6251,7 @@ function editTile({user, tile, admin, onSave, onDelete}) {
   const dialog = node("dialog", null, "sheet");
   const form = node("form", null, "sheet-body");
   form.method = "dialog";
-  const draft = tile ? structuredClone(tile) : {id: "", title: "", subtitle: null, icon: "bulb", color: "lime", pinned: false, stateEntity: null, action: {kind: "toggle", entity_id: ""}};
+  const draft = tile ? structuredClone(tile) : {id: "", title: "", subtitle: null, icon: "auto", color: "lime", pinned: false, stateEntity: null, action: {kind: "toggle", entity_id: ""}};
   const locked = !!tile && ((tile.action.kind === "service" && !admin) || tile.action.kind === "todoist_quick_add");
 
   const head = node("div", null, "sheet-head");
@@ -6348,14 +6386,33 @@ function editTile({user, tile, admin, onSave, onDelete}) {
   const colors = node("div", null, "swatches");
   colors.setAttribute("role", "radiogroup");
   colors.setAttribute("aria-label", "Color");
+  // Home Assistant's own icon first, the app's icons, the one picked from the search.
+  const haIcon = () => snapshot?.shortcuts?.find(item => item.id === draft.id)?.state?.icon || "mdi:home-assistant";
+  let found = [];
+  const iconSearch = node("input", null, "icon-search");
+  iconSearch.type = "search";
+  iconSearch.placeholder = "Search Home Assistant's icons";
+  iconSearch.setAttribute("aria-label", "Search Home Assistant's icons");
+  let iconTimer;
+  iconSearch.oninput = () => {
+    clearTimeout(iconTimer);
+    iconTimer = setTimeout(async () => {
+      const query = iconSearch.value.trim();
+      found = query && online() ? await json(`/icons/mdi/search?q=${encodeURIComponent(query)}`).catch(() => []) : [];
+      drawLook();
+    }, 200);
+  };
   const drawLook = () => {
-    icons.replaceChildren(...tileIcons.map(name => {
+    const names = ["auto", ...tileIcons, ...(draft.icon.startsWith("mdi:") && !found.includes(draft.icon) ? [draft.icon] : []), ...found.slice(0, 60)];
+    icons.replaceChildren(...names.map(name => {
       const choice = node("button", null, "icon-choice");
       choice.type = "button";
       choice.setAttribute("role", "radio");
-      choice.setAttribute("aria-label", name);
+      choice.setAttribute("aria-label", name === "auto" ? "Home Assistant's icon" : name.replace(/^mdi:/, ""));
+      choice.title = name === "auto" ? "Home Assistant's icon" : name.replace(/^mdi:/, "");
       choice.setAttribute("aria-checked", String(draft.icon === name));
-      choice.append(icon(name));
+      if (name === "auto") choice.classList.add("is-auto");
+      choice.append(icon(name === "auto" ? haIcon() : name));
       choice.onclick = () => { draft.icon = name; drawLook(); };
       return choice;
     }));
@@ -6414,7 +6471,7 @@ function editTile({user, tile, admin, onSave, onDelete}) {
 
   form.append(head, preview, field("Title", title), field("Subtitle", subtitle),
     node("h3", "What it does"), kinds, kindHint, target,
-    node("h3", "Look"), icons, colors, ...(placed ? [node("h3", "Size on Home"), sizes] : []), pinned, actions);
+    node("h3", "Look"), icons, iconSearch, colors, ...(placed ? [node("h3", "Size on Home"), sizes] : []), pinned, actions);
   form.onsubmit = event => {
     event.preventDefault();
     if (!form.reportValidity()) return;

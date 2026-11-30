@@ -341,13 +341,19 @@ internal fun Snapshot.cardGlyph(
             val color =
                 profile?.shortcuts?.find { it.id == card.id }?.color
                     ?: shortcuts.find { it.id == card.id }?.color
-            iconFor(icon ?: "bolt") to (color ?: "lime")
+            val state = shortcuts.find { it.id == card.id }?.state
+            iconFor(if (icon == "auto") state?.icon ?: "bulb" else icon ?: "bolt") to
+                (color ?: "lime")
         }
         HomeCardKind.Person -> Icons.Rounded.People to "lime"
         HomeCardKind.Highlight ->
             iconFor(briefing.highlights.find { it.entityId == card.id }?.icon ?: "bolt") to "sun"
         HomeCardKind.Sensor ->
-            entityGlyph(card.id, sensors.find { it.entityId == card.id }?.deviceClass) to "sun"
+            sensors
+                .find { it.entityId == card.id }
+                .let {
+                    entityGlyph(card.id, it?.deviceClass, it?.icon)
+                } to "sun"
     }
 
 /** A tile's own size, else its section's. */
@@ -1318,6 +1324,7 @@ internal fun HomeEditMode(
                 api = api,
                 onDismiss = { editing = null },
                 homeSize = placed?.let { (section, card) -> card.spanIn(section) },
+                haIconOf = { id -> snapshot.shortcuts.find { it.id == id }?.state?.icon },
                 // Part of the editor's draft, so undo covers it too.
                 onHomeSize = { span ->
                     update { sections ->

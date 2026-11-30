@@ -66,22 +66,26 @@ import kotlin.math.abs
 
 /** Server icon names to glyphs. */
 fun iconFor(name: String?): ImageVector =
-    when (name) {
-        "moon" -> Icons.Rounded.Bedtime
-        "bulb",
-        "light" -> Icons.Rounded.Lightbulb
-        "coffee" -> Icons.Rounded.Coffee
-        "cart" -> Icons.Rounded.ShoppingCart
-        "thermometer",
-        "heating" -> Icons.Rounded.Thermostat
-        "snow",
-        "ac" -> Icons.Rounded.AcUnit
-        "lock" -> Icons.Rounded.Lock
-        "music" -> Icons.Rounded.MusicNote
-        "home" -> Icons.Rounded.Home
-        "sun" -> Icons.Rounded.WbSunny
-        else -> Icons.Rounded.Bolt
-    }
+    // Home Assistant's icons come from the server (blank until loaded).
+    if (name != null && name.startsWith("mdi:")) MdiIcons.get(name) ?: MdiIcons.Blank
+    else
+        when (name) {
+            "moon" -> Icons.Rounded.Bedtime
+            "auto",
+            "bulb",
+            "light" -> Icons.Rounded.Lightbulb
+            "coffee" -> Icons.Rounded.Coffee
+            "cart" -> Icons.Rounded.ShoppingCart
+            "thermometer",
+            "heating" -> Icons.Rounded.Thermostat
+            "snow",
+            "ac" -> Icons.Rounded.AcUnit
+            "lock" -> Icons.Rounded.Lock
+            "music" -> Icons.Rounded.MusicNote
+            "home" -> Icons.Rounded.Home
+            "sun" -> Icons.Rounded.WbSunny
+            else -> Icons.Rounded.Bolt
+        }
 
 enum class Tab(val route: String, val label: String, val icon: ImageVector) {
     Today("today", "Home", Icons.Rounded.Home),

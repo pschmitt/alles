@@ -128,7 +128,7 @@ internal fun TileControlsDialog(
                             .clip(RoundedCornerShape(18.dp))
                             .background(if (on) accent else accent.copy(alpha = .16f)),
                 ) {
-                    Icon(iconFor(shortcut.icon), null, tint = if (on) Alles.Ink else accent)
+                    Icon(iconFor(shortcut.displayIcon), null, tint = if (on) Alles.Ink else accent)
                 }
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {

@@ -40,6 +40,8 @@ class AllesApplication : Application() {
         CrashReporting.start(this, session.serverUrl, scope)
         repository = Repository(this, AllesDatabase.open(this), AllesApi(session), session)
         live = LiveUpdates(this, repository, scope)
+        dev.pschmitt.alles.ui.components.MdiIcons.scope = scope
+        dev.pschmitt.alles.ui.components.MdiIcons.loader = { repository.api.mdiPaths(it) }
         createChannels()
         SyncWorker.schedule(this)
         // Live events only while the app is visible; pushes cover the rest.

@@ -86,6 +86,7 @@ import dev.pschmitt.alles.net.Shortcut
 import dev.pschmitt.alles.ui.components.CloseButton
 import dev.pschmitt.alles.ui.components.Segmented
 import dev.pschmitt.alles.ui.components.allesFieldColors
+import dev.pschmitt.alles.ui.components.iconFor
 import dev.pschmitt.alles.ui.components.pressable
 import dev.pschmitt.alles.ui.theme.Alles
 import java.text.DateFormat
@@ -98,45 +99,51 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /** An entity's glyph from its device class, else its domain (as on the web). */
-internal fun entityGlyph(entityId: String, deviceClass: String?): ImageVector =
-    when (deviceClass) {
-        "temperature" -> Icons.Rounded.Thermostat
-        "humidity",
-        "moisture" -> Icons.Rounded.WaterDrop
-        "power",
-        "energy" -> Icons.Rounded.Bolt
-        "battery" -> Icons.Rounded.BatteryStd
-        "illuminance" -> Icons.Rounded.LightMode
-        "door",
-        "garage_door" -> Icons.Rounded.DoorFront
-        "window" -> Icons.Rounded.Window
-        "lock" -> Icons.Rounded.Lock
-        "motion",
-        "occupancy",
-        "presence" -> Icons.AutoMirrored.Rounded.DirectionsRun
-        "timestamp",
-        "duration" -> Icons.Rounded.Schedule
-        else ->
-            when (entityId.substringBefore('.')) {
-                "light" -> Icons.Rounded.Lightbulb
-                "switch",
-                "input_boolean" -> Icons.Rounded.ToggleOn
-                "fan" -> Icons.Rounded.Air
-                "cover" -> Icons.Rounded.Blinds
-                "lock" -> Icons.Rounded.Lock
-                "scene" -> Icons.Rounded.AutoAwesome
-                "script" -> Icons.Rounded.PlayArrow
-                "button",
-                "input_button" -> Icons.Rounded.SmartButton
-                "automation" -> Icons.Rounded.Autorenew
-                "media_player" -> Icons.Rounded.MusicNote
-                "vacuum" -> Icons.Rounded.CleaningServices
-                "climate" -> Icons.Rounded.Thermostat
-                "humidifier" -> Icons.Rounded.WaterDrop
-                "siren" -> Icons.Rounded.Notifications
-                else -> Icons.Rounded.Sensors
-            }
-    }
+internal fun entityGlyph(
+    entityId: String,
+    deviceClass: String?,
+    icon: String? = null,
+): ImageVector =
+    if (icon != null) iconFor(icon)
+    else
+        when (deviceClass) {
+            "temperature" -> Icons.Rounded.Thermostat
+            "humidity",
+            "moisture" -> Icons.Rounded.WaterDrop
+            "power",
+            "energy" -> Icons.Rounded.Bolt
+            "battery" -> Icons.Rounded.BatteryStd
+            "illuminance" -> Icons.Rounded.LightMode
+            "door",
+            "garage_door" -> Icons.Rounded.DoorFront
+            "window" -> Icons.Rounded.Window
+            "lock" -> Icons.Rounded.Lock
+            "motion",
+            "occupancy",
+            "presence" -> Icons.AutoMirrored.Rounded.DirectionsRun
+            "timestamp",
+            "duration" -> Icons.Rounded.Schedule
+            else ->
+                when (entityId.substringBefore('.')) {
+                    "light" -> Icons.Rounded.Lightbulb
+                    "switch",
+                    "input_boolean" -> Icons.Rounded.ToggleOn
+                    "fan" -> Icons.Rounded.Air
+                    "cover" -> Icons.Rounded.Blinds
+                    "lock" -> Icons.Rounded.Lock
+                    "scene" -> Icons.Rounded.AutoAwesome
+                    "script" -> Icons.Rounded.PlayArrow
+                    "button",
+                    "input_button" -> Icons.Rounded.SmartButton
+                    "automation" -> Icons.Rounded.Autorenew
+                    "media_player" -> Icons.Rounded.MusicNote
+                    "vacuum" -> Icons.Rounded.CleaningServices
+                    "climate" -> Icons.Rounded.Thermostat
+                    "humidifier" -> Icons.Rounded.WaterDrop
+                    "siren" -> Icons.Rounded.Notifications
+                    else -> Icons.Rounded.Sensors
+                }
+        }
 
 /** On and off as a binary sensor of that device class says it (as on the web). */
 private val binaryWords =
@@ -306,7 +313,7 @@ private fun EntityRow(entity: EntityView, onClick: () -> Unit) {
                     .clip(RoundedCornerShape(14.dp))
                     .background(accent.copy(alpha = .16f)),
         ) {
-            Icon(entityGlyph(entity.entityId, entity.deviceClass), null, tint = accent)
+            Icon(entityGlyph(entity.entityId, entity.deviceClass, entity.icon), null, tint = accent)
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -367,6 +374,7 @@ internal fun EntitySheet(
             id = entity.entityId,
             title = entity.name,
             subtitle = entity.entityId,
+            icon = entity.icon ?: "bolt",
             color = if (entity.on) "lime" else "sky",
             action = if (entity.toggle) buildJsonObject { put("kind", "toggle") } else null,
             state = EntityState(entity.entityId, if (entity.on) "on" else entity.state),
@@ -490,7 +498,11 @@ internal fun SensorSheet(
                             .background(Alles.Sun.copy(alpha = .16f)),
                 ) {
                     Icon(
-                        entityGlyph(entityId, entity?.deviceClass ?: cached?.deviceClass),
+                        entityGlyph(
+                            entityId,
+                            entity?.deviceClass ?: cached?.deviceClass,
+                            entity?.icon ?: cached?.icon,
+                        ),
                         null,
                         tint = Alles.Sun,
                     )
