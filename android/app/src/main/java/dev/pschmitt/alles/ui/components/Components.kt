@@ -48,6 +48,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -195,8 +196,11 @@ fun PillNav(
             )
         }
     // Long-press a tab, then drag it to its new place; the others make room as it passes.
-    var order by remember(tabs) { mutableStateOf(tabs) }
+    // One state for the bar's life: the gesture below keeps writing to it across reorders
+    // (a state keyed on `tabs` would be replaced under it after the first one).
+    var order by remember { mutableStateOf(tabs) }
     var dragging by remember { mutableStateOf<Tab?>(null) }
+    LaunchedEffect(tabs) { if (dragging == null) order = tabs }
     val spans = remember { mutableStateMapOf<Tab, ClosedFloatingPointRange<Float>>() }
     var barLeft by remember { mutableFloatStateOf(0f) }
     val latestOrder by rememberUpdatedState(order)
