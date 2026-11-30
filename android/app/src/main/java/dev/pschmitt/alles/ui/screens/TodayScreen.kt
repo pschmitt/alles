@@ -1663,11 +1663,12 @@ private fun MiniTile(
         Box(
             contentAlignment = Alignment.Center,
             modifier =
-                Modifier.size(40.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                Modifier.size(52.dp)
+                    .clip(RoundedCornerShape(17.dp))
                     .background(Alles.slot(slot).copy(alpha = 0.18f)),
         ) {
-            Icon(glyph, null, tint = Alles.slot(slot), modifier = Modifier.size(22.dp))
+            // Nothing but the icon on the tile, so it may be big.
+            Icon(glyph, null, tint = Alles.slot(slot), modifier = Modifier.size(30.dp))
         }
     }
 }
