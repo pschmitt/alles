@@ -169,7 +169,7 @@ pub async fn build(state: &AppState, username: &str, tasks: &[Task]) -> Briefing
             && let Some(w) = ha.state(entity).await
         {
             weather = Some(Weather {
-                condition: w.state.replace('-', " "),
+                condition: crate::weather::condition(&w.state),
                 temperature: w
                     .attributes
                     .get("temperature")

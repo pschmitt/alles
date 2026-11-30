@@ -55,7 +55,7 @@ fn text(value: &Value, key: &str) -> Option<String> {
 }
 
 /// Home Assistant's `partlycloudy` and `clear-night` read as words.
-fn condition(raw: &str) -> String {
+pub(crate) fn condition(raw: &str) -> String {
     match raw {
         "partlycloudy" => "partly cloudy".into(),
         other => other.replace('-', " "),

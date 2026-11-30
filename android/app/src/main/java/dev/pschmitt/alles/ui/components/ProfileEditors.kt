@@ -419,11 +419,15 @@ internal fun TileEditorSheet(
                     .padding(bottom = 24.dp)
                     .navigationBarsPadding(),
         ) {
-            Text(
-                if (tile == null) "New tile" else "Edit tile",
-                style = MaterialTheme.typography.headlineMedium,
-                color = Alles.Text,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (tile == null) "New tile" else "Edit tile",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = Alles.Text,
+                    modifier = Modifier.weight(1f),
+                )
+                CloseButton(onDismiss)
+            }
             OutlinedTextField(
                 title,
                 { title = it.take(80) },

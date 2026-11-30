@@ -525,6 +525,9 @@ private fun Main(
         }
     // The keyboard needs the room: the bar steps aside while it is open.
     val imeOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    // Focusing a field scrolls the page down, which hides the bar; it comes back with the keyboard
+    // gone, not only on the next scroll up.
+    LaunchedEffect(imeOpen) { if (!imeOpen) navHidden.value = false }
     val navAway by
         animateFloatAsState(
             if (navHidden.value || imeOpen) 1f else 0f,

@@ -75,6 +75,7 @@ import dev.pschmitt.alles.net.TaskComment
 import dev.pschmitt.alles.net.TaskDetail
 import dev.pschmitt.alles.net.TaskUpdate
 import dev.pschmitt.alles.net.readOnlyText
+import dev.pschmitt.alles.ui.components.CloseButton
 import dev.pschmitt.alles.ui.components.Segmented
 import dev.pschmitt.alles.ui.components.allesFieldColors
 import dev.pschmitt.alles.ui.components.pressable
@@ -228,6 +229,7 @@ fun TaskDetailSheet(
                                         save(TaskUpdate(content = title.trim()))
                                 },
                         )
+                        CloseButton(onDismiss, Modifier.padding(top = 6.dp))
                     }
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),

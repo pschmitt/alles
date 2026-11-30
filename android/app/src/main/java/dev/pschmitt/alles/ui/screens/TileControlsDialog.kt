@@ -76,6 +76,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.pschmitt.alles.net.Shortcut
 import dev.pschmitt.alles.net.TileControl
+import dev.pschmitt.alles.ui.components.CloseButton
 import dev.pschmitt.alles.ui.components.iconFor
 import dev.pschmitt.alles.ui.components.pressable
 import dev.pschmitt.alles.ui.theme.Alles
@@ -175,6 +176,7 @@ internal fun TileControlsDialog(
                             },
                     )
                 }
+                CloseButton(onDismiss)
             }
 
             // What the tile does, and an explicit way to do it for scripts and scenes.

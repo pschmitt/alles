@@ -657,7 +657,7 @@ a.tile:active { transform: scale(.98); }
 dialog { scrollbar-width: none; }
 dialog::-webkit-scrollbar { display: none; }
 .sheet::backdrop { background: rgb(0 0 0 / .6); backdrop-filter: blur(4px); }
-.sheet-body { display: grid; gap: .25rem; padding: 1.25rem 1.5rem 1.5rem; }
+.sheet-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: .25rem; padding: 1.25rem 1.5rem 1.5rem; }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; }
 .sheet-head h2 { margin: 0; font: 800 1.6rem/1.1 var(--display); letter-spacing: -.02em; }
 .close svg.icon { transform: rotate(45deg); }
@@ -665,7 +665,8 @@ dialog::-webkit-scrollbar { display: none; }
 .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
 .field small { margin-top: .1rem; }
 .field .code, textarea.code { font-family: ui-monospace, monospace; font-size: .85rem; min-height: 7rem; }
-.segmented { display: flex; gap: .25rem; padding: .25rem; border-radius: 999px; background: var(--ink); border: 1px solid var(--outline); }
+.segmented { display: flex; gap: .25rem; padding: .25rem; border-radius: 999px; background: var(--ink); border: 1px solid var(--outline); overflow-x: auto; scrollbar-width: none; }
+.segmented > * { flex-shrink: 0; }
 .segmented button { flex: 1; min-height: 2.5rem; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font-weight: 600; transition: background .25s, color .25s; }
 .segmented button[aria-checked="true"] { background: var(--lime); color: var(--ink); }
 .segmented button:disabled:not([aria-checked="true"]) { opacity: .4; }

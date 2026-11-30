@@ -147,6 +147,7 @@ import dev.pschmitt.alles.net.canWrite
 import dev.pschmitt.alles.net.dashboardItemOrder
 import dev.pschmitt.alles.net.dashboardSections
 import dev.pschmitt.alles.net.defaultOverviewCards
+import dev.pschmitt.alles.ui.components.CloseButton
 import dev.pschmitt.alles.ui.components.TileEditorSheet
 import dev.pschmitt.alles.ui.components.iconFor
 import dev.pschmitt.alles.ui.components.pressable
@@ -1791,7 +1792,14 @@ private fun AddTileSheet(
                 .navigationBarsPadding()
                 .imePadding()
         ) {
-            Text("Add to $sectionName", style = MaterialTheme.typography.headlineSmall)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Add to $sectionName",
+                    style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.weight(1f),
+                )
+                CloseButton(onDismiss)
+            }
             Spacer(Modifier.height(12.dp))
             if (available.isEmpty()) {
                 Text("Everything is on Home already.", color = Alles.Muted)
