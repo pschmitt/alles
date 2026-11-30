@@ -102,6 +102,13 @@ async fn request(
     if !state.config.users.contains_key(&req.recipient) {
         return Err(ApiError::BadRequest("Unknown recipient".into()));
     }
+    // With automatic sharing on, the phone answers by itself: wake it with a
+    // silent push, no notification. Otherwise ask the person to answer. (Read
+    // before the transaction: SQLite would wait on its write lock.)
+    let automatic = crate::profile::load(&state, &req.recipient)
+        .await
+        .map(|stored| stored.profile.settings.location_sharing)
+        .unwrap_or(false);
     let now = now_ms();
     let mut tx = state.db.begin().await?;
     sqlx::query("DELETE FROM location_requests WHERE expires_at <= ?")
@@ -114,6 +121,15 @@ async fn request(
         .execute(&mut *tx).await?.rows_affected();
     if inserted == 0 {
         tx.commit().await?;
+        return Ok(StatusCode::ACCEPTED);
+    }
+    if automatic {
+        tx.commit().await?;
+        changed(&state, &req.recipient);
+        state
+            .push
+            .send_to_android(&req.recipient, &Payload::sync("location_requests"))
+            .await;
         return Ok(StatusCode::ACCEPTED);
     }
     let title = "Location requested".to_owned();
@@ -878,6 +894,47 @@ mod tests {
         assert_eq!(phone_inbox[0]["payload"]["title"], "Phone only");
         let (_, web_after) = send(&app, Method::GET, inbox, "alice-web", Value::Null).await;
         assert_eq!(web_after, web_inbox);
+    }
+
+    #[tokio::test]
+    async fn location_request_is_silent_when_sharing_is_automatic() {
+        let state = setup().await;
+        let app = routes().with_state(state.clone());
+        let notifications = || async {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT COUNT(*) FROM notifications WHERE username = 'alice'",
+            )
+            .fetch_one(&state.db)
+            .await
+            .unwrap()
+        };
+        crate::profile::load(&state, "alice").await.unwrap();
+        sqlx::query(
+            "UPDATE profiles SET document = json_set(document, '$.settings.locationSharing', json('true')) WHERE username = 'alice'",
+        )
+        .execute(&state.db)
+        .await
+        .unwrap();
+        let before = notifications().await;
+        let (status, _) = send(
+            &app,
+            Method::POST,
+            "/admin/location",
+            "admin",
+            json!({"recipient":"alice"}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::ACCEPTED);
+        assert_eq!(notifications().await, before);
+        let (_, pending) = send(
+            &app,
+            Method::GET,
+            "/location/requests",
+            "alice",
+            Value::Null,
+        )
+        .await;
+        assert_eq!(pending.as_array().unwrap().len(), 1);
     }
 
     #[tokio::test]

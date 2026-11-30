@@ -75,8 +75,9 @@ when the network returns.
   [Server](docs/server.md#tabs-and-access)
 - **Rich notifications**: target specific devices, search for Alles pages to
   link, add action buttons, and set delivery or display options. [Push](docs/push.md#notifications-from-automations)
-- **Admin tools**: send a push to selected users and request their approximate
-  location from Android devices with automatic sharing enabled, then view the
+- **Admin tools**: send a push to selected users and request their precise
+  location from Android devices with automatic sharing enabled (silently, no
+  notification), then view the
   result on a map, in the web Admin page or the Android Admin tab.
   [Web and admin](docs/web.md)
 - **Admin impersonation**: open a non-admin account temporarily from Admin

@@ -477,6 +477,7 @@ private fun LocationSharingSettings(session: SessionStore, onChanged: () -> Unit
     val context = LocalContext.current
     var enabled by remember { mutableStateOf(session.automaticLocationSharing) }
     var background by remember { mutableStateOf(LocationSharing.hasBackgroundPermission(context)) }
+    var precise by remember { mutableStateOf(LocationSharing.hasPreciseLocation(context)) }
     var permissionDenied by remember { mutableStateOf(false) }
 
     fun enable() {
@@ -487,10 +488,19 @@ private fun LocationSharingSettings(session: SessionStore, onChanged: () -> Unit
         onChanged()
     }
 
+    // Precise and approximate together: Android lets the person pick, and
+    // approximate alone still works (about 2 km).
     val locationPermission =
-        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-            if (it) enable() else permissionDenied = true
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            precise = LocationSharing.hasPreciseLocation(context)
+            if (LocationSharing.hasLocationPermission(context)) enable()
+            else permissionDenied = true
         }
+    val locationPermissions =
+        arrayOf(
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+        )
     val backgroundPermission =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
             background = it
@@ -498,6 +508,7 @@ private fun LocationSharingSettings(session: SessionStore, onChanged: () -> Unit
         }
     LifecycleResumeEffect(Unit) {
         background = LocationSharing.hasBackgroundPermission(context)
+        precise = LocationSharing.hasPreciseLocation(context)
         if (enabled) SyncWorker.kick(context)
         onPauseOrDispose {}
     }
@@ -509,8 +520,8 @@ private fun LocationSharingSettings(session: SessionStore, onChanged: () -> Unit
                 enabled = false
                 onChanged()
             }
-            LocationSharing.hasLocationPermission(context) -> enable()
-            else -> locationPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+            LocationSharing.hasPreciseLocation(context) -> enable()
+            else -> locationPermission.launch(locationPermissions)
         }
     }
 
@@ -530,7 +541,7 @@ private fun LocationSharingSettings(session: SessionStore, onChanged: () -> Unit
                 color = Alles.Text,
             )
             Text(
-                "Sends your approximate location to the Alles administrator when they ask.",
+                "Sends your precise location to the Alles administrator when they ask.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = Alles.Muted,
             )
@@ -550,7 +561,19 @@ private fun LocationSharingSettings(session: SessionStore, onChanged: () -> Unit
         )
     }
     if (permissionDenied) {
-        Note("Allow approximate location for Alles in Android settings to turn this on.")
+        Note("Allow location for Alles in Android settings to turn this on.")
+    }
+    AnimatedVisibility(enabled && !precise) {
+        Column {
+            Divider()
+            SettingRow(
+                icon = Icons.Rounded.LocationOn,
+                tint = Alles.Sun,
+                title = "Use precise location",
+                subtitle = "Approximate location is only good to about 2 km.",
+                onClick = { locationPermission.launch(locationPermissions) },
+            )
+        }
     }
     AnimatedVisibility(enabled && !background) {
         Column {

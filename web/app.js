@@ -7030,7 +7030,7 @@ function phoneSettings({user, stored, self, displayName: name, onSaved}) {
     toggle.disabled = !self && !settings.locationSharing;
     const text = node("span");
     text.append(node("strong", "Answer location requests"), node("small", self
-      ? "Sends your approximate location to the Alles administrator when they ask."
+      ? "Sends your precise location to the Alles administrator when they ask."
       : settings.locationSharing ? `${name} shares their location on request. You can turn this off.` : `Only ${name} can turn this on.`));
     sharing.append(text, toggle);
     toggle.onchange = () => run(async () => {

@@ -135,7 +135,7 @@ the profile’s Home access level.
 | GET | `/api/v1/admin/users` | Admin. Lists recipient usernames, display names and `avatar` URLs. |
 | POST | `/api/v1/admin/notify` | Admin. Same payload as `/notify`, with a user or device ID required. |
 | GET | `/api/v1/admin/notify/devices` | Admin. Lists signed-in devices and their routing IDs. |
-| POST | `/api/v1/admin/location` | Admin. Takes `recipient` as a username. |
+| POST | `/api/v1/admin/location` | Admin. Takes `recipient` as a username. A recipient with automatic sharing gets a silent `sync` push (reason `location_requests`), others a notification. |
 | GET | `/api/v1/admin/location` | Admin. Lists the caller's unexpired requests and any shared coordinates. |
 | GET | `/api/v1/location/requests` | Recipient. Lists the caller's pending, unexpired requests. |
 | POST | `/api/v1/location/requests/{id}` | Recipient. Takes `decision` as `decline` or `share`. Sharing requires `latitude`, `longitude`, and `accuracy` in meters. |

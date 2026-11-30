@@ -29,6 +29,11 @@ object LocationSharing {
 
     fun hasLocationPermission(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED || hasPreciseLocation(context)
+
+    /** Precise (GPS, Wi-Fi) rather than approximate (about 2 km). */
+    fun hasPreciseLocation(context: Context): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
             PackageManager.PERMISSION_GRANTED
 
     fun hasBackgroundPermission(context: Context): Boolean =
@@ -87,18 +92,34 @@ object LocationSharing {
             }
         }
 
+    /**
+     * A fresh fix, as precise as allowed: the fused provider first (Wi-Fi, cell, GPS); when that is
+     * coarser than [GOOD_ENOUGH_M] and precise location is granted, GPS for a moment longer, and
+     * the better of the two.
+     */
     private suspend fun currentLocation(context: Context): Location? {
         val manager = context.getSystemService(LocationManager::class.java)
-        for (provider in
-            listOf("fused", LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)) {
+        val precise = hasPreciseLocation(context)
+        val providers =
+            if (precise)
+                listOf("fused", LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+            else listOf("fused", LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)
+        var best: Location? = null
+        for (provider in providers) {
             if (provider !in manager.allProviders || !manager.isProviderEnabled(provider)) continue
+            val wait = if (provider == LocationManager.GPS_PROVIDER) 20_000L else 7_000L
             val fix =
-                withTimeoutOrNull(7_000) { readLocation(context, manager, provider) } ?: continue
+                withTimeoutOrNull(wait) { readLocation(context, manager, provider) } ?: continue
             val age = SystemClock.elapsedRealtimeNanos() - fix.elapsedRealtimeNanos
-            if (age in 0..120_000_000_000L && fix.hasAccuracy()) return fix
+            if (age !in 0..120_000_000_000L || !fix.hasAccuracy()) continue
+            val chosen = best?.takeIf { it.accuracy <= fix.accuracy } ?: fix
+            best = chosen
+            if (!precise || chosen.accuracy <= GOOD_ENOUGH_M) return chosen
         }
-        return null
+        return best
     }
+
+    private const val GOOD_ENOUGH_M = 50f
 
     @SuppressLint("MissingPermission")
     @Suppress("DEPRECATION")

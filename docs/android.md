@@ -116,8 +116,11 @@ asks for after sign-in; Settings shows whether it is on.
 
 ## Automatic location sharing
 
-In **Settings**, turn on **Answer location requests**. Grant approximate
-location once. For requests while the app is closed, use
+In **Settings**, turn on **Answer location requests**. Grant precise
+location once (approximate works too, but only to about 2 km; **Use precise
+location** asks again). A request then arrives as a silent push: no
+notification, the phone answers within seconds. Without automatic sharing the
+phone shows a notification instead. For requests while the app is closed, use
 **Allow background access** and set Android's location permission to
 **Allow all the time**. Enable notification delivery so the app can react
 promptly to a request. Alles reads a location only for a pending request and
