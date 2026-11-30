@@ -105,21 +105,39 @@ async fn search(
     Ok(Json(rank(ha.entities().await, domains, &query.q)))
 }
 
-/// Entities of `domains` whose name or id contains every word of `query`,
-/// names starting with the query first, then by name.
+/// Entities of `domains` whose name or id contains every word of `query`.
+/// A word naming the domain ("light", "switch", "scene") ranks that domain's
+/// entities first; then names equal to the query, then names starting with
+/// it, then by name.
 fn rank(entities: Vec<EntityState>, domains: &[&str], query: &str) -> Vec<EntityView> {
     let query = query.trim().to_lowercase();
     let words: Vec<&str> = query.split_whitespace().collect();
-    let mut hits: Vec<(bool, String, EntityView)> = entities
+    let names_domain = |domain: &str| {
+        let spoken = domain.replace('_', " ");
+        words.iter().any(|word| {
+            *word == domain
+                || spoken.split(' ').any(|part| part == *word)
+                || (word.len() >= 4 && domain.starts_with(word))
+        })
+    };
+    let mut hits: Vec<((bool, bool, bool), String, EntityView)> = entities
         .iter()
         .filter(|entity| domains.contains(&entity.domain()))
         .filter_map(|entity| {
             let name = name(entity).to_lowercase();
-            let haystack = format!("{name} {}", entity.entity_id);
-            words
-                .iter()
-                .all(|word| haystack.contains(word))
-                .then(|| (!name.starts_with(&query), name, EntityView::new(entity)))
+            let haystack = format!(
+                "{name} {} {}",
+                entity.entity_id,
+                entity.domain().replace('_', " ")
+            );
+            words.iter().all(|word| haystack.contains(word)).then(|| {
+                let order = (
+                    !names_domain(entity.domain()),
+                    name != query,
+                    !name.starts_with(&query),
+                );
+                (order, name, EntityView::new(entity))
+            })
         })
         .collect();
     hits.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
@@ -314,6 +332,35 @@ mod tests {
         let sensors = rank(entities, SENSOR_DOMAINS, "power");
         assert_eq!(sensors.len(), 1);
         assert_eq!(sensors[0].entity_id, "sensor.lamp_power");
+    }
+
+    #[test]
+    fn a_word_naming_the_domain_ranks_it_first() {
+        let entities = vec![
+            entity(
+                "switch.office_light_eco_mode",
+                "Office light Eco mode",
+                "off",
+            ),
+            entity(
+                "switch.office_light_access_point",
+                "Office light Access point",
+                "off",
+            ),
+            entity("light.office", "Office", "on"),
+            entity("light.office_desk", "Office desk", "off"),
+        ];
+        let hits = rank(entities, ACTIONABLE_DOMAINS, "office light");
+        let ids: Vec<_> = hits.iter().map(|hit| hit.entity_id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "light.office",
+                "light.office_desk",
+                "switch.office_light_access_point",
+                "switch.office_light_eco_mode"
+            ]
+        );
     }
 
     #[test]
