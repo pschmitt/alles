@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -56,6 +57,7 @@ import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -63,6 +65,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -75,6 +78,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -148,8 +152,11 @@ import dev.pschmitt.alles.net.dashboardSections
 import dev.pschmitt.alles.net.defaultOverviewCards
 import dev.pschmitt.alles.ui.components.CloseButton
 import dev.pschmitt.alles.ui.components.TileEditorSheet
+import dev.pschmitt.alles.ui.components.allesFieldColors
 import dev.pschmitt.alles.ui.components.iconFor
 import dev.pschmitt.alles.ui.components.pressable
+import dev.pschmitt.alles.ui.components.tileColors
+import dev.pschmitt.alles.ui.components.tileIcons
 import dev.pschmitt.alles.ui.theme.Alles
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -229,17 +236,40 @@ internal fun DashboardItem.toLayoutCard(): HomeLayoutCard =
 internal val HomeLayoutCard.key: String
     get() = "${kind.name}:$id"
 
+/**
+ * Tiles a user restyles in place (label, icon, color); bookmarks and Home Assistant tiles have
+ * editors of their own, and Next up keeps its look. As on the web.
+ */
+internal val HomeLayoutCard.customizable: Boolean
+    get() =
+        kind != HomeCardKind.Bookmark &&
+            kind != HomeCardKind.Shortcut &&
+            !(kind == HomeCardKind.Overview && id == OverviewCard.NextUp.id)
+
+/** A tile's custom look, handed to the tiles that draw it. */
+internal data class CardLook(val title: String?, val icon: String?, val color: String?)
+
+internal val LocalCardLook = androidx.compose.runtime.staticCompositionLocalOf<CardLook?> { null }
+
+internal val HomeLayoutCard.look: CardLook?
+    get() =
+        CardLook(title, icon, color).takeIf {
+            customizable && (title != null || icon != null || color != null)
+        }
+
 internal fun Snapshot.cardTitle(card: HomeLayoutCard, profile: Profile? = null): String? =
-    when (card.kind) {
-        HomeCardKind.Bookmark -> (profile?.bookmarks ?: bookmarks).find { it.id == card.id }?.title
-        HomeCardKind.Shortcut ->
-            profile?.shortcuts?.find { it.id == card.id }?.title
-                ?: shortcuts.find { it.id == card.id }?.title
-        HomeCardKind.Overview -> OverviewCard.entries.find { it.id == card.id }?.label
-        HomeCardKind.Person -> briefing.people.find { it.entityId == card.id }?.name
-        HomeCardKind.Highlight -> briefing.highlights.find { it.entityId == card.id }?.label
-        HomeCardKind.Sensor -> sensors.find { it.entityId == card.id }?.name ?: card.id
-    }
+    card.title?.takeIf { card.customizable }
+        ?: when (card.kind) {
+            HomeCardKind.Bookmark ->
+                (profile?.bookmarks ?: bookmarks).find { it.id == card.id }?.title
+            HomeCardKind.Shortcut ->
+                profile?.shortcuts?.find { it.id == card.id }?.title
+                    ?: shortcuts.find { it.id == card.id }?.title
+            HomeCardKind.Overview -> OverviewCard.entries.find { it.id == card.id }?.label
+            HomeCardKind.Person -> briefing.people.find { it.entityId == card.id }?.name
+            HomeCardKind.Highlight -> briefing.highlights.find { it.entityId == card.id }?.label
+            HomeCardKind.Sensor -> sensors.find { it.entityId == card.id }?.name ?: card.id
+        }
 
 /**
  * Quick actions and Around the house used to be fixed panels. They are tile sections now, as on the
@@ -320,6 +350,15 @@ private fun Snapshot.normalizePanels(sections: List<HomeLayoutSection>): List<Ho
 /** A section's tiles, two to a row, as Home shows them. */
 /** A card's icon and colour slot, for the Add tile sheet and mini tiles. */
 internal fun Snapshot.cardGlyph(
+    card: HomeLayoutCard,
+    profile: Profile? = null,
+): Pair<ImageVector, String> {
+    val (glyph, slot) = defaultCardGlyph(card, profile)
+    if (!card.customizable) return glyph to slot
+    return (card.icon?.let(::iconFor) ?: glyph) to (card.color ?: slot)
+}
+
+private fun Snapshot.defaultCardGlyph(
     card: HomeLayoutCard,
     profile: Profile? = null,
 ): Pair<ImageVector, String> =
@@ -545,6 +584,8 @@ internal fun HomeEditMode(
     cardAvailable: (HomeLayoutCard) -> Boolean,
     card: @Composable (HomeLayoutCard, TileSize) -> Unit,
     panel: @Composable (HomeSectionKind) -> Unit,
+    /** A tile's key to open its Customize sheet right away (a tile menu's Edit). */
+    startStyling: String? = null,
 ) {
     val username = snapshot.user.username
     val scope = rememberCoroutineScope()
@@ -562,6 +603,7 @@ internal fun HomeEditMode(
     var editing by remember(username) { mutableStateOf<Editing?>(null) }
     var adding by remember(username) { mutableStateOf<String?>(null) }
     var pickingSensor by remember(username) { mutableStateOf<String?>(null) }
+    var styling by remember(username) { mutableStateOf(startStyling) }
     var focusSection by remember(username) { mutableStateOf<String?>(null) }
     val mutex = remember(username) { Mutex() }
     // Undo history: states before each change, and undone states for redo. Bookmarks and tiles
@@ -717,7 +759,7 @@ internal fun HomeEditMode(
             HomeCardKind.Overview,
             HomeCardKind.Person,
             HomeCardKind.Highlight,
-            HomeCardKind.Sensor -> Unit
+            HomeCardKind.Sensor -> if (card.customizable) styling = card.key
         }
     }
 
@@ -1222,6 +1264,27 @@ internal fun HomeEditMode(
                 pickingSensor = section.id
             },
         )
+    }
+    styling?.let { key ->
+        val section = draft.find { s -> s.cards.any { it.key == key } }
+        val card = section?.cards?.firstOrNull { it.key == key }
+        if (section == null || card == null) {
+            styling = null
+            return@let
+        }
+        CardLookSheet(
+            card = card,
+            section = section,
+            name = snapshot.cardTitle(card.copy(title = null), profile) ?: "Tile",
+            glyph = snapshot.cardGlyph(card.copy(icon = null, color = null), profile),
+            api = api,
+            onDismiss = { styling = null },
+        ) { styled ->
+            styling = null
+            updateSection(section.id) { s ->
+                s.copy(cards = s.cards.map { if (it.key == key) styled else it })
+            }
+        }
     }
     pickingSensor?.let { target ->
         val placedSensors =
@@ -1775,6 +1838,174 @@ private fun EditCard(
                 ) {
                     sizing = false
                     onResize(it)
+                }
+            }
+        }
+    }
+}
+
+/** Label, icon, color and size of a tile without an editor of its own; empty means its default. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun CardLookSheet(
+    card: HomeLayoutCard,
+    section: HomeLayoutSection,
+    name: String,
+    glyph: Pair<ImageVector, String>,
+    api: AllesApi,
+    onDismiss: () -> Unit,
+    onSave: (HomeLayoutCard) -> Unit,
+) {
+    var label by remember { mutableStateOf(card.title.orEmpty()) }
+    var icon by remember { mutableStateOf(card.icon) }
+    var color by remember { mutableStateOf(card.color) }
+    var span by remember { mutableStateOf(card.spanIn(section)) }
+    var query by remember { mutableStateOf("") }
+    val found by
+        produceState(emptyList<String>(), query) {
+            value =
+                if (query.isBlank()) emptyList()
+                else {
+                    kotlinx.coroutines.delay(200)
+                    runCatching { api.mdiSearch(query.trim()) }.getOrDefault(emptyList())
+                }
+        }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Alles.Surface,
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier =
+                Modifier.imePadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp)
+                    .navigationBarsPadding(),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Customize",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = Alles.Text,
+                    modifier = Modifier.weight(1f),
+                )
+                CloseButton(onDismiss)
+            }
+            OutlinedTextField(
+                label,
+                { label = it.take(80) },
+                label = { Text("Label") },
+                placeholder = { Text(name) },
+                singleLine = true,
+                colors = allesFieldColors(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text("Icon", style = MaterialTheme.typography.titleSmall, color = Alles.Text)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                // Its own icon first, the app's, then Home Assistant's from the search.
+                val names: List<String?> =
+                    (listOf(null) +
+                            tileIcons +
+                            listOfNotNull(icon?.takeIf { it.startsWith("mdi:") }) +
+                            found.take(60))
+                        .distinct()
+                names.forEach { name ->
+                    val selected = name == icon
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier =
+                            Modifier.size(46.dp)
+                                .clip(RoundedCornerShape(15.dp))
+                                .border(
+                                    1.5.dp,
+                                    if (selected) Alles.Lime else Alles.Outline,
+                                    RoundedCornerShape(15.dp),
+                                )
+                                .background(
+                                    if (selected) Alles.Lime.copy(alpha = 0.14f)
+                                    else Color.Transparent
+                                )
+                                .pressable(
+                                    onClick = { icon = name },
+                                    label = name?.removePrefix("mdi:") ?: "Its own icon",
+                                ),
+                    ) {
+                        Icon(
+                            if (name == null) glyph.first else iconFor(name),
+                            null,
+                            tint = if (selected) Alles.Lime else Alles.TextSoft,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+            }
+            OutlinedTextField(
+                query,
+                { query = it.take(40) },
+                placeholder = { Text("Search Home Assistant's icons") },
+                singleLine = true,
+                colors = allesFieldColors(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text("Color", style = MaterialTheme.typography.titleSmall, color = Alles.Text)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                (listOf<String?>(null) + tileColors).forEach { name ->
+                    val selected = name == color
+                    Box(
+                        Modifier.size(40.dp)
+                            .clip(CircleShape)
+                            .border(
+                                if (selected) 3.dp else 1.5.dp,
+                                if (selected) Alles.Lime else Alles.Outline,
+                                CircleShape,
+                            )
+                            .background(
+                                when (name) {
+                                    null -> Color.Transparent
+                                    "surface" -> Alles.SurfaceHigh
+                                    else -> Alles.slot(name)
+                                }
+                            )
+                            .pressable(onClick = { color = name }, label = name ?: "Its own color")
+                    )
+                }
+            }
+            Text("Size", style = MaterialTheme.typography.titleSmall, color = Alles.Text)
+            SizePicker(span, narrowest = if (card.canBeMini) 1 else 2) { span = it }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(
+                    onClick = { onSave(card.copy(title = null, icon = null, color = null)) }
+                ) {
+                    Text("Reset", color = Alles.TextSoft)
+                }
+                Spacer(Modifier.weight(1f))
+                Button(
+                    onClick = {
+                        onSave(
+                            card
+                                .copy(
+                                    title = label.trim().ifEmpty { null },
+                                    icon = icon,
+                                    color = color,
+                                )
+                                .let {
+                                    if (span != card.spanIn(section)) it.withSpan(span, section)
+                                    else it
+                                }
+                        )
+                    },
+                    colors =
+                        ButtonDefaults.buttonColors(
+                            containerColor = Alles.Lime,
+                            contentColor = Alles.Ink,
+                        ),
+                ) {
+                    Text("Done")
                 }
             }
         }

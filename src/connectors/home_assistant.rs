@@ -840,6 +840,72 @@ mod tests {
     use super::*;
 
     #[test]
+    fn default_icons_exist_in_the_icon_set() {
+        let classes = [
+            None,
+            Some("outlet"),
+            Some("garage"),
+            Some("blind"),
+            Some("curtain"),
+            Some("door"),
+            Some("tv"),
+            Some("speaker"),
+            Some("window"),
+            Some("motion"),
+            Some("occupancy"),
+            Some("moisture"),
+            Some("smoke"),
+            Some("connectivity"),
+            Some("battery"),
+            Some("lock"),
+            Some("temperature"),
+            Some("humidity"),
+            Some("power"),
+            Some("energy"),
+            Some("illuminance"),
+            Some("pressure"),
+            Some("timestamp"),
+            Some("duration"),
+            Some("carbon_dioxide"),
+            Some("voltage"),
+            Some("current"),
+            Some("signal_strength"),
+        ];
+        for domain in [
+            "light",
+            "switch",
+            "input_boolean",
+            "fan",
+            "cover",
+            "lock",
+            "scene",
+            "script",
+            "automation",
+            "button",
+            "media_player",
+            "vacuum",
+            "climate",
+            "humidifier",
+            "siren",
+            "person",
+            "weather",
+            "counter",
+            "input_number",
+            "binary_sensor",
+            "sensor",
+        ] {
+            for class in classes {
+                for state in ["on", "off"] {
+                    if let Some(name) = default_icon(&format!("{domain}.x"), class, state) {
+                        assert!(crate::icons::path(name).is_some(), "{name}");
+                    }
+                }
+            }
+        }
+        assert!(crate::icons::path("molecule-co2").is_some());
+    }
+
+    #[test]
     fn parses_state_and_keeps_few_attributes() {
         let raw = json!({
             "entity_id": "weather.home",

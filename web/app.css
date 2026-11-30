@@ -1551,3 +1551,11 @@ svg.icon.mdi { fill: currentColor; stroke: none; }
 .icon-search:focus { border-color: var(--lime); }
 .icon-choice.is-auto { position: relative; }
 .icon-choice.is-auto::after { content: "HA"; position: absolute; right: .15rem; bottom: .1rem; font-size: .55rem; font-weight: 800; color: var(--muted); }
+/* "Its own color": the tile's default, shown as an empty ring. */
+.swatch.is-default { background: transparent; border: 2px dashed var(--outline); --accent: var(--muted); }
+.card-look .field { display: grid; gap: .35rem; }
+.card-look .field input { min-height: 2.75rem; padding: .6rem .9rem; border: 1px solid var(--outline); border-radius: var(--radius-s); background: var(--ink); color: var(--text); outline: none; }
+.card-look .field input:focus { border-color: var(--lime); }
+.card-look h3 { margin: 1rem 0 .4rem; font-size: .95rem; }
+.link-button { padding: 0; border: 0; background: none; color: var(--lime); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.kind-hint { margin: .5rem 0 0; font-size: .9rem; }

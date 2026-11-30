@@ -1113,6 +1113,10 @@ function overviewTile(section, queued) {
     result.append(icon("search"), text);
     result.setAttribute("aria-label", "Search Home Assistant");
     result.onclick = () => haSearchDialog();
+    attachMenu(result, () => [
+      {label: "Search", icon: "search", run: () => haSearchDialog()},
+      ...customizeEntry({kind: "overview", id: "haSearch"}),
+    ], "Search Home Assistant");
     return result;
   }
   if (section === "tasks" && user.connectors.todoist) {
@@ -1223,7 +1227,22 @@ function sensorTile(entity) {
   element.append(glyph, text);
   element.setAttribute("aria-label", `${sensorName(entity) ?? entity.entityId}: ${value}. Open its history`);
   element.onclick = () => sensorDialog(entity.entityId);
+  attachMenu(element, () => [
+    {label: "History", icon: "clock", run: () => sensorDialog(entity.entityId)},
+    ...customizeEntry({kind: "sensor", id: entity.entityId}),
+  ], sensorName(entity) ?? entity.entityId);
   return element;
+}
+
+/** "Edit" for a tile's menu: into edit mode, straight to its Customize sheet. */
+function customizeEntry(card) {
+  if (!canWrite("home") || !online()) return [];
+  return [{label: "Edit", icon: "edit", run: () => {
+    if (!homeEdit) startHomeEdit();
+    render();
+    const placed = homeCardPlacement(card);
+    if (placed) homeCardLookDialog(placed.card, placed.section);
+  }}];
 }
 
 /** A dialog with a search field over `/ha/entities`; `pick` gets the entity. */
@@ -1359,11 +1378,14 @@ function sensorDialog(id) {
   ranges.setAttribute("aria-label", "Period");
   const graph = node("div", null, "sensor-graph");
   const activity = node("div", null, "entity-activity-list");
+  // Both periods load at once, so switching to the week is instant.
+  const periods = new Map([24, 168].map(span => [span, entityHistory(id, span)]));
+  for (const pending of periods.values()) pending.catch(() => {});
   const draw = async () => {
     for (const choice of ranges.children) choice.setAttribute("aria-checked", String(Number(choice.dataset.hours) === hours));
     graph.replaceChildren(loading());
     try {
-      const history = await entityHistory(id, hours);
+      const history = await periods.get(hours);
       if (!dialog.open) return;
       title.textContent = history.entity.name;
       reading.textContent = sensorValue(history.entity.state, history.entity.unit, history.entity);
@@ -1522,7 +1544,25 @@ function weatherNow({condition, temperature, temperatureUnit}) {
   return now;
 }
 
+/** Tiles any user can restyle in place: their label, icon and color (bookmarks and Home
+    Assistant tiles have editors of their own). Next up keeps its look. */
+const customizable = card => !["bookmark", "shortcut"].includes(card.kind) && !(card.kind === "overview" && card.id === "nextUp");
+
+/** A tile with the user's own label, icon and color, where set. */
 function homeLayoutTile(card, queued, queuedShortcuts) {
+  const element = homeLayoutTileBase(card, queued, queuedShortcuts);
+  if (!element || !customizable(card)) return element;
+  if (card.color) element.dataset.slot = card.color;
+  if (card.icon) element.querySelector("svg.icon")?.replaceWith(icon(card.icon));
+  if (card.title) {
+    const label = element.querySelector(card.kind === "person" ? ".title" : card.kind === "overview" ? ".tile-label" : ".subtitle");
+    if (label) label.textContent = card.title;
+    element.title = card.title;
+  }
+  return element;
+}
+
+function homeLayoutTileBase(card, queued, queuedShortcuts) {
   if (card.kind === "overview") return overviewTile(card.id, queued);
   if (card.kind === "person") {
     const person = homePerson(card.id);
@@ -1892,6 +1932,7 @@ const homePerson = id => snapshot.briefing.people.find(person => person.entityId
 const homeHighlight = id => snapshot.briefing.highlights.find(item => item.entityId === id);
 
 function homeCardTitle(card) {
+  if (card.title && customizable(card)) return card.title;
   if (card.kind === "overview") return overviewLabels[card.id];
   if (card.kind === "person") return homePerson(card.id)?.name;
   if (card.kind === "highlight") return homeHighlight(card.id)?.label;
@@ -2383,6 +2424,96 @@ function homeEditCard(card, section, queued, queuedShortcuts) {
   return element;
 }
 
+/** Label, icon, color and size of a tile without an editor of its own; empty means default. */
+function homeCardLookDialog(card, section) {
+  const dialog = node("dialog", null, "sheet card-look");
+  const name = homeCardTitle({...card, title: undefined}) ?? "Tile";
+  dialog.setAttribute("aria-label", `Customize ${name}`);
+  const body = node("div", null, "sheet-body");
+  const head = node("div", null, "sheet-head");
+  head.append(node("h2", "Customize"), closeButton(() => dialog.close()));
+  const look = {title: card.title ?? "", icon: card.icon ?? null, color: card.color ?? null};
+  const label = node("input");
+  label.placeholder = name;
+  label.value = look.title;
+  label.maxLength = 80;
+  label.setAttribute("aria-label", "Label");
+  label.oninput = () => { look.title = label.value; };
+  const labelField = node("label", null, "field");
+  labelField.append(node("span", "Label"), label);
+
+  // Icons: the tile's own first, the app's, and Home Assistant's from a search.
+  const icons = node("div", null, "icon-grid");
+  icons.setAttribute("role", "radiogroup");
+  icons.setAttribute("aria-label", "Icon");
+  const search = node("input", null, "icon-search");
+  search.type = "search";
+  search.placeholder = "Search Home Assistant's icons";
+  search.setAttribute("aria-label", "Search Home Assistant's icons");
+  let found = [], timer;
+  search.oninput = () => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const query = search.value.trim();
+      found = query && online() ? await json(`/icons/mdi/search?q=${encodeURIComponent(query)}`).catch(() => []) : [];
+      drawLook();
+    }, 200);
+  };
+  const colors = node("div", null, "swatches");
+  colors.setAttribute("role", "radiogroup");
+  colors.setAttribute("aria-label", "Color");
+  const drawLook = () => {
+    const names = [null, ...tileIcons, ...(look.icon?.startsWith("mdi:") && !found.includes(look.icon) ? [look.icon] : []), ...found.slice(0, 60)];
+    icons.replaceChildren(...names.map(value => {
+      const choice = node("button", null, `icon-choice${value === null ? " is-auto" : ""}`);
+      choice.type = "button";
+      choice.setAttribute("role", "radio");
+      choice.setAttribute("aria-checked", String(look.icon === value));
+      choice.setAttribute("aria-label", value === null ? "Its own icon" : value.replace(/^mdi:/, ""));
+      choice.title = value === null ? "Its own icon" : value.replace(/^mdi:/, "");
+      const preview = homeLayoutTileBase(card, queuedTaskIds(), queuedShortcutIds())?.querySelector("svg.icon");
+      choice.append(value === null ? (preview ?? icon("bolt")) : icon(value));
+      choice.onclick = () => { look.icon = value; drawLook(); };
+      return choice;
+    }));
+    colors.replaceChildren(...[null, ...tileColors].map(value => {
+      const choice = node("button", null, `swatch${value === null ? " is-default" : ""}`);
+      choice.type = "button";
+      if (value) choice.dataset.slot = value;
+      choice.setAttribute("role", "radio");
+      choice.setAttribute("aria-label", value ?? "Its own color");
+      choice.title = value ?? "Its own color";
+      choice.setAttribute("aria-checked", String(look.color === value));
+      choice.onclick = () => { look.color = value; drawLook(); };
+      return choice;
+    }));
+  };
+  drawLook();
+  const sizes = sizePicker(homeCardSpan(card, section), span => { look.span = span; }, {narrowest: canBeMini(card) ? 1 : 2});
+  const actions = node("div", null, "sheet-actions");
+  actions.append(button("Reset", () => {
+    delete card.title; delete card.icon; delete card.color;
+    scheduleHomeSave();
+    render();
+    dialog.close();
+  }, "button ghost", "undo"), node("span", null, "spacer"), button("Done", () => {
+    const title = look.title.trim();
+    if (title) card.title = title; else delete card.title;
+    if (look.icon) card.icon = look.icon; else delete card.icon;
+    if (look.color) card.color = look.color; else delete card.color;
+    if (look.span) applyHomeSpan(card, section, look.span);
+    scheduleHomeSave();
+    render();
+    dialog.close();
+  }, "button primary", "check"));
+  body.append(head, labelField, node("h3", "Icon"), icons, search, node("h3", "Color"), colors, node("h3", "Size"), sizes, actions);
+  dialog.append(body);
+  dialog.addEventListener("close", () => dialog.remove(), {once: true});
+  dialog.addEventListener("click", event => { if (event.target === dialog) dialog.close(); });
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
 function openHomeCard(card, section) {
   const edit = homeEdit;
   if (!edit) return;
@@ -2390,6 +2521,10 @@ function openHomeCard(card, section) {
     card.visible = true;
     scheduleHomeSave();
     render();
+    return;
+  }
+  if (customizable(card)) {
+    if (canWrite("home")) homeCardLookDialog(card, section);
     return;
   }
   const item = dashboardItemData(card);
@@ -6273,30 +6408,31 @@ function editTile({user, tile, admin, onSave, onDelete}) {
   subtitle.maxLength = 120;
   subtitle.placeholder = "Optional, e.g. Ceiling light";
 
-  // What the tile does
-  const kinds = node("div", null, "segmented");
-  kinds.setAttribute("role", "radiogroup");
-  kinds.setAttribute("aria-label", "What it does");
-  const kindHint = node("small", null, "muted");
+  // What the tile does: pick an entity, the action follows from it (toggle, script,
+  // scene); admins can call any service instead.
+  const kindHint = node("p", null, "muted kind-hint");
   const target = node("div", null, "target");
+  const kindFor = entityId => {
+    const domain = entityId.split(".")[0];
+    return domain === "script" ? "script" : domain === "scene" ? "scene" : "toggle";
+  };
+  const pickDomains = [...new Set(actionKinds.flatMap(option => option.domains ?? []))];
   function drawKinds() {
-    kinds.replaceChildren();
-    for (const option of actionKinds) {
-      if (option.admin && !admin) continue;
-      const choice = node("button", option.label);
-      choice.type = "button";
-      choice.setAttribute("role", "radio");
-      choice.setAttribute("aria-checked", String(draft.action.kind === option.kind));
-      choice.disabled = locked;
-      choice.onclick = () => {
-        if (draft.action.kind === option.kind) return;
-        draft.action = option.kind === "service" ? {kind: "service", domain: "", service: "", data: {}} : {kind: option.kind, entity_id: ""};
+    const action = draft.action;
+    kindHint.replaceChildren();
+    if (action.kind === "service") kindHint.append(document.createTextNode("Calls a Home Assistant service."));
+    else if (action.entity_id) kindHint.append(document.createTextNode(
+      `${{toggle: "Turns", script: "Runs", scene: "Activates"}[action.kind] ?? "Uses"} ${action.entity_id}${action.kind === "toggle" ? " on and off" : ""}.`));
+    if (admin && !locked) {
+      const swap = node("button", action.kind === "service" ? "Pick an entity instead" : "Call a service instead", "link-button");
+      swap.type = "button";
+      swap.onclick = () => {
+        draft.action = action.kind === "service" ? {kind: "toggle", entity_id: ""} : {kind: "service", domain: "", service: "", data: {}};
         drawKinds();
         drawTarget();
       };
-      kinds.append(choice);
+      kindHint.append(" ", swap);
     }
-    kindHint.textContent = actionKinds.find(option => option.kind === draft.action.kind)?.hint ?? "";
   }
   function drawTarget() {
     target.replaceChildren();
@@ -6328,10 +6464,10 @@ function editTile({user, tile, admin, onSave, onDelete}) {
       target.append(row, field("Data", data, "JSON passed to the service."));
       return;
     }
-    const domains = actionKinds.find(option => option.kind === draft.action.kind).domains;
+    const domains = pickDomains;
     const search = node("input");
     search.type = "search";
-    search.placeholder = "Search";
+    search.placeholder = "Search lights, switches, scripts, scenes…";
     search.setAttribute("aria-label", "Search entities");
     const list = node("div", null, "entity-list");
     list.setAttribute("role", "listbox");
@@ -6339,16 +6475,27 @@ function editTile({user, tile, admin, onSave, onDelete}) {
     const showChosen = () => {
       chosen.replaceChildren();
       if (draft.action.entity_id) chosen.append(icon("check"), document.createTextNode(draft.action.entity_id));
-      else chosen.append(document.createTextNode("Pick an entity below."));
+      else chosen.append(document.createTextNode("Search for what this tile should control."));
     };
     showChosen();
     let entities = [];
     const drawList = () => {
       const query = search.value.trim().toLowerCase();
-      // The chosen entity stays on top; a few more, then type to narrow down.
+      const words = query.split(/\s+/).filter(Boolean);
+      // As the Home Assistant search: every word matches, a word naming the domain ranks it
+      // first, then names starting with the query. The chosen entity stays on top.
+      const rank = entity => {
+        const domain = entity.entityId.split(".")[0];
+        const name = (entity.name || entity.entityId).toLowerCase();
+        return [entity.entityId === draft.action.entity_id ? 0 : 1,
+          words.some(word => word === domain || domain.replace("_", " ").split(" ").includes(word)) ? 0 : 1,
+          name.startsWith(query) ? 0 : 1, name];
+      };
       const all = entities.filter(entity => domains.includes(entity.entityId.split(".")[0])
-        && (!query || entity.entityId.includes(query) || entity.name?.toLowerCase().includes(query)))
-        .sort((a, b) => (b.entityId === draft.action.entity_id) - (a.entityId === draft.action.entity_id));
+        && words.every(word => `${entity.name ?? ""} ${entity.entityId}`.toLowerCase().includes(word)))
+        .map(entity => [rank(entity), entity])
+        .sort(([a], [b]) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2] || a[3].localeCompare(b[3]))
+        .map(([, entity]) => entity);
       const matches = all.slice(0, 8);
       list.replaceChildren();
       for (const entity of matches) {
@@ -6360,7 +6507,9 @@ function editTile({user, tile, admin, onSave, onDelete}) {
         label.append(node("strong", entity.name || entity.entityId), node("small", entity.entityId));
         option.append(label, node("span", entity.state, "badge"));
         option.onclick = () => {
-          draft.action.entity_id = entity.entityId;
+          // The action follows from the entity: scripts run, scenes activate, the rest toggle.
+          draft.action = {kind: kindFor(entity.entityId), entity_id: entity.entityId};
+          drawKinds();
           if (!title.value.trim()) { title.value = entity.name || entity.entityId; title.dispatchEvent(new Event("input")); }
           showChosen();
           drawList();
@@ -6470,7 +6619,7 @@ function editTile({user, tile, admin, onSave, onDelete}) {
   actions.append(node("span", null, "spacer"), save);
 
   form.append(head, preview, field("Title", title), field("Subtitle", subtitle),
-    node("h3", "What it does"), kinds, kindHint, target,
+    node("h3", "What it does"), target, kindHint,
     node("h3", "Look"), icons, iconSearch, colors, ...(placed ? [node("h3", "Size on Home"), sizes] : []), pinned, actions);
   form.onsubmit = event => {
     event.preventDefault();

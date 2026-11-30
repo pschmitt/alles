@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.ShoppingCart
@@ -55,6 +56,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,6 +68,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -275,6 +280,13 @@ fun TodayScreen(
         controlTarget = id
     }
     var editing by rememberSaveable(username) { mutableStateOf(false) }
+    // A tile menu's Edit: into edit mode, straight to that tile's Customize sheet.
+    var styleOnEdit by remember(username) { mutableStateOf<String?>(null) }
+    fun customize(card: HomeLayoutCard) {
+        if (!canManageHome || !state.online) return
+        styleOnEdit = card.key
+        editing = true
+    }
     var saved by remember(username) { mutableStateOf<Profile?>(null) }
     LaunchedEffect(editTileRequest) {
         if (editTileRequest > 0) {
@@ -349,108 +361,135 @@ fun TodayScreen(
             )
             return
         }
-        when (card.kind) {
-            HomeCardKind.Overview ->
-                OverviewCard.entries
-                    .firstOrNull { it.id == card.id }
-                    ?.let {
-                        Tiles(
-                            snap,
-                            state,
-                            listOf(it),
-                            if (live) onOpenTasks else ({}),
-                            compact,
-                            onOpenWeather = { if (live) showingWeather = true },
-                            onOpenHomeSearch = { if (live) searchingHome = true },
-                            onOpenTask = { id -> if (live) openTask = id },
-                            onCompleteTask = { id -> if (live) onCompleteTask(id) },
-                            wide = card.isWide,
-                        )
-                    }
-            HomeCardKind.Shortcut ->
-                snap.shortcuts
-                    .find { it.id == card.id }
-                    ?.let {
-                        if (live)
-                            TodayShortcut(
-                                it,
+        // The user's own label, icon and color reach the tile through LocalCardLook.
+        CompositionLocalProvider(LocalCardLook provides card.look) {
+            when (card.kind) {
+                HomeCardKind.Overview ->
+                    OverviewCard.entries
+                        .firstOrNull { it.id == card.id }
+                        ?.let {
+                            Tiles(
+                                snap,
                                 state,
-                                wide = false,
-                                onShortcut,
-                                openControls,
+                                listOf(it),
+                                if (live) onOpenTasks else ({}),
                                 compact,
-                            )
-                        else
-                            ShortcutTile(
-                                it,
-                                queued = false,
-                                wide = false,
-                                menu = emptyList(),
-                                onClick = {},
-                                compact = compact,
-                            )
-                    }
-            HomeCardKind.Bookmark ->
-                snap.bookmarks
-                    .find { it.id == card.id }
-                    ?.let { bookmark ->
-                        DashboardTile(
-                            title = bookmark.title,
-                            subtitle = null,
-                            glyph =
-                                if (bookmark.kind == BookmarkKind.AndroidApp) Icons.Rounded.Apps
-                                else Icons.AutoMirrored.Rounded.OpenInNew,
-                            slot = "sky",
-                            wide = false,
-                            menu = emptyList(),
-                            onClick = {
-                                if (live) openBookmark(context, bookmark, onMessage)
-                            },
-                            compact = compact,
-                        )
-                    }
-            HomeCardKind.Person ->
-                snap.briefing.people
-                    .find { it.entityId == card.id }
-                    ?.let { PersonTile(it, compact, if (live) personMenu(it) else emptyList()) }
-            HomeCardKind.Highlight ->
-                snap.briefing.highlights
-                    .find { it.entityId == card.id }
-                    ?.let { HighlightTile(it, compact) }
-            HomeCardKind.Sensor ->
-                (snap.sensors.find { it.entityId == card.id } ?: EntityState(card.id, "unknown"))
-                    .let { entity ->
-                        Row {
-                            StatTile(
-                                compact = compact,
-                                icon = {
-                                    Icon(
-                                        entityGlyph(
-                                            entity.entityId,
-                                            entity.deviceClass,
-                                            entity.icon,
-                                        ),
-                                        null,
-                                        tint = Alles.Sun,
-                                    )
-                                },
-                                big =
-                                    sensorValue(
-                                        entity.state,
-                                        entity.unit,
-                                        entity.entityId,
-                                        entity.deviceClass,
-                                    ),
-                                small = entity.name,
-                                modifier =
-                                    Modifier.weight(1f)
-                                        .pressable(
-                                            onClick = { if (live) sensorTarget = entity.entityId },
-                                            label = "Open the history of ${entity.name}",
-                                        ),
+                                onOpenWeather = { if (live) showingWeather = true },
+                                onOpenHomeSearch = { if (live) searchingHome = true },
+                                onEditCard =
+                                    if (live && canManageHome && state.online) ({ customize(card) })
+                                    else null,
+                                onOpenTask = { id -> if (live) openTask = id },
+                                onCompleteTask = { id -> if (live) onCompleteTask(id) },
+                                wide = card.isWide,
                             )
                         }
-                    }
+                HomeCardKind.Shortcut ->
+                    snap.shortcuts
+                        .find { it.id == card.id }
+                        ?.let {
+                            if (live)
+                                TodayShortcut(
+                                    it,
+                                    state,
+                                    wide = false,
+                                    onShortcut,
+                                    openControls,
+                                    compact,
+                                )
+                            else
+                                ShortcutTile(
+                                    it,
+                                    queued = false,
+                                    wide = false,
+                                    menu = emptyList(),
+                                    onClick = {},
+                                    compact = compact,
+                                )
+                        }
+                HomeCardKind.Bookmark ->
+                    snap.bookmarks
+                        .find { it.id == card.id }
+                        ?.let { bookmark ->
+                            DashboardTile(
+                                title = bookmark.title,
+                                subtitle = null,
+                                glyph =
+                                    if (bookmark.kind == BookmarkKind.AndroidApp) Icons.Rounded.Apps
+                                    else Icons.AutoMirrored.Rounded.OpenInNew,
+                                slot = "sky",
+                                wide = false,
+                                menu = emptyList(),
+                                onClick = {
+                                    if (live) openBookmark(context, bookmark, onMessage)
+                                },
+                                compact = compact,
+                            )
+                        }
+                HomeCardKind.Person ->
+                    snap.briefing.people
+                        .find { it.entityId == card.id }
+                        ?.let { PersonTile(it, compact, if (live) personMenu(it) else emptyList()) }
+                HomeCardKind.Highlight ->
+                    snap.briefing.highlights
+                        .find { it.entityId == card.id }
+                        ?.let { HighlightTile(it, compact) }
+                HomeCardKind.Sensor ->
+                    (snap.sensors.find { it.entityId == card.id }
+                            ?: EntityState(card.id, "unknown"))
+                        .let { entity ->
+                            var sensorMenu by remember { mutableStateOf(false) }
+                            Row {
+                                StatTile(
+                                    compact = compact,
+                                    icon = {
+                                        Icon(
+                                            entityGlyph(
+                                                entity.entityId,
+                                                entity.deviceClass,
+                                                entity.icon,
+                                            ),
+                                            null,
+                                            tint = Alles.Sun,
+                                        )
+                                    },
+                                    big =
+                                        sensorValue(
+                                            entity.state,
+                                            entity.unit,
+                                            entity.entityId,
+                                            entity.deviceClass,
+                                        ),
+                                    small = entity.name,
+                                    modifier =
+                                        Modifier.weight(1f)
+                                            .pressable(
+                                                onClick = {
+                                                    if (live) sensorTarget = entity.entityId
+                                                },
+                                                onLongClick = { if (live) sensorMenu = true },
+                                                label = "Open the history of ${entity.name}",
+                                            ),
+                                )
+                                // Hold: History, and Edit for its Customize sheet.
+                                ItemMenu(
+                                    sensorMenu,
+                                    { sensorMenu = false },
+                                    entity.name,
+                                    listOfNotNull(
+                                        MenuEntry("History", Icons.Rounded.History) {
+                                            sensorTarget = entity.entityId
+                                        },
+                                        if (canManageHome && state.online)
+                                            MenuEntry("Edit", Icons.Rounded.Edit) {
+                                                customize(card)
+                                            }
+                                        else null,
+                                    ),
+                                )
+                            }
+                        }
+            }
         }
     }
     if (editing && snapshot != null) {
@@ -458,8 +497,10 @@ fun TodayScreen(
             snapshot = snapshot,
             api = api,
             online = state.online,
+            startStyling = styleOnEdit,
             onDone = { profile ->
                 editing = false
+                styleOnEdit = null
                 if (profile != null) saved = profile
                 scope.launch { onRefresh() }
             },
@@ -1022,6 +1063,8 @@ private fun Tiles(
     wide: Boolean = false,
     onOpenHomeSearch: () -> Unit = {},
     onOpenTask: (String) -> Unit = {},
+    /** The tile menu's Edit (into edit mode on this tile); null hides it. */
+    onEditCard: (() -> Unit)? = null,
 ) {
     val briefing = snapshot.briefing
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1105,7 +1148,8 @@ private fun Tiles(
                                 .pressable(onClick = onOpenTasks, label = "Open tasks"),
                     )
                 }
-                OverviewCard.HaSearch ->
+                OverviewCard.HaSearch -> {
+                    var menu by remember { mutableStateOf(false) }
                     StatTile(
                         compact = compact,
                         icon = { Icon(Icons.Rounded.Search, null, tint = Alles.Sky) },
@@ -1115,9 +1159,20 @@ private fun Tiles(
                             Modifier.weight(1f)
                                 .pressable(
                                     onClick = onOpenHomeSearch,
+                                    onLongClick = { menu = true },
                                     label = "Search Home Assistant",
                                 ),
                     )
+                    ItemMenu(
+                        menu,
+                        { menu = false },
+                        "Search Home Assistant",
+                        listOfNotNull(
+                            MenuEntry("Search", Icons.Rounded.Search, onClick = onOpenHomeSearch),
+                            onEditCard?.let { MenuEntry("Edit", Icons.Rounded.Edit, onClick = it) },
+                        ),
+                    )
+                }
                 OverviewCard.Groceries -> {
                     val open = snapshot.groceries.orEmpty().count { it.id !in state.pendingTaskIds }
                     StatTile(
@@ -1213,6 +1268,33 @@ private fun StatTile(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
 ) {
+    // The user's own icon, color and label for the tile, where set.
+    val look = LocalCardLook.current
+    val tint = look?.color?.let { if (it == "surface") Alles.TextSoft else Alles.slot(it) }
+    val custom = look?.icon
+    val icon: @Composable () -> Unit =
+        when {
+            custom != null -> {
+                { Icon(iconFor(custom), null, tint = tint ?: Alles.TextSoft) }
+            }
+            tint != null -> {
+                {
+                    Box(
+                        Modifier.graphicsLayer {
+                                compositingStrategy = CompositingStrategy.Offscreen
+                            }
+                            .drawWithContent {
+                                drawContent()
+                                drawRect(tint, blendMode = BlendMode.SrcIn)
+                            }
+                    ) {
+                        icon()
+                    }
+                }
+            }
+            else -> icon
+        }
+    val small = look?.title ?: small
     if (compact) {
         Row(
             verticalAlignment = Alignment.CenterVertically,

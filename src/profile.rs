@@ -229,6 +229,15 @@ struct HomeLayoutCard {
     cols: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     rows: Option<u8>,
+    /// The user's own label, icon and color for the tile; without them it
+    /// shows its defaults (bookmarks and Home Assistant tiles keep theirs in
+    /// their own editors).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    icon: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    color: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
@@ -271,6 +280,19 @@ impl HomeLayoutCard {
     }
 }
 
+/// An app icon (`bulb`), `auto` (Home Assistant's icon for the entity) or
+/// any Material Design Icon Home Assistant knows (`mdi:ceiling-light`).
+fn valid_icon(icon: &str) -> bool {
+    let mdi = icon.strip_prefix("mdi:");
+    !icon.is_empty()
+        && icon.len() <= 64
+        && mdi.is_none_or(|name| crate::icons::path(name).is_some())
+        && mdi
+            .unwrap_or(icon)
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+}
+
 fn is_entity_id(id: &str) -> bool {
     id.len() <= 255
         && id.split_once('.').is_some_and(|(domain, object)| {
@@ -296,6 +318,32 @@ impl HomeLayout {
     }
 
     fn validate(&mut self, bookmarks: &[Bookmark], shortcuts: &[Tile]) -> ApiResult<()> {
+        // Custom looks first: labels trimmed (an empty one is none), known icons and colors.
+        for section in &mut self.0 {
+            for card in &mut section.cards {
+                if let Some(title) = &mut card.title {
+                    *title = title.trim().to_owned();
+                    if title.chars().count() > 80 {
+                        return Err(ApiError::BadRequest(
+                            "A tile label can have up to 80 characters.".into(),
+                        ));
+                    }
+                }
+                if card.title.as_deref() == Some("") {
+                    card.title = None;
+                }
+                if card.icon.as_deref().is_some_and(|icon| !valid_icon(icon)) {
+                    return Err(ApiError::BadRequest("Unknown tile icon.".into()));
+                }
+                if card
+                    .color
+                    .as_deref()
+                    .is_some_and(|color| !COLORS.contains(&color))
+                {
+                    return Err(ApiError::BadRequest("Unknown tile color.".into()));
+                }
+            }
+        }
         let mut ids = HashSet::new();
         let mut panels = HashSet::new();
         let mut cards = HashSet::new();
@@ -826,6 +874,9 @@ pub async fn save(
                     wide: false,
                     cols: None,
                     rows: None,
+                    title: None,
+                    icon: None,
+                    color: None,
                 });
             }
         }
@@ -1001,17 +1052,7 @@ fn validate_tiles(tiles: &[Tile], current: &[Tile], admin: bool) -> ApiResult<()
         {
             return bad("A subtitle can have up to 120 characters.".into());
         }
-        // An app icon (`bulb`), `auto` (Home Assistant's icon for the entity)
-        // or any Material Design Icon Home Assistant knows (`mdi:ceiling-light`).
-        let mdi = tile.icon.strip_prefix("mdi:");
-        if tile.icon.is_empty()
-            || tile.icon.len() > 64
-            || mdi.is_some_and(|name| crate::icons::path(name).is_none())
-            || !mdi
-                .unwrap_or(&tile.icon)
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
-        {
+        if !valid_icon(&tile.icon) {
             return bad(format!("Unknown icon {}.", tile.icon));
         }
         if !COLORS.contains(&tile.color.as_str()) {
@@ -1327,6 +1368,9 @@ mod tests {
             wide: false,
             cols: None,
             rows: None,
+            title: None,
+            icon: None,
+            color: None,
         });
         assert!(layout.validate(&[], &[]).is_err());
     }
@@ -1359,6 +1403,18 @@ mod tests {
         layout.0[0].cards[1].rows = Some(5);
         assert!(layout.validate(&[], &[]).is_err());
         layout.0[0].cards[1].rows = Some(0);
+        assert!(layout.validate(&[], &[]).is_err());
+        layout.0[0].cards[1].rows = Some(1);
+        // Custom looks: a trimmed label (empty drops it), known icons and colors.
+        layout.0[0].cards[1].title = Some("  ".into());
+        layout.0[0].cards[1].icon = Some("mdi:lightbulb".into());
+        layout.0[0].cards[1].color = Some("sky".into());
+        assert!(layout.validate(&[], &[]).is_ok());
+        assert!(layout.0[0].cards[1].title.is_none());
+        layout.0[0].cards[1].icon = Some("mdi:nope-nope".into());
+        assert!(layout.validate(&[], &[]).is_err());
+        layout.0[0].cards[1].icon = None;
+        layout.0[0].cards[1].color = Some("plaid".into());
         assert!(layout.validate(&[], &[]).is_err());
     }
 

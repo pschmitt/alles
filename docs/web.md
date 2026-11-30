@@ -87,6 +87,11 @@ choose **Done** when you are finished.
   draw, and the Weather, Tasks, Overdue tasks, Groceries, People at home, or
   Search Home Assistant tiles) or creates a new bookmark, Home Assistant tile
   or sensor tile there. New ones come first, in the same rows as the rest.
+- **Customize**: tap any tile without an editor of its own (the weather, Tasks,
+  people, sensors, the search tile, ...) in edit mode to give it your own
+  label, icon (the app's or any of Home Assistant's) and color, and its size;
+  **Reset** brings back its defaults. Home Assistant tiles use the entity's
+  own icon from Home Assistant unless you pick another one.
 - **Search Home Assistant**: the tile opens a search over the lights,
   switches, scenes, scripts, locks, covers and other things you can control.
   Pick one for its controls, as on a Home Assistant tile (on/off, sliders,

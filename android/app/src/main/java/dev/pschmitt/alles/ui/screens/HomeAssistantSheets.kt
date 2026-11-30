@@ -55,6 +55,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -95,6 +96,7 @@ import java.util.Date
 import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -461,11 +463,14 @@ internal fun SensorSheet(
     onDismiss: () -> Unit,
 ) {
     var hours by remember { mutableIntStateOf(24) }
-    val history by
-        produceState<Result<EntityHistory>?>(null, entityId, hours, online) {
-            value = null
-            value = loadHistory(api, online, entityId, hours)
+    // Both periods load at once, so switching to the week is instant.
+    val periods = remember(entityId) { mutableStateMapOf<Int, Result<EntityHistory>>() }
+    LaunchedEffect(entityId, online) {
+        listOf(24, 168).forEach { span ->
+            launch { periods[span] = loadHistory(api, online, entityId, span) }
         }
+    }
+    val history = periods[hours]
     val entity = history?.getOrNull()?.entity
     ModalBottomSheet(
         onDismissRequest = onDismiss,

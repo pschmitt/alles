@@ -275,6 +275,10 @@ data class HomeLayoutCard(
     /** Width and height in grid units (four across, a small tile one row high), 1 to 4 each. */
     val cols: Int? = null,
     val rows: Int? = null,
+    /** The user's own label, icon and color; null shows the tile's default. */
+    val title: String? = null,
+    val icon: String? = null,
+    val color: String? = null,
 )
 
 @Serializable

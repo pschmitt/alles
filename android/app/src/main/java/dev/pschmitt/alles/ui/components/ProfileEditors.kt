@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,6 +41,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -84,7 +86,7 @@ import kotlinx.serialization.json.put
 // The same tile editor and profile settings as the web app (web/app.js,
 // "Profiles"): keep names, wording and rules in step.
 
-private val tileIcons =
+internal val tileIcons =
     listOf(
         "bulb",
         "moon",
@@ -98,7 +100,7 @@ private val tileIcons =
         "cart",
         "bolt",
     )
-private val tileColors = listOf("lime", "coral", "sky", "sun", "surface")
+internal val tileColors = listOf("lime", "coral", "sky", "sun", "surface")
 private val toggleDomains =
     setOf(
         "light",
@@ -478,16 +480,23 @@ internal fun TileEditorSheet(
                     color = Alles.Muted,
                 )
             } else {
-                Segmented(
-                    options = Kind.entries.filter { admin || !it.adminOnly },
-                    selected = kind,
-                    label = { it.label },
-                    onSelect = {
-                        kind = it
-                        entity = ""
-                    },
-                )
-                Text(kind.hint, style = MaterialTheme.typography.bodyMedium, color = Alles.Muted)
+                // Pick an entity and the action follows from it (as on the web); admins can
+                // call any service instead.
+                if (admin) {
+                    TextButton(
+                        onClick = {
+                            kind = if (kind == Kind.Service) Kind.Toggle else Kind.Service
+                            entity = ""
+                        },
+                        contentPadding = PaddingValues(0.dp),
+                    ) {
+                        Text(
+                            if (kind == Kind.Service) "Pick an entity instead"
+                            else "Call a service instead",
+                            color = Alles.Lime,
+                        )
+                    }
+                }
                 if (kind == Kind.Service) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedTextField(
@@ -535,15 +544,22 @@ internal fun TileEditorSheet(
                     )
                 } else {
                     Text(
-                        entity.ifEmpty { "Pick an entity below." },
-                        fontFamily = FontFamily.Monospace,
-                        color = if (entity.isEmpty()) Alles.Muted else Alles.Lime,
+                        if (entity.isEmpty()) "Search for what this tile should control."
+                        else
+                            "${
+                                when (kind) {
+                                    Kind.Script -> "Runs"
+                                    Kind.Scene -> "Activates"
+                                    else -> "Turns"
+                                }
+                            } $entity${if (kind == Kind.Toggle) " on and off" else ""}.",
+                        color = if (entity.isEmpty()) Alles.Muted else Alles.TextSoft,
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     OutlinedTextField(
                         query,
                         { query = it },
-                        label = { Text("Search") },
+                        label = { Text("Search lights, switches, scripts, scenes…") },
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         singleLine = true,
                         colors = allesFieldColors(),
@@ -553,16 +569,35 @@ internal fun TileEditorSheet(
                             },
                     )
                     val list = entities
+                    val words = query.trim().lowercase().split(' ').filter { it.isNotEmpty() }
+                    val pickable = Kind.entries.flatMap { it.domains }.toSet()
+                    // As the Home Assistant search: every word matches, a word naming the domain
+                    // ranks it first, then names starting with the query; the chosen one on top.
                     val all =
                         list
-                            ?.filter { it.entityId.substringBefore('.') in kind.domains }
-                            ?.filter {
-                                query.isBlank() ||
-                                    it.entityId.contains(query, ignoreCase = true) ||
-                                    it.name?.contains(query, ignoreCase = true) == true
+                            ?.filter { it.entityId.substringBefore('.') in pickable }
+                            ?.filter { item ->
+                                val hay = "${item.name.orEmpty()} ${item.entityId}".lowercase()
+                                words.all { it in hay }
                             }
-                            // The chosen entity stays on top; a few more, then type to narrow.
-                            ?.sortedByDescending { it.entityId == entity }
+                            ?.sortedWith(
+                                compareBy(
+                                    { it.entityId != entity },
+                                    { item ->
+                                        val domain = item.entityId.substringBefore('.')
+                                        words.none {
+                                            it == domain ||
+                                                it in domain.replace('_', ' ').split(' ')
+                                        }
+                                    },
+                                    {
+                                        !(it.name ?: it.entityId)
+                                            .lowercase()
+                                            .startsWith(query.trim().lowercase())
+                                    },
+                                    { (it.name ?: it.entityId).lowercase() },
+                                )
+                            )
                     val matches = all?.take(ENTITY_PICKER_ROWS)
                     val more = (all?.size ?: 0) - (matches?.size ?: 0)
                     Column(
@@ -579,6 +614,13 @@ internal fun TileEditorSheet(
                                 matches.forEach { item ->
                                     EntityRow(item, item.entityId == entity) {
                                         entity = item.entityId
+                                        // Scripts run, scenes activate, everything else toggles.
+                                        kind =
+                                            when (item.entityId.substringBefore('.')) {
+                                                "script" -> Kind.Script
+                                                "scene" -> Kind.Scene
+                                                else -> Kind.Toggle
+                                            }
                                         if (title.isBlank()) title = item.name ?: item.entityId
                                     }
                                 }

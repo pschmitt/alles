@@ -204,11 +204,12 @@ internal fun DashboardTile(
 /** Who is home: a person from the briefing as a Home tile. */
 @Composable
 internal fun PersonTile(person: Person, compact: Boolean, menu: List<MenuEntry>) {
+    val look = LocalCardLook.current
     DashboardTile(
-        title = person.name,
+        title = look?.title ?: person.name,
         subtitle = if (person.home) "Home" else "Away",
-        glyph = Icons.Rounded.Person,
-        slot = "surface",
+        glyph = look?.icon?.let(::iconFor) ?: Icons.Rounded.Person,
+        slot = look?.color ?: "surface",
         wide = false,
         menu = menu,
         onClick = {},
@@ -233,11 +234,12 @@ internal fun PersonTile(person: Person, compact: Boolean, menu: List<MenuEntry>)
 /** A briefing highlight, such as the power draw, as a Home tile. */
 @Composable
 internal fun HighlightTile(highlight: Highlight, compact: Boolean) {
+    val look = LocalCardLook.current
     DashboardTile(
         title = highlight.value,
-        subtitle = highlight.label,
-        glyph = iconFor(highlight.icon ?: "bolt"),
-        slot = "surface",
+        subtitle = look?.title ?: highlight.label,
+        glyph = iconFor(look?.icon ?: highlight.icon ?: "bolt"),
+        slot = look?.color ?: "surface",
         wide = false,
         menu = emptyList(),
         onClick = {},
