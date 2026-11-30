@@ -40,6 +40,7 @@ import dev.pschmitt.alles.net.Person
 import dev.pschmitt.alles.net.Shortcut
 import dev.pschmitt.alles.ui.components.Avatar
 import dev.pschmitt.alles.ui.components.ItemMenu
+import dev.pschmitt.alles.ui.components.LocalCardMenu
 import dev.pschmitt.alles.ui.components.MenuEntry
 import dev.pschmitt.alles.ui.components.iconFor
 import dev.pschmitt.alles.ui.components.pressable
@@ -91,6 +92,8 @@ internal fun DashboardTile(
 ) {
     var showMenu by remember { mutableStateOf(false) }
     ItemMenu(showMenu, { showMenu = false }, title, menu)
+    // On Home the shared tile menu takes the long press.
+    val cardMenu = LocalCardMenu.current
     // A tile turning on or off fades to its new color instead of jumping.
     val background by animateColorAsState(Alles.slot(slot), tween(300), label = "Tile color")
     val content by animateColorAsState(Alles.onSlot(slot), tween(300), label = "Tile content")
@@ -105,7 +108,9 @@ internal fun DashboardTile(
                         onClick = onClick,
                         label = title,
                         onLongClick =
-                            onLongClick ?: if (menu.isNotEmpty()) ({ showMenu = true }) else null,
+                            cardMenu
+                                ?: onLongClick
+                                ?: if (menu.isNotEmpty()) ({ showMenu = true }) else null,
                     )
                     // After pressable, so the whole tile springs in on a press.
                     .background(background, RoundedCornerShape(22.dp))
@@ -151,7 +156,9 @@ internal fun DashboardTile(
                     onClick = onClick,
                     label = title,
                     onLongClick =
-                        onLongClick ?: if (menu.isNotEmpty()) ({ showMenu = true }) else null,
+                        cardMenu
+                            ?: onLongClick
+                            ?: if (menu.isNotEmpty()) ({ showMenu = true }) else null,
                 )
                 // After pressable, so the whole tile springs in on a press.
                 .background(background, RoundedCornerShape(32.dp))

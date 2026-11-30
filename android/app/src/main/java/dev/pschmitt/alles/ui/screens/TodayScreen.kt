@@ -40,9 +40,12 @@ import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.Thunderstorm
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.WbSunny
@@ -109,6 +112,7 @@ import dev.pschmitt.alles.ui.components.Avatar
 import dev.pschmitt.alles.ui.components.CloseButton
 import dev.pschmitt.alles.ui.components.FoldChevron
 import dev.pschmitt.alles.ui.components.ItemMenu
+import dev.pschmitt.alles.ui.components.LocalCardMenu
 import dev.pschmitt.alles.ui.components.MenuEntry
 import dev.pschmitt.alles.ui.components.ResumeTile
 import dev.pschmitt.alles.ui.components.SectionFolds
@@ -228,6 +232,20 @@ fun TodayScreen(
         }
     }
     var tileEditing by remember(username) { mutableStateOf<Pair<Profile, Tile>?>(null) }
+    // A Home Assistant tile's editor, from its controls or its menu.
+    fun editShortcut(id: String) {
+        val user = username ?: return
+        scope.launch {
+            try {
+                val profile = api.profile(user)
+                profile.shortcuts.find { it.id == id }?.let { tileEditing = profile to it }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onMessage(e.message ?: "Couldn't load the tile.")
+            }
+        }
+    }
     val controlTile = snapshot?.shortcuts?.firstOrNull { it.id == controlTarget }
     val controlEntity = controlTile?.controlEntity
     // Holding a tile opens its sheet: details, controls and an explicit Run, never the action.
@@ -248,18 +266,7 @@ fun TodayScreen(
                 if (canManageHome && state.online && username != null) {
                     {
                         controlTarget = null
-                        scope.launch {
-                            try {
-                                val profile = api.profile(username)
-                                profile.shortcuts
-                                    .find { it.id == controlTile.id }
-                                    ?.let { tileEditing = profile to it }
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                onMessage(e.message ?: "Couldn't load the tile.")
-                            }
-                        }
+                        editShortcut(controlTile.id)
                     }
                 } else null,
         ) { control, value ->
@@ -380,9 +387,104 @@ fun TodayScreen(
             HomeCardKind.Sensor -> hasTiles
         }
     }
-    // A Home tile; [live] tiles act on taps, the editor's are only pictures.
+    // The same menu for every Home tile (hold or right-click): what it does, then Edit.
+    fun cardMenu(card: HomeLayoutCard): List<MenuEntry> {
+        val snap = snapshot ?: return emptyList()
+        val entries = mutableListOf<MenuEntry>()
+        when (card.kind) {
+            HomeCardKind.Shortcut ->
+                snap.shortcuts
+                    .find { it.id == card.id }
+                    ?.let { shortcut ->
+                        entries +=
+                            MenuEntry("Run", iconFor(shortcut.displayIcon)) { onShortcut(card.id) }
+                        entries +=
+                            MenuEntry("Controls", Icons.Rounded.Tune) { openControls(card.id) }
+                    }
+            HomeCardKind.Bookmark ->
+                snap.bookmarks
+                    .find { it.id == card.id }
+                    ?.let { bookmark ->
+                        entries +=
+                            MenuEntry("Open", bookmarkGlyph(bookmark)) {
+                                openBookmark(context, bookmark, onMessage)
+                            }
+                    }
+            HomeCardKind.Sensor ->
+                entries += MenuEntry("History", Icons.Rounded.History) { sensorTarget = card.id }
+            HomeCardKind.Person ->
+                snap.briefing.people
+                    .find { it.entityId == card.id }
+                    ?.let { entries += personMenu(it).filter { entry -> entry.enabled } }
+            HomeCardKind.Highlight -> Unit
+            HomeCardKind.Overview ->
+                when (card.id) {
+                    OverviewCard.Weather.id ->
+                        entries +=
+                            MenuEntry("Forecast", Icons.Rounded.WbSunny) { showingWeather = true }
+                    OverviewCard.HaSearch.id ->
+                        entries +=
+                            MenuEntry("Search", Icons.Rounded.Search) { searchingHome = true }
+                    OverviewCard.Tasks.id,
+                    OverviewCard.Overdue.id,
+                    OverviewCard.Groceries.id ->
+                        entries +=
+                            MenuEntry("Open Tasks", Icons.Rounded.CheckBox, onClick = onOpenTasks)
+                    OverviewCard.NextUp.id -> {
+                        val next = snap.briefing.nextTask
+                        if (next != null) {
+                            entries +=
+                                MenuEntry("Open task", Icons.Rounded.CheckBox) {
+                                    openTask = next.id
+                                }
+                            entries +=
+                                MenuEntry("Mark done", Icons.Rounded.Check) {
+                                    onCompleteTask(next.id)
+                                }
+                        } else
+                            entries +=
+                                MenuEntry(
+                                    "Open Tasks",
+                                    Icons.Rounded.CheckBox,
+                                    onClick = onOpenTasks,
+                                )
+                    }
+                    OverviewCard.Announcements.id ->
+                        entries +=
+                            MenuEntry("Show all", iconFor("mdi:bullhorn")) {
+                                showingAnnouncements = true
+                            }
+                    OverviewCard.Resume.id -> {
+                        tv?.watching?.resume?.firstOrNull()?.let { item ->
+                            entries +=
+                                MenuEntry("Play", Icons.Rounded.PlayArrow) {
+                                    context.startActivity(
+                                        PlayerActivity.intent(
+                                            context,
+                                            item.id,
+                                            item.title,
+                                            item.subtitle,
+                                            item.url,
+                                        )
+                                    )
+                                }
+                        }
+                        entries += MenuEntry("Open TV", Icons.Rounded.Tv, onClick = onOpenTv)
+                    }
+                }
+        }
+        if (canManageHome) {
+            entries +=
+                MenuEntry("Edit", Icons.Rounded.Edit) {
+                    if (card.kind == HomeCardKind.Shortcut) editShortcut(card.id)
+                    else customize(card)
+                }
+        }
+        return entries
+    }
+
     @Composable
-    fun HomeCard(card: HomeLayoutCard, size: TileSize, live: Boolean) {
+    fun HomeCardContent(card: HomeLayoutCard, size: TileSize, live: Boolean) {
         val snap = snapshot ?: return
         val compact = size != TileSize.Regular
         if (size == TileSize.Mini) {
@@ -428,9 +530,7 @@ fun TodayScreen(
                             HomeCardKind.Sensor -> ({ sensorTarget = card.id })
                             else -> ({})
                         },
-                onLongClick =
-                    if (live && card.kind == HomeCardKind.Shortcut) ({ openControls(card.id) })
-                    else null,
+                onLongClick = LocalCardMenu.current,
             )
             return
         }
@@ -552,7 +652,6 @@ fun TodayScreen(
                     (snap.sensors.find { it.entityId == card.id }
                             ?: EntityState(card.id, "unknown"))
                         .let { entity ->
-                            var sensorMenu by remember { mutableStateOf(false) }
                             Row {
                                 StatTile(
                                     compact = compact,
@@ -581,31 +680,31 @@ fun TodayScreen(
                                                 onClick = {
                                                     if (live) sensorTarget = entity.entityId
                                                 },
-                                                onLongClick = { if (live) sensorMenu = true },
+                                                onLongClick = LocalCardMenu.current,
                                                 label = "Open the history of ${entity.name}",
                                             ),
-                                )
-                                // Hold: History, and Edit for its Customize sheet.
-                                ItemMenu(
-                                    sensorMenu,
-                                    { sensorMenu = false },
-                                    entity.name,
-                                    listOfNotNull(
-                                        MenuEntry("History", Icons.Rounded.History) {
-                                            sensorTarget = entity.entityId
-                                        },
-                                        if (canManageHome && state.online)
-                                            MenuEntry("Edit", Icons.Rounded.Edit) {
-                                                customize(card)
-                                            }
-                                        else null,
-                                    ),
                                 )
                             }
                         }
             }
         }
     }
+    // A Home tile; [live] tiles act on taps (and hold for the shared menu), the editor's are
+    // only pictures.
+    @Composable
+    fun HomeCard(card: HomeLayoutCard, size: TileSize, live: Boolean) {
+        val entries = if (live) cardMenu(card) else emptyList()
+        var menuOpen by remember(card.key) { mutableStateOf(false) }
+        Box(propagateMinConstraints = true) {
+            CompositionLocalProvider(
+                LocalCardMenu provides (if (entries.isNotEmpty()) ({ menuOpen = true }) else null)
+            ) {
+                HomeCardContent(card, size, live)
+            }
+            ItemMenu(menuOpen, { menuOpen = false }, snapshot?.cardTitle(card) ?: "Tile", entries)
+        }
+    }
+
     if (editing && snapshot != null) {
         HomeEditMode(
             snapshot = snapshot,
@@ -1040,7 +1139,7 @@ private fun TodayShortcut(
         wide = wide,
         menu = listOf(MenuEntry("Run", iconFor(shortcut.displayIcon), onClick = run)),
         onClick = run,
-        onLongClick = { openControls(shortcut.id) },
+        onLongClick = LocalCardMenu.current ?: { openControls(shortcut.id) },
         compact = compact,
     )
 }
@@ -1117,7 +1216,12 @@ private fun NextUpTile(
     val mark = look?.icon?.let(::iconFor)
     val shape = RoundedCornerShape(if (compact) 22.dp else 32.dp)
     // A tap opens the task's details, as in Tasks; the check completes it.
-    val open = Modifier.pressable(onClick = onOpen, label = "Open $content")
+    val open =
+        Modifier.pressable(
+            onClick = onOpen,
+            onLongClick = LocalCardMenu.current,
+            label = "Open $content",
+        )
     val label = if (time != null) "$word at $time" else word
     // The label, with the user's icon before it where set.
     val labelRow: @Composable (Modifier) -> Unit = { rowModifier ->
@@ -1292,7 +1396,7 @@ private fun Tiles(
                                 Modifier.weight(1f)
                                     .pressable(
                                         onClick = onOpenWeather,
-                                        onLongClick = onOpenWeather,
+                                        onLongClick = LocalCardMenu.current ?: onOpenWeather,
                                         label = "Open the forecast",
                                     ),
                         )
@@ -1308,7 +1412,11 @@ private fun Tiles(
                             else "Tasks today",
                         modifier =
                             Modifier.weight(1f)
-                                .pressable(onClick = onOpenTasks, label = "Open tasks"),
+                                .pressable(
+                                    onClick = onOpenTasks,
+                                    onLongClick = LocalCardMenu.current,
+                                    label = "Open tasks",
+                                ),
                     )
                 }
                 OverviewCard.PeopleAtHome -> {
@@ -1336,7 +1444,11 @@ private fun Tiles(
                         small = if (overdue == 1) "overdue task" else "overdue tasks",
                         modifier =
                             Modifier.weight(1f)
-                                .pressable(onClick = onOpenTasks, label = "Open tasks"),
+                                .pressable(
+                                    onClick = onOpenTasks,
+                                    onLongClick = LocalCardMenu.current,
+                                    label = "Open tasks",
+                                ),
                     )
                 }
                 OverviewCard.Resume ->
@@ -1365,7 +1477,7 @@ private fun Tiles(
                             Modifier.weight(1f)
                                 .pressable(
                                     onClick = onOpenHomeSearch,
-                                    onLongClick = { menu = true },
+                                    onLongClick = LocalCardMenu.current ?: { menu = true },
                                     label = "Search Home Assistant",
                                 ),
                     )
@@ -1388,7 +1500,11 @@ private fun Tiles(
                         small = if (open == 1) "grocery item" else "grocery items",
                         modifier =
                             Modifier.weight(1f)
-                                .pressable(onClick = onOpenTasks, label = "Open groceries"),
+                                .pressable(
+                                    onClick = onOpenTasks,
+                                    onLongClick = LocalCardMenu.current,
+                                    label = "Open groceries",
+                                ),
                     )
                 }
             }

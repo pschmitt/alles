@@ -76,6 +76,12 @@ import androidx.compose.ui.unit.dp
 import dev.pschmitt.alles.ui.theme.Alles
 import kotlin.math.abs
 
+/**
+ * Opens a Home tile's shared menu (hold or right-click), when the tile is on Home: every tile's
+ * long press goes there, so all show the same kind of menu.
+ */
+val LocalCardMenu = androidx.compose.runtime.compositionLocalOf<(() -> Unit)?> { null }
+
 /** Server icon names to glyphs. */
 fun iconFor(name: String?): ImageVector =
     // Home Assistant's icons come from the server (blank until loaded).

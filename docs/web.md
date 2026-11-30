@@ -54,7 +54,7 @@ Deleting the conversation removes its originals. History shows filenames.
 Home brings together your briefing, tasks overview, Quick actions, Around
 the house, bookmarks, and Home Assistant tiles. Existing `/home` links open the same dashboard.
 
-Tap the weather tile, or right-click or long-press it, for the forecast: how
+Tap the weather tile (or **Forecast** in its menu) for the forecast: how
 it feels, humidity, wind and pressure, the next hours and the coming days
 (from Home Assistant's `weather.get_forecasts`).
 
@@ -120,9 +120,12 @@ any service.
 
 ### Home Assistant tile controls
 
-Press and hold any Home Assistant tile to open its sheet. On the web, you can
-also right-click the tile or focus it and press Shift+F10. Holding never runs
-the tile: a short press does. The sheet says what the tile does (for example
+Every Home tile has the same menu when you press and hold it (or right-click
+it): what the tile does first (**Run** and **Controls** for a Home Assistant
+tile, **History** for a sensor, **Search**, **Forecast**, **Open Tasks**,
+**Play**, **Open**...), then **Edit**, which opens its editor in edit mode.
+Holding never runs a tile: a short press does. **Controls** opens a Home
+Assistant tile's sheet (also Shift+F10 on a focused tile elsewhere). The sheet says what the tile does (for example
 "Runs script.bedtime") and has a **Run** or **Activate** button for scripts
 and scenes.
 

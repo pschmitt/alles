@@ -1320,10 +1320,6 @@ function overviewTile(section, queued) {
     result.append(icon("search"), text);
     result.setAttribute("aria-label", "Search Home Assistant");
     result.onclick = () => haSearchDialog();
-    attachMenu(result, () => [
-      {label: "Search", icon: "search", run: () => haSearchDialog()},
-      ...customizeEntry({kind: "overview", id: "haSearch"}),
-    ], "Search Home Assistant");
     return result;
   }
   if (section === "tasks" && user.connectors.todoist) {
@@ -1666,21 +1662,59 @@ function sensorTile(entity) {
   element.append(glyph, text);
   element.setAttribute("aria-label", `${sensorName(entity) ?? entity.entityId}: ${value}. Open its history`);
   element.onclick = () => sensorDialog(entity.entityId);
-  attachMenu(element, () => [
-    {label: "History", icon: "clock", run: () => sensorDialog(entity.entityId)},
-    ...customizeEntry({kind: "sensor", id: entity.entityId}),
-  ], sensorName(entity) ?? entity.entityId);
   return element;
 }
 
-/** "Edit" for a tile's menu: into edit mode, straight to its Customize sheet. */
-function customizeEntry(card) {
-  if (!canWrite("home") || !online()) return [];
+/** A Home tile's menu: what the tile does (run, controls, history, open...), then Edit. */
+function homeCardMenu(card, element) {
+  const entries = [];
+  const openRoute = path => { setRoute(path); void run(renderRoute); };
+  if (card.kind === "shortcut") {
+    const shortcut = dashboardItemData(card);
+    if (shortcut) {
+      entries.push({label: "Run", icon: tileIcon(shortcut), run: () => element.click()});
+      entries.push({label: "Controls", icon: "mdi:tune-variant", run: () => showTileControls(shortcut, element)});
+    }
+  } else if (card.kind === "bookmark") {
+    const bookmark = dashboardItemData(card);
+    if (bookmark) entries.push({label: "Open", icon: bookmark.kind === "page" ? pageIcon(bookmark.target) : "external",
+      run: () => bookmark.kind === "page" ? openRoute(notificationAppPath(bookmark.target) ?? "/") : openExternal(bookmark.target)});
+  } else if (card.kind === "sensor") {
+    entries.push({label: "History", icon: "clock", run: () => sensorDialog(card.id)});
+  } else if (card.kind === "person") {
+    const person = homePerson(card.id);
+    if (person) entries.push(...personMenu(person).filter(entry => !entry.disabled));
+  } else if (card.kind === "overview") {
+    const next = snapshot.briefing.nextTask;
+    const actions = {
+      weather: [{label: "Forecast", icon: "sun", run: () => void weatherDialog()}],
+      haSearch: [{label: "Search", icon: "search", run: () => haSearchDialog()}],
+      tasks: [{label: "Open Tasks", icon: "tasks", run: () => openRoute("/tasks")}],
+      overdue: [{label: "Open Tasks", icon: "tasks", run: () => openRoute("/tasks")}],
+      groceries: [{label: "Open Tasks", icon: "cart", run: () => openRoute("/tasks")}],
+      nextUp: next ? [{label: "Open task", icon: "tasks", run: () => void taskSheet(next.id)},
+        {label: "Mark done", icon: "check", run: () => enqueue("task_close", {taskId: next.id})}]
+        : [{label: "Open Tasks", icon: "tasks", run: () => openRoute("/tasks")}],
+      announcements: [{label: "Show all", icon: "mdi:bullhorn", run: () => announcementsSheet()}],
+      resume: [{label: "Open TV", icon: "tv", run: () => openRoute("/tv")}],
+      peopleAtHome: [],
+    }[card.id] ?? [];
+    const item = card.id === "resume" ? read(key("tv"), null)?.watching?.resume?.[0] : null;
+    if (item) entries.unshift({label: "Play", icon: "play", run: () => playItem(item)});
+    entries.push(...actions);
+  }
+  return [...entries, ...homeEditEntry(card)];
+}
+
+/** "Edit" for every tile's menu: into edit mode and its editor (Customize, the
+    bookmark's or the Home Assistant tile's). */
+function homeEditEntry(card) {
+  if (!canWrite("home")) return [];
   return [{label: "Edit", icon: "edit", run: () => {
     if (!homeEdit) startHomeEdit();
     render();
     const placed = homeCardPlacement(card);
-    if (placed) homeCardLookDialog(placed.card, placed.section);
+    if (placed) openHomeCard(placed.card, placed.section);
   }}];
 }
 
@@ -2014,9 +2048,11 @@ function weatherNow({condition, temperature, temperatureUnit}) {
     have all three in their own editor. */
 const customizable = card => card.kind !== "shortcut";
 
-/** A tile with the user's own label, icon and color, where set. */
+/** A tile with the user's own label, icon and color, where set, and the same hold (or
+    right-click) menu as every tile: its own actions first, then Edit. */
 function homeLayoutTile(card, queued, queuedShortcuts) {
   const element = homeLayoutTileBase(card, queued, queuedShortcuts);
+  if (element) attachMenu(element, () => homeCardMenu(card, element), () => homeCardTitle(card) ?? "Tile");
   if (!element || !customizable(card)) return element;
   if (card.color) element.dataset.slot = card.color;
   // Next up: the icon goes before its label (its own icon is the check button).
@@ -2050,7 +2086,7 @@ function homeLayoutTileBase(card, queued, queuedShortcuts) {
   if (!item) return null;
   if (card.kind === "shortcut") {
     return tabInfo("home") && snapshot.user.connectors.homeAssistant
-      ? homeShortcutTile(item, queuedShortcuts)
+      ? homeShortcutTile(item, queuedShortcuts, {holdForControls: false})
       : null;
   }
   if (!webBookmark(item)) return null;
@@ -2076,7 +2112,6 @@ function personTile(person) {
   text.append(node("span", person.name, "title"), node("span", person.home ? "Home" : "Away", "subtitle"));
   element.append(glyph, text);
   element.setAttribute("aria-label", `${person.name}, ${person.home ? "home" : "away"}`);
-  attachMenu(element, () => personMenu(person), person.name);
   return element;
 }
 
@@ -3434,7 +3469,7 @@ function renderHomeShortcuts(content, title) {
   section.append(grid);
 }
 
-function homeShortcutTile(shortcut, queued) {
+function homeShortcutTile(shortcut, queued, {holdForControls = true} = {}) {
   const tileButton = node("button", null, "shortcut");
   tileButton.type = "button";
   tileButton.dataset.slot = shortcut.color;
@@ -3454,7 +3489,7 @@ function homeShortcutTile(shortcut, queued) {
     tileButton.append(node("span", null, "spinner"));
   }
   tileButton.setAttribute("aria-label", [shortcut.title, shortcut.subtitle, shortcut.state?.state].filter(Boolean).join(", "));
-  attachTileControls(tileButton, shortcut);
+  if (holdForControls) attachTileControls(tileButton, shortcut);
   tileButton.onclick = event => {
     const box = tileButton.getBoundingClientRect();
     const x = event.clientX ? event.clientX - box.left : box.width / 2;

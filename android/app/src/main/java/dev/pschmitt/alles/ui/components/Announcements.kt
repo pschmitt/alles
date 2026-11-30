@@ -65,6 +65,7 @@ fun AnnouncementTile(
                 .clip(shape)
                 .pressable(
                     onClick = onOpen,
+                    onLongClick = LocalCardMenu.current,
                     label =
                         "${announcements.size} announcements: ${top.title.ifBlank { level.label }}",
                 )

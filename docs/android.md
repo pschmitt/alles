@@ -68,7 +68,7 @@ when you leave the app, and Up next at the end of an episode. See
 
 ## Palette and menus
 
-Tap or long-press the weather tile for the forecast, as on the web.
+Tap the weather tile (or **Forecast** in its menu) for the forecast, as on the web.
 Flick up on the tab bar, or tap the search button on Home, for the same
 command palette as the web app. Slide left or right along the tab bar to
 switch tabs quickly, as on the web: each half tab of sliding switches at once,
@@ -97,8 +97,10 @@ their own and can be undone and redone step by step with the arrows next to
 phone (**Saved on this phone**) and are sent once it is back online; bookmarks
 and Home Assistant tiles need a connection. In Tasks, completing a task or moving a
 grocery item shows a snackbar with **Undo**, and the undo button in the Tasks
-header steps back further. Press and hold any Home Assistant tile for
-its sheet: what it does, a **Run** button for scripts and scenes, an on/off
+header steps back further. Every Home tile has the same menu on a long
+press: its actions (**Run** and **Controls** for a Home Assistant tile,
+**History** for a sensor, **Search**, **Forecast**, **Open Tasks**, **Play**,
+**Open**...), then **Edit**. **Controls** opens a Home Assistant tile's sheet: what it does, a **Run** button for scripts and scenes, an on/off
 switch, sliders, color presets and cover buttons. Holding never runs it. The
 **Search Home Assistant** tile and sensor tiles work as on the web: search
 anything you can control and open its controls, or tap a sensor for its graph

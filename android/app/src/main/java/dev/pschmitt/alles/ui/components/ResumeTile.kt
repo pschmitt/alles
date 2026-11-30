@@ -51,6 +51,7 @@ fun ResumeTile(
             .clip(shape)
             .pressable(
                 onClick = { if (item != null) onPlay(item) else onOpenTv() },
+                onLongClick = LocalCardMenu.current,
                 label = item?.let { "Resume ${it.title}" } ?: "Open TV",
             )
             .background(Alles.Surface)
