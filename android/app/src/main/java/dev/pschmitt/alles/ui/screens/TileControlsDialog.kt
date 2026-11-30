@@ -197,20 +197,39 @@ internal fun TileControlsDialog(
             val verb =
                 when (kind) {
                     "toggle" -> "Toggles"
-                    "script" -> "Runs"
-                    "scene" -> "Activates"
-                    "service" -> "Calls"
-                    "todoist_quick_add" -> "Adds"
+                    "script" -> "Runs a script"
+                    "scene" -> "Activates a scene"
+                    "service" -> "Calls a service"
+                    "todoist_quick_add" -> "Adds to Todoist"
                     else -> null
                 }
             if (verb != null && target != null) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "$verb $target",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Alles.Muted,
-                        modifier = Modifier.weight(1f),
-                    )
+                // What it does as a small card: the action, its target on one line, Run.
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(Alles.SurfaceHigh)
+                            .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            verb,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Alles.Muted,
+                        )
+                        Text(
+                            target,
+                            style =
+                                MaterialTheme.typography.bodyMedium.copy(
+                                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
+                                ),
+                            color = Alles.TextSoft,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     if (kind != "toggle" && onRun != null) {
                         Spacer(Modifier.width(12.dp))
                         Button(

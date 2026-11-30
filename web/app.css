@@ -1349,8 +1349,11 @@ video::cue { font: 500 clamp(1rem, 2.6vw, 1.6rem)/1.35 var(--body); color: #fff;
 .tile-color.custom { background: conic-gradient(#ff3b30, #ffd60a, #34c759, #32d1ff, #0a84ff, #bf5af2, #ff3b30); color: var(--ink); }
 .tile-color.custom .icon { width: 1.1rem; height: 1.1rem; stroke-width: 3; }
 .tile-color.custom input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-.tile-controls-info { display: flex; align-items: center; justify-content: space-between; gap: .75rem; min-height: 2.75rem; }
-.tile-controls-info > span { min-width: 0; overflow-wrap: anywhere; font-size: .9rem; }
+.tile-controls-info { display: flex; align-items: center; justify-content: space-between; gap: .75rem; min-height: 3.5rem; padding: .6rem .6rem .6rem 1rem; border-radius: var(--radius-m); background: var(--surface-high); }
+.tile-controls-what { display: grid; gap: .1rem; min-width: 0; }
+.tile-controls-what small { color: var(--muted); font-size: .8rem; }
+.tile-controls-what code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-soft, var(--text)); font-size: .88rem; }
+.tile-controls-info .button { flex: none; }
 .tile-controls-foot { display: flex; justify-content: flex-end; margin-top: -.25rem; }
 
 @media (max-width: 860px) {
@@ -1512,3 +1515,20 @@ button.sensor-tile { border: 0; text-align: left; font: inherit; cursor: pointer
 .sensor-band { fill: var(--surface-high); }
 .sensor-band.is-on { fill: var(--lime); }
 .sensor-band.is-gone { fill: var(--outline); opacity: .5; }
+
+.next-up-tile[role="button"] { cursor: pointer; }
+
+/* On phones every sheet is a bottom sheet, as on Android: docked to the
+   bottom edge, full width, sliding up. */
+@media (max-width: 560px) {
+  .sheet {
+    width: 100%; max-width: 100%; max-height: 92dvh; margin: auto 0 0;
+    border-width: 1px 0 0; border-radius: var(--radius-l) var(--radius-l) 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+    transform: translateY(100%);
+    transition: opacity .2s, transform .35s var(--ease-out), overlay .35s allow-discrete, display .35s allow-discrete;
+  }
+  .sheet[open] { transform: none; }
+  @starting-style { .sheet[open] { opacity: 0; transform: translateY(100%); } }
+  :is(.weather-dialog, .tile-controls, .entity-search, .sensor-dialog, .home-add-sheet) { width: 100%; }
+}

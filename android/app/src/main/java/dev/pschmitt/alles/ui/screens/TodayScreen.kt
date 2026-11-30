@@ -148,6 +148,19 @@ fun TodayScreen(
             onControl = onEntityControl,
         )
     }
+    var openTask by remember(username) { mutableStateOf<String?>(null) }
+    openTask?.let { id ->
+        TaskDetailSheet(
+            id = id,
+            cached = snapshot?.tasks?.firstOrNull { it.id == id },
+            api = api,
+            onComplete = onCompleteTask,
+            onDismiss = { openTask = null },
+            onMessage = onMessage,
+            onChanged = { scope.launch { onRefresh() } },
+            readOnly = !snapshot.canWrite("tasks"),
+        )
+    }
     var sensorTarget by remember(username) { mutableStateOf<String?>(null) }
     sensorTarget?.let { id ->
         SensorSheet(id, snapshot?.sensors?.find { it.entityId == id }, api, state.online) {
@@ -327,6 +340,7 @@ fun TodayScreen(
                                 when (card.id) {
                                     "weather" -> ({ showingWeather = true })
                                     "haSearch" -> ({ searchingHome = true })
+                                    "nextUp" -> ({ openTask = next?.id })
                                     "tasks",
                                     "overdue",
                                     "groceries" -> onOpenTasks
@@ -354,6 +368,7 @@ fun TodayScreen(
                             compact,
                             onOpenWeather = { if (live) showingWeather = true },
                             onOpenHomeSearch = { if (live) searchingHome = true },
+                            onOpenTask = { id -> if (live) openTask = id },
                             onCompleteTask = { id -> if (live) onCompleteTask(id) },
                             wide = card.wide,
                         )
@@ -940,8 +955,11 @@ private fun NextUpTile(
     wide: Boolean,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpen: () -> Unit = {},
 ) {
     val shape = RoundedCornerShape(if (compact) 22.dp else 32.dp)
+    // A tap opens the task's details, as in Tasks; the check completes it.
+    val open = Modifier.pressable(onClick = onOpen, label = "Open $content")
     val label = if (time != null) "Next up at $time" else "Next up"
     val check: @Composable (androidx.compose.ui.unit.Dp) -> Unit = { size ->
         Box(
@@ -963,6 +981,7 @@ private fun NextUpTile(
                     modifier
                         .fillMaxHeight()
                         .clip(shape)
+                        .then(open)
                         .background(Alles.Lime)
                         .padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
             ) {
@@ -985,7 +1004,14 @@ private fun NextUpTile(
                 check(36.dp)
             }
         !wide ->
-            Box(modifier.fillMaxHeight().clip(shape).background(Alles.Lime).padding(14.dp)) {
+            Box(
+                modifier
+                    .fillMaxHeight()
+                    .clip(shape)
+                    .then(open)
+                    .background(Alles.Lime)
+                    .padding(14.dp)
+            ) {
                 Text(
                     label,
                     style = MaterialTheme.typography.labelMedium,
@@ -1011,6 +1037,7 @@ private fun NextUpTile(
                     modifier
                         .fillMaxHeight()
                         .clip(shape)
+                        .then(open)
                         .background(Alles.Lime)
                         .padding(start = 18.dp, end = 12.dp, top = 12.dp, bottom = 14.dp),
             ) {
@@ -1045,6 +1072,7 @@ private fun Tiles(
     onCompleteTask: (String) -> Unit = {},
     wide: Boolean = false,
     onOpenHomeSearch: () -> Unit = {},
+    onOpenTask: (String) -> Unit = {},
 ) {
     val briefing = snapshot.briefing
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1060,6 +1088,7 @@ private fun Tiles(
                             wide = wide,
                             onDone = { onCompleteTask(next.id) },
                             modifier = Modifier.weight(1f),
+                            onOpen = { onOpenTask(next.id) },
                         )
                     }
                 OverviewCard.Weather ->

@@ -1120,6 +1120,14 @@ function nextUpTile(next) {
     enqueue("task_close", {taskId: next.id});
   }, "icon-button check");
   card.append(body, done);
+  // A tap opens the task's details, as in Tasks; the check completes it.
+  card.tabIndex = 0;
+  card.setAttribute("role", "button");
+  card.setAttribute("aria-label", `Next up: ${next.content}. Open the task`);
+  card.onclick = () => void taskSheet(next.id);
+  card.addEventListener("keydown", event => {
+    if (event.target === card && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); void taskSheet(next.id); }
+  });
   return card;
 }
 
@@ -2724,10 +2732,15 @@ function showTileControls(shortcut, trigger, options = {}) {
 
   // What the tile does, and an explicit way to do it for scripts and scenes.
   const kind = shortcut.action?.kind;
-  const what = {toggle: "Toggles", script: "Runs", scene: "Activates", service: "Calls", todoist_quick_add: "Adds"}[kind];
+  const what = {toggle: "Toggles", script: "Runs a script", scene: "Activates a scene", service: "Calls a service", todoist_quick_add: "Adds to Todoist"}[kind];
   if (what && shortcut.action) {
+    // What it does as a small card: the action, its target on one line, Run.
     const info = node("div", null, "tile-controls-info");
-    info.append(node("span", `${what} ${describeAction(shortcut.action)}`, "muted"));
+    const text = node("div", null, "tile-controls-what");
+    const target = node("code", describeAction(shortcut.action));
+    target.title = describeAction(shortcut.action);
+    text.append(node("small", what), target);
+    info.append(text);
     if (kind !== "toggle") {
       info.append(button(kind === "scene" ? "Activate" : "Run", () => {
         if (username !== controlUser) { dialog.close(); return; }

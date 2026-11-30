@@ -2,10 +2,13 @@ package dev.pschmitt.alles.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -16,15 +19,19 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,8 +57,10 @@ import dev.pschmitt.alles.ui.components.DownloadProgress
 import dev.pschmitt.alles.ui.components.SectionLabel
 import dev.pschmitt.alles.ui.components.downloadLabel
 import dev.pschmitt.alles.ui.player.PlayerActivity
+import dev.pschmitt.alles.ui.theme.Alles
 import kotlinx.coroutines.CancellationException
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun StashScreen(
     repository: Repository,
@@ -228,25 +237,44 @@ fun StashScreen(
         val key = MediaDownloads.Key(library, scene.id)
         val downloaded = saved.any { it.id == scene.id }
         val state = status[key]
-        AlertDialog(
+        // A bottom sheet, as the TV info sheets.
+        ModalBottomSheet(
             onDismissRequest = { selected = null },
-            title = {
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = Alles.Surface,
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier =
+                    Modifier.verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp)
+                        .padding(bottom = 20.dp)
+                        .navigationBarsPadding(),
+            ) {
                 Row(verticalAlignment = Alignment.Top) {
-                    Text(scene.title, modifier = Modifier.weight(1f))
+                    Text(
+                        scene.title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = Alles.Text,
+                        modifier = Modifier.weight(1f),
+                    )
                     CloseButton({ selected = null })
                 }
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    scene.thumbnail?.let { thumbnail ->
-                        Artwork(
-                            repository.api.absoluteUrl(thumbnail),
-                            Modifier.fillMaxWidth().aspectRatio(16f / 9f),
-                            privateArtwork = true,
-                        )
+                scene.thumbnail?.let { thumbnail ->
+                    Artwork(
+                        repository.api.absoluteUrl(thumbnail),
+                        Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+                        privateArtwork = true,
+                    )
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Button(enabled = downloaded || online, onClick = { play(scene) }) {
+                        Text("Play")
                     }
                     if (downloaded) {
-                        Text("Downloaded")
                         OutlinedButton(onClick = { deletionFailed = !downloads.delete(key) }) {
                             Text("Delete download")
                         }
@@ -262,19 +290,11 @@ fun StashScreen(
                             Text(downloadLabel(state))
                         }
                     }
-                    if (deletionFailed) Text("Couldn't delete the download.")
-                    DownloadProgress(state, onCancel = { downloads.cancel(key) })
                 }
-            },
-            confirmButton = {
-                Button(
-                    enabled = downloaded || online,
-                    onClick = { play(scene) },
-                ) {
-                    Text("Play")
-                }
-            },
-        )
+                if (deletionFailed) Text("Couldn't delete the download.", color = Alles.Coral)
+                DownloadProgress(state, onCancel = { downloads.cancel(key) })
+            }
+        }
     }
 }
 

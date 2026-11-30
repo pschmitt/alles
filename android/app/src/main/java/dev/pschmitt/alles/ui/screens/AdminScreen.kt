@@ -47,10 +47,12 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -98,6 +100,7 @@ import org.osmdroid.views.overlay.Polygon
  * The Admin tab, like the web Admin page: pick a recipient, send a notification, ask for a
  * location, and manage anyone's app (Home tiles and phone settings).
  */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun AdminScreen(
     topBar: @Composable () -> Unit = {},
@@ -171,15 +174,20 @@ fun AdminScreen(
         )
     }
 
-    LaunchedEffect(Unit) {
+    // Pull to refresh reloads the users, devices and sent requests.
+    var reload by remember { mutableIntStateOf(0) }
+    var refreshing by remember { mutableStateOf(false) }
+    LaunchedEffect(reload) {
         recipients =
             try {
                 api.recipients()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                onMessage("Couldn't load the users. Pull down on Home and try again.")
-                emptyList()
+                onMessage("Couldn't load the users. Pull down to try again.")
+                recipients ?: emptyList()
+            } finally {
+                refreshing = false
             }
         val available = recipients.orEmpty()
         if (available.none { it.username == notifyRecipient })
@@ -188,7 +196,7 @@ fun AdminScreen(
             locateRecipient = available.firstOrNull()?.username
         locateRecipient?.let { session.lastLocationRecipient = it }
     }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(reload) {
         try {
             devices = api.notificationDevices()
         } catch (e: CancellationException) {
@@ -198,7 +206,7 @@ fun AdminScreen(
         }
     }
     // Location answers arrive within seconds; poll while the tab is open.
-    LaunchedEffect(Unit) {
+    LaunchedEffect(reload) {
         while (true) {
             runCatching { api.sentLocations() }.onSuccess { sent = it }
             delay(if (sent.any { it.status == "pending" }) 4_000 else 20_000)
@@ -208,7 +216,14 @@ fun AdminScreen(
         recipients?.firstOrNull { it.username == user }?.displayName ?: user
     }
 
-    Box(Modifier.fillMaxSize()) {
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = {
+            refreshing = true
+            reload++
+        },
+        modifier = Modifier.fillMaxSize(),
+    ) {
         LazyColumn(
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 120.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),

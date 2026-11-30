@@ -95,7 +95,7 @@ switch, sliders, color presets and cover buttons. Holding never runs it. The
 **Search Home Assistant** tile and sensor tiles work as on the web: search
 anything you can control and open its controls, or tap a sensor for its graph
 and activity. Admins get an
-**Admin** tab (`alles://admin`) to send notifications, request locations and
+**Admin** tab (`alles://admin`, pull down to reload it) to send notifications, request locations and
 see them on an OpenStreetMap map, and manage anyone's Home tiles and phone
 settings.
 

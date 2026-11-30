@@ -38,7 +38,13 @@ class MediaDownloads(private val context: Context, private val scope: CoroutineS
     data class Library(val server: String, val username: String, val service: String)
 
     @Serializable
-    data class Entry(val id: String, val title: String, val filename: String = "original")
+    data class Entry(
+        val id: String,
+        val title: String,
+        val filename: String = "original",
+        /** The artwork's server path, for the On this device cards. */
+        val poster: String? = null,
+    )
 
     data class Key(val library: Library, val id: String)
 
@@ -59,7 +65,11 @@ class MediaDownloads(private val context: Context, private val scope: CoroutineS
         data class Failed(override val title: String, val message: String) : Status
     }
 
-    private class Pending(val title: String, val link: suspend () -> TvDownloadLink)
+    private class Pending(
+        val title: String,
+        val link: suspend () -> TvDownloadLink,
+        val poster: String?,
+    )
 
     private class Retryable(message: String) : IOException(message)
 
@@ -116,13 +126,21 @@ class MediaDownloads(private val context: Context, private val scope: CoroutineS
             .sortedBy { it.title.lowercase() }
 
     @Synchronized
-    fun start(key: Key, title: String, link: suspend () -> TvDownloadLink) {
+    fun start(
+        key: Key,
+        title: String,
+        poster: String? = null,
+        link: suspend () -> TvDownloadLink,
+    ) {
         if (_status.value[key] is Status.Downloading || localFile(key) != null) return
-        requests[key] = Pending(title, link)
+        requests[key] = Pending(title, link, poster)
         _status.update { it + (key to Status.Downloading(title)) }
         DownloadService.start(context)
-        jobs[key] = scope.launch { run(key, title, link) }
+        jobs[key] = scope.launch { run(key, title, poster, link) }
     }
+
+    /** The size of a saved original, in bytes. */
+    fun size(key: Key): Long? = localFile(key)?.length()
 
     /** Starts a failed download again, resuming from what it saved. */
     @Synchronized
@@ -130,7 +148,7 @@ class MediaDownloads(private val context: Context, private val scope: CoroutineS
         val request = requests[key] ?: return false
         if (_status.value[key] !is Status.Failed) return false
         _status.update { it - key }
-        start(key, request.title, request.link)
+        start(key, request.title, request.poster, request.link)
         return true
     }
 
@@ -160,14 +178,19 @@ class MediaDownloads(private val context: Context, private val scope: CoroutineS
         return deleted
     }
 
-    private suspend fun run(key: Key, title: String, link: suspend () -> TvDownloadLink) {
+    private suspend fun run(
+        key: Key,
+        title: String,
+        poster: String?,
+        link: suspend () -> TvDownloadLink,
+    ) {
         val published = directory(key)
         val pending = pending(key)
         try {
             var attempt = 0
             while (true) {
                 try {
-                    download(key, title, link, pending, published)
+                    download(key, title, poster, link, pending, published)
                     break
                 } catch (error: Retryable) {
                     attempt += 1
@@ -201,6 +224,7 @@ class MediaDownloads(private val context: Context, private val scope: CoroutineS
     private suspend fun download(
         key: Key,
         title: String,
+        poster: String?,
         link: suspend () -> TvDownloadLink,
         pending: File,
         published: File,
@@ -299,7 +323,7 @@ class MediaDownloads(private val context: Context, private val scope: CoroutineS
                 throw Retryable(error.message ?: "network error")
             }
             File(pending, "info.json")
-                .writeText(Json.encodeToString(Entry(key.id, title, filename)))
+                .writeText(Json.encodeToString(Entry(key.id, title, filename, poster)))
             // A leftover folder without a valid entry would block the rename.
             if (published.exists() && read(published) == null) published.deleteRecursively()
             if (!pending.renameTo(published)) throw IOException("Couldn't save the download.")

@@ -15,12 +15,11 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -39,14 +38,16 @@ import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -59,7 +60,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
@@ -67,8 +67,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.pschmitt.alles.AllesApplication
@@ -180,6 +178,7 @@ private fun openUrl(context: Context, url: String) {
 private fun kindLabel(mediaType: String) = if (mediaType == "tv") "Show" else "Movie"
 
 /** Jellyfin, Seerr requests, Transmission downloads and what Sonarr and Radarr expect. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TvScreen(
     topBar: @Composable () -> Unit = {},
@@ -358,19 +357,14 @@ fun TvScreen(
             parentDetail = null
         }
 
-        Dialog(
+        // A bottom sheet, as the other info sheets (tasks, tiles, weather).
+        ModalBottomSheet(
             onDismissRequest = ::closeDetails,
-            properties = DialogProperties(usePlatformDefaultWidth = false),
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = Alles.Surface,
         ) {
-            Surface(
-                modifier =
-                    Modifier.widthIn(max = 600.dp)
-                        .fillMaxWidth(0.92f)
-                        .heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.84f),
-                shape = RoundedCornerShape(24.dp),
-                color = Alles.Surface,
-            ) {
-                Column {
+            run {
+                Column(Modifier.navigationBarsPadding()) {
                     Row(
                         modifier =
                             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
@@ -500,11 +494,39 @@ fun TvScreen(
                 }
             }
         }
-        if (saved.isNotEmpty()) {
-            item { Text("On this device", style = MaterialTheme.typography.titleLarge) }
-            items(saved, key = { "saved-" + it.id }) { entry ->
-                TextButton(onClick = { selectedDetail = "items/${entry.id}" }) {
-                    Text(entry.title)
+        if (saved.isNotEmpty() && libraryKey != null) {
+            item { Heading("On this device", saved.size) }
+            item {
+                // Posters as the other rows; older downloads borrow theirs from the overview.
+                val known =
+                    tv?.watching
+                        ?.let { it.resume + it.nextUp + it.latest }
+                        .orEmpty()
+                        .associateBy {
+                            it.id
+                        }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(saved, key = { "saved-" + it.id }) { entry ->
+                        val size =
+                            remember(entry.id, downloadChanges) {
+                                downloads.size(MediaDownloads.Key(libraryKey, entry.id))
+                            }
+                        MediaCardLayout(
+                            title = entry.title,
+                            subtitle =
+                                size?.let { "Downloaded · ${formatBytes(it)}" } ?: "Downloaded",
+                            image = entry.poster ?: known[entry.id]?.let { it.poster ?: it.thumb },
+                            wide = false,
+                            artworkLabel = "Play ${entry.title}",
+                            onArtwork = {
+                                context.startActivity(
+                                    PlayerActivity.intent(context, entry.id, entry.title, null, "")
+                                )
+                            },
+                            onDetails = { selectedDetail = "items/${entry.id}" },
+                            modifier = Modifier.width(120.dp),
+                        )
+                    }
                 }
             }
         }
@@ -798,7 +820,8 @@ private fun TvDetailsScreen(
             }
         when (val detail = details) {
             null ->
-                if (local != null) {
+                // Offline (or Jellyfin unreachable): what the saved copy knows.
+                if (local != null && (!online || error != null)) {
                     item { TvDetailsHeading(local.title) }
                     item {
                         TvDetailActions {
@@ -852,7 +875,7 @@ private fun TvDetailsScreen(
                         } else if (data.downloadName != null && key != null) {
                             OutlinedButton(
                                 onClick = {
-                                    downloads.start(key, item.title) {
+                                    downloads.start(key, item.title, item.poster ?: item.thumb) {
                                         repository.api.tvOriginalDownload(item.id)
                                     }
                                 },
