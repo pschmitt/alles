@@ -68,10 +68,13 @@ choose **Done** when you are finished.
 - **Everything is a tile**: Next up too, so each can be
   moved, resized, removed and added back with **Add tile**. Tapping Next up
   opens the task's details, as in Tasks; its check completes the task.
-- **Size**: the resize badge in a tile's corner makes it mini (a square with
-  just its icon), small or large, and small or large tiles one column wide or
-  two; the tile editor's **Size on Home** does the same outside
-  edit mode. Two small tiles stack beside a large one. The grid button
+- **Size**: the resize badge in a tile's corner opens a 4×4 grid: tap a cell
+  to make the tile that many units wide and high (a phone row is four units
+  across, a small tile one row high), from a 1×1 icon to 4×4; 2×1 is small,
+  2×2 large, and 1×3 or 2×3 tall. The tile editor's **Size on Home** does the
+  same outside edit mode. One unit across shows just the icon, one row the
+  compact layout. Tiles fill gaps in order, so small ones stack beside tall
+  ones. The grid button
   next to a section's name makes all its tiles large or small. Quick actions
   and Around the house start with small tiles.
 - **Hide**: the eye button hides a section and keeps its place. Hidden

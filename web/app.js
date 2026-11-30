@@ -1714,27 +1714,85 @@ function normalizeHomeLayout(sections) {
 /** A tile's own size, else its section's: "compact" or "regular". */
 const homeCardSize = (card, section) => card.size ?? section.size ?? "regular";
 
-/** Mini tiles are one grid unit, small ones two across, large ones two across and two down;
-    a wide tile spans four units. */
-function sizeHomeTile(element, card, section) {
+/** A card's span in grid units: its own `cols` × `rows`, else from its size and `wide`
+    (mini 1×1, small 2×1, large 2×2, wide twice as wide). */
+function homeCardSpan(card, section) {
+  if (card.cols && card.rows) return {cols: card.cols, rows: card.rows};
   const size = homeCardSize(card, section);
-  element.classList.toggle("is-compact", size !== "regular");
-  element.classList.toggle("is-mini", size === "mini");
-  element.classList.toggle("is-wide", !!card.wide && size !== "mini");
-  if (size === "mini") element.title ||= homeCardTitle(card) ?? "";
+  if (size === "mini") return {cols: 1, rows: 1};
+  return {cols: card.wide ? 4 : 2, rows: size === "regular" ? 2 : 1};
+}
+
+/** Places a tile over its span; one unit across shows just the icon, one row the compact
+    layout, three or more units across the wide one. */
+function sizeHomeTile(element, card, section) {
+  const {cols, rows} = homeCardSpan(card, section);
+  element.style.setProperty("--cols", cols);
+  element.style.setProperty("--rows", rows);
+  element.classList.toggle("is-mini", cols === 1);
+  element.classList.toggle("is-compact", cols > 1 && rows === 1);
+  element.classList.toggle("is-wide", cols >= 3);
+  if (cols === 1) element.title ||= homeCardTitle(card) ?? "";
   return element;
+}
+
+/** A 4×4 grid of units: tap a cell to make the tile that wide and high. */
+function sizePicker(current, onPick, {narrowest = 1} = {}) {
+  const wrap = node("div", null, "size-picker");
+  const grid = node("div", null, "size-picker-grid");
+  grid.setAttribute("role", "grid");
+  grid.setAttribute("aria-label", "Width and height in units");
+  const output = node("output");
+  let chosen = current;
+  const paint = (preview = chosen) => {
+    for (const cell of grid.children) {
+      const {cols, rows} = cell.dataset;
+      cell.classList.toggle("in-span", cols <= chosen.cols && rows <= chosen.rows);
+      cell.classList.toggle("is-preview", cols <= preview.cols && rows <= preview.rows);
+      cell.setAttribute("aria-pressed", String(+cols === chosen.cols && +rows === chosen.rows));
+    }
+    output.textContent = `${preview.cols} × ${preview.rows}`;
+  };
+  for (let rows = 1; rows <= 4; rows++) {
+    for (let cols = 1; cols <= 4; cols++) {
+      const cell = node("button");
+      cell.type = "button";
+      cell.dataset.cols = cols;
+      cell.dataset.rows = rows;
+      cell.setAttribute("aria-label", `${cols} wide, ${rows} high`);
+      cell.disabled = cols < narrowest;
+      cell.onpointerenter = () => paint({cols, rows});
+      cell.onfocus = () => paint({cols, rows});
+      cell.onclick = () => { chosen = {cols, rows}; paint(); onPick(chosen); };
+      grid.append(cell);
+    }
+  }
+  grid.onpointerleave = () => paint();
+  paint();
+  wrap.append(grid, output);
+  return wrap;
+}
+
+/** The size dialog of a tile in the Home editor. */
+function homeSizeDialog(card, section, name) {
+  const dialog = node("dialog", null, "sheet size-dialog");
+  dialog.setAttribute("aria-label", `Size of ${name}`);
+  const body = node("div", null, "sheet-body");
+  const head = node("div", null, "sheet-head");
+  head.append(node("h2", "Size"), closeButton(() => dialog.close()));
+  body.append(head, node("p", name, "muted"), sizePicker(homeCardSpan(card, section), span => {
+    resizeHomeCard(card, section, span);
+    dialog.close();
+  }, {narrowest: canBeMini(card) ? 1 : 2}));
+  dialog.append(body);
+  dialog.addEventListener("close", () => dialog.remove(), {once: true});
+  dialog.addEventListener("click", event => { if (event.target === dialog) dialog.close(); });
+  document.body.append(dialog);
+  dialog.showModal();
 }
 
 /** The greeting and Next up mean nothing as an icon alone. */
 const canBeMini = card => !(card.kind === "overview" && ["briefing", "nextUp"].includes(card.id));
-
-const homeTileSizes = [
-  {size: "mini", wide: false, label: "Mini"},
-  {size: "compact", wide: false, label: "Small"},
-  {size: "compact", wide: true, label: "Small, wide"},
-  {size: "regular", wide: false, label: "Large"},
-  {size: "regular", wide: true, label: "Large, wide"},
-];
 
 /** Where a card sits on Home: the editor's draft while editing, else the saved layout. */
 function homeCardPlacement(card, sections = homeEdit?.draft ?? (snapshot?.homeLayout && normalizeHomeLayout(snapshot.homeLayout))) {
@@ -1758,10 +1816,7 @@ async function setHomeCardSize(card, option) {
   const layout = normalizeHomeLayout(structuredClone(current.homeLayout ?? snapshot.homeLayout ?? []));
   const placed = homeCardPlacement(card, layout);
   if (!placed) return;
-  if (option.size === (placed.section.size ?? "regular")) delete placed.card.size;
-  else placed.card.size = option.size;
-  if (option.wide) placed.card.wide = true;
-  else delete placed.card.wide;
+  applyHomeSpan(placed.card, placed.section, option);
   const stored = await saveProfile(user, {homeLayout: layout}, current.version);
   if (snapshot?.user.username === user) {
     snapshot = {...snapshot, homeLayout: stored.homeLayout, profileVersion: stored.version};
@@ -1770,12 +1825,19 @@ async function setHomeCardSize(card, option) {
   }
 }
 
-/** Sets a tile's size; one matching its section's drops the override. */
-function resizeHomeCard(card, section, {size, wide}) {
+/** Sets a tile's span, plus the nearest size and `wide` for older apps. */
+function applyHomeSpan(card, section, {cols, rows}) {
+  card.cols = cols;
+  card.rows = rows;
+  const size = cols === 1 && rows === 1 ? "mini" : rows === 1 ? "compact" : "regular";
   if (size === (section.size ?? "regular")) delete card.size;
   else card.size = size;
-  if (wide) card.wide = true;
+  if (cols >= 4) card.wide = true;
   else delete card.wide;
+}
+
+function resizeHomeCard(card, section, span) {
+  applyHomeSpan(card, section, span);
   scheduleHomeSave();
   render();
 }
@@ -2150,7 +2212,7 @@ function homeEditSection(section, panels, queued, queuedShortcuts) {
       section.size = compact ? "regular" : "compact";
       if (section.size === "regular") delete section.size;
       // The section's size applies to all its tiles again.
-      for (const card of section.cards) delete card.size;
+      for (const card of section.cards) { delete card.size; delete card.cols; delete card.rows; }
       scheduleHomeSave();
       render();
     }, "icon-button small");
@@ -2241,14 +2303,7 @@ function homeEditCard(card, section, queued, queuedShortcuts) {
   resize.title = "Size";
   resize.onclick = event => {
     event.stopPropagation();
-    const box = resize.getBoundingClientRect();
-    const current = homeCardSize(card, section);
-    contextMenu(box.left, box.bottom + 4, homeTileSizes.filter(option => option.size !== "mini" || canBeMini(card)).map(option => ({
-      label: option.label,
-      icon: option.size === "mini" ? "size-mini" : `size-${option.size === "compact" ? "small" : "large"}${option.wide ? "-wide" : ""}`,
-      checked: option.size === current && option.wide === !!card.wide,
-      run: () => resizeHomeCard(card, section, option),
-    })), name);
+    homeSizeDialog(card, section, name);
   };
   element.append(resize);
   element.addEventListener("pointerdown", event => startHomeDrag(event, element, "card"));
@@ -6332,23 +6387,9 @@ function editTile({user, tile, admin, onSave, onDelete}) {
 
   // Its size on Home, where it is placed there (the layout keeps it, not the tile).
   const placed = tile && user === username ? homeCardPlacement({kind: "shortcut", id: tile.id}) : null;
-  let size = placed && {size: homeCardSize(placed.card, placed.section), wide: !!placed.card.wide};
-  const sizes = node("div", null, "segmented tile-sizes");
-  sizes.setAttribute("role", "radiogroup");
-  sizes.setAttribute("aria-label", "Size on Home");
-  const drawSizes = () => {
-    sizes.replaceChildren();
-    for (const option of homeTileSizes) {
-      const choice = node("button");
-      choice.type = "button";
-      choice.setAttribute("role", "radio");
-      choice.setAttribute("aria-checked", String(option.size === size.size && option.wide === size.wide));
-      choice.append(icon(option.size === "mini" ? "size-mini" : `size-${option.size === "compact" ? "small" : "large"}${option.wide ? "-wide" : ""}`), node("span", option.label));
-      choice.onclick = () => { size = {size: option.size, wide: option.wide}; drawSizes(); };
-      sizes.append(choice);
-    }
-  };
-  if (placed) drawSizes();
+  const startSpan = placed && homeCardSpan(placed.card, placed.section);
+  let size = startSpan;
+  const sizes = placed ? sizePicker(startSpan, span => { size = span; }) : null;
 
   const actions = node("div", null, "sheet-actions");
   if (onDelete) {
@@ -6379,7 +6420,7 @@ function editTile({user, tile, admin, onSave, onDelete}) {
       subtitle: subtitle.value.trim() || null,
       pinned: pin.checked,
     };
-    const resized = placed && (size.size !== homeCardSize(placed.card, placed.section) || size.wide !== !!placed.card.wide);
+    const resized = placed && (size.cols !== startSpan.cols || size.rows !== startSpan.rows);
     void run(async () => {
       await onSave(bareTile(result));
       if (resized) await setHomeCardSize(placed.card, size);

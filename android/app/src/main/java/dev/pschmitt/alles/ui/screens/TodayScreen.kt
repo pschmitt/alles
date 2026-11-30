@@ -214,15 +214,15 @@ fun TodayScreen(
                 .firstOrNull { it.kind == HomeCardKind.Shortcut && it.id == tile.id }
                 ?.let { section to it }
         }
-        var resize by remember { mutableStateOf<Pair<TileSize, Boolean>?>(null) }
+        var resize by remember { mutableStateOf<TileSpan?>(null) }
         TileEditorSheet(
             user = profile.username,
             tile = tile,
             admin = snapshot?.user?.admin == true,
             api = api,
             onDismiss = { tileEditing = null },
-            homeSize = placed?.let { (section, card) -> card.sizeIn(section) to card.wide },
-            onHomeSize = { size, wide -> resize = size to wide },
+            homeSize = placed?.let { (section, card) -> card.spanIn(section) },
+            onHomeSize = { resize = it },
             onSave = { next ->
                 scope.launch {
                     try {
@@ -237,7 +237,7 @@ fun TodayScreen(
                                         },
                                 ),
                             )
-                        resize?.let { (size, wide) ->
+                        resize?.let { span ->
                             val sections = layout.orEmpty()
                             api.saveProfile(
                                 profile.username,
@@ -249,14 +249,7 @@ fun TodayScreen(
                                                 cards =
                                                     section.cards.map { card ->
                                                         if (card.key != placed?.second?.key) card
-                                                        else
-                                                            card.copy(
-                                                                size =
-                                                                    size.takeIf {
-                                                                        it != section.size
-                                                                    },
-                                                                wide = wide,
-                                                            )
+                                                        else card.withSpan(span, section)
                                                     }
                                             )
                                         },
@@ -370,7 +363,7 @@ fun TodayScreen(
                             onOpenHomeSearch = { if (live) searchingHome = true },
                             onOpenTask = { id -> if (live) openTask = id },
                             onCompleteTask = { id -> if (live) onCompleteTask(id) },
-                            wide = card.wide,
+                            wide = card.isWide,
                         )
                     }
             HomeCardKind.Shortcut ->

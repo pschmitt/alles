@@ -1131,17 +1131,16 @@ video::cue { font: 500 clamp(1rem, 2.6vw, 1.6rem)/1.35 var(--body); color: #fff;
   display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 5.1rem), 1fr));
   grid-auto-rows: 4.5rem; gap: .75rem;
 }
-/* In grid units: mini one, small two across, large two across and two down, wide twice as wide. */
-:is(.home-layout-cards, .home-edit-cards) > * { grid-column: span 2; grid-row: span 2; min-height: 0; height: 100%; }
-:is(.home-layout-cards, .home-edit-cards) > .is-compact { grid-row: span 1; }
-/* Wide is twice the width, four units; a grid too narrow for four (a phone)
-   gives it the whole row, as the Android app's four columns do. */
-:is(.home-layout-cards, .home-edit-cards) > .is-wide { grid-column: span 4; }
+/* In grid units (a phone row is four across, a small tile one row high):
+   each tile spans --cols by --rows, 1 to 4 each; mini is 1×1, small 2×1,
+   large 2×2. A grid too narrow for four (a phone) gives tiles three or four
+   units wide the whole row, as the Android app's four columns do. */
+:is(.home-layout-cards, .home-edit-cards) > * { grid-column: span var(--cols, 2); grid-row: span var(--rows, 2); min-height: 0; height: 100%; }
+:is(.home-layout-cards, .home-edit-cards) > .home-edit-add.is-compact { --rows: 1; }
 :has(> :is(.home-layout-cards, .home-edit-cards)) { container-type: inline-size; }
 @container (max-width: 23rem) {
   :is(.home-layout-cards, .home-edit-cards) > .is-wide { grid-column: 1 / -1; }
 }
-:is(.home-layout-cards, .home-edit-cards) > .is-mini { grid-column: span 1; }
 /* Mini: just the icon, centred. */
 :is(.shortcut, .tile).is-mini, .is-mini > :is(.shortcut, .tile) { flex-direction: row !important; align-items: center !important; justify-content: center !important; padding: 0 !important; gap: 0 !important; }
 :is(.shortcut, .tile).is-mini > :not(.glyph):not(svg.icon), .is-mini > :is(.shortcut, .tile) > :not(.glyph):not(svg.icon) { display: none !important; }
@@ -1532,3 +1531,12 @@ button.sensor-tile { border: 0; text-align: left; font: inherit; cursor: pointer
   @starting-style { .sheet[open] { opacity: 0; transform: translateY(100%); } }
   :is(.weather-dialog, .tile-controls, .entity-search, .sensor-dialog, .home-add-sheet) { width: 100%; }
 }
+
+/* The size picker: a 4×4 grid of units, the chosen span filled. */
+.size-picker { display: grid; gap: .75rem; justify-items: center; }
+.size-picker-grid { display: grid; grid-template-columns: repeat(4, 3rem); grid-auto-rows: 2.4rem; gap: .35rem; }
+.size-picker-grid button { border: 1px solid var(--outline); border-radius: .6rem; background: var(--ink); transition: background .15s, border-color .15s; }
+.size-picker-grid button.in-span { background: color-mix(in srgb, var(--lime) 30%, var(--ink)); border-color: var(--lime); }
+.size-picker-grid button.is-preview { background: color-mix(in srgb, var(--lime) 16%, var(--ink)); }
+.size-picker output { font: 700 1.1rem/1 var(--display); color: var(--text); }
+@media (min-width: 561px) { .size-dialog { width: min(100% - 1.5rem, 22rem); } }

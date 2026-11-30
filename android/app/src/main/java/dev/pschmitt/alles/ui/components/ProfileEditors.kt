@@ -67,9 +67,8 @@ import dev.pschmitt.alles.net.Profile
 import dev.pschmitt.alles.net.ProfileSettings
 import dev.pschmitt.alles.net.ProfileUpdate
 import dev.pschmitt.alles.net.Tile
-import dev.pschmitt.alles.net.TileSize
-import dev.pschmitt.alles.ui.screens.SizeGlyph
-import dev.pschmitt.alles.ui.screens.TileSizes
+import dev.pschmitt.alles.ui.screens.SizePicker
+import dev.pschmitt.alles.ui.screens.TileSpan
 import dev.pschmitt.alles.ui.theme.Alles
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -368,10 +367,10 @@ internal fun TileEditorSheet(
     onDismiss: () -> Unit,
     onSave: (Tile) -> Unit,
     onDelete: (() -> Unit)?,
-    /** Its size on Home as (size, wide), where it is placed; null hides the choice. */
-    homeSize: Pair<TileSize, Boolean>? = null,
+    /** Its span on Home, where it is placed; null hides the choice. */
+    homeSize: TileSpan? = null,
     /** Called before [onSave] when the size changed. */
-    onHomeSize: (size: TileSize, wide: Boolean) -> Unit = { _, _ -> },
+    onHomeSize: (TileSpan) -> Unit = {},
 ) {
     var size by remember { mutableStateOf(homeSize) }
     val locked =
@@ -636,33 +635,7 @@ internal fun TileEditorSheet(
             }
             size?.let { current ->
                 Heading("Size on Home")
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    TileSizes.forEach { option ->
-                        val chosen = option.size == current.first && option.wide == current.second
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier =
-                                Modifier.clip(RoundedCornerShape(20.dp))
-                                    .background(if (chosen) Alles.Lime else Alles.SurfaceHigh)
-                                    .pressable(
-                                        onClick = { size = option.size to option.wide },
-                                        label = option.label,
-                                    )
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                        ) {
-                            SizeGlyph(option, if (chosen) Alles.Ink else Alles.TextSoft)
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                option.label,
-                                color = if (chosen) Alles.Ink else Alles.Text,
-                                style = MaterialTheme.typography.labelLarge,
-                            )
-                        }
-                    }
-                }
+                SizePicker(current) { size = it }
             }
             SwitchRow(
                 "Pin",
@@ -740,11 +713,7 @@ internal fun TileEditorSheet(
                                                     "Enter the service and valid JSON data."
                                                 else "Pick an entity for this tile."
                                         else -> {
-                                            size
-                                                ?.takeIf { it != homeSize }
-                                                ?.let { (chosen, wide) ->
-                                                    onHomeSize(chosen, wide)
-                                                }
+                                            size?.takeIf { it != homeSize }?.let(onHomeSize)
                                             onSave(
                                                 Tile(
                                                     id = tile?.id ?: newId(title),

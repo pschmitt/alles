@@ -272,6 +272,9 @@ data class HomeLayoutCard(
     val size: TileSize? = null,
     /** Spans two columns. */
     val wide: Boolean = false,
+    /** Width and height in grid units (four across, a small tile one row high), 1 to 4 each. */
+    val cols: Int? = null,
+    val rows: Int? = null,
 )
 
 @Serializable

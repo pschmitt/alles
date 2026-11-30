@@ -222,6 +222,13 @@ struct HomeLayoutCard {
     /// Spans two columns.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     wide: bool,
+    /// Width and height in grid units (a phone row is four units across, a
+    /// small tile one row high), 1 to 4 each. Newer than `size` and `wide`,
+    /// which clients still write as the nearest preset for older apps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cols: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rows: Option<u8>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
@@ -320,6 +327,16 @@ impl HomeLayout {
             }) {
                 return Err(ApiError::BadRequest(
                     "Use each existing dashboard card at most once.".into(),
+                ));
+            }
+            if section.cards.iter().any(|card| {
+                [card.cols, card.rows]
+                    .iter()
+                    .flatten()
+                    .any(|units| !(1..=4).contains(units))
+            }) {
+                return Err(ApiError::BadRequest(
+                    "Tiles are 1 to 4 units wide and high.".into(),
                 ));
             }
         }
@@ -807,6 +824,8 @@ pub async fn save(
                     visible: true,
                     size: None,
                     wide: false,
+                    cols: None,
+                    rows: None,
                 });
             }
         }
@@ -1302,6 +1321,8 @@ mod tests {
             visible: true,
             size: None,
             wide: false,
+            cols: None,
+            rows: None,
         });
         assert!(layout.validate(&[], &[]).is_err());
     }
@@ -1323,6 +1344,18 @@ mod tests {
         assert_eq!(json[0]["cards"][0]["wide"], true);
         assert!(json[0]["cards"][1].get("size").is_none());
         assert!(json[0]["cards"][1].get("wide").is_none());
+        assert!(json[0]["cards"][1].get("cols").is_none());
+        // Free spans: 1 to 4 units each way.
+        layout.0[0].cards[1].cols = Some(2);
+        layout.0[0].cards[1].rows = Some(3);
+        assert!(layout.validate(&[], &[]).is_ok());
+        let json = serde_json::to_value(&layout).unwrap();
+        assert_eq!(json[0]["cards"][1]["cols"], 2);
+        assert_eq!(json[0]["cards"][1]["rows"], 3);
+        layout.0[0].cards[1].rows = Some(5);
+        assert!(layout.validate(&[], &[]).is_err());
+        layout.0[0].cards[1].rows = Some(0);
+        assert!(layout.validate(&[], &[]).is_err());
     }
 
     #[test]
