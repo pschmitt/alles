@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.GroupWork
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Place
@@ -789,22 +790,66 @@ private fun ServicesPanel(
     report: Result<dev.pschmitt.alles.net.ServicesReport>?,
     onCheck: () -> Unit,
 ) {
+    // One status line ("All good", "2 services are down"); the services behind it on demand.
+    var expanded by remember { mutableStateOf(false) }
     Panel(Icons.Rounded.Bolt, Alles.Lime, "Services") {
-        Text(
-            "Whether each service alles talks to answers right now.",
-            color = Alles.Muted,
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        when {
-            report == null -> Text("Checking…", color = Alles.Muted)
-            report.isFailure ->
-                Text(
-                    report.exceptionOrNull()?.message ?: "Couldn't check the services.",
-                    color = Alles.Muted,
-                )
-            else -> {
-                val items = report.getOrThrow().services
-                if (items.isEmpty()) Text("No services are configured.", color = Alles.Muted)
+        val items = report?.getOrNull()?.services
+        val down = items?.count { it.status == "down" } ?: 0
+        val unhappy = items?.count { it.status == "degraded" } ?: 0
+        fun count(n: Int) = if (n == 1) "1 service" else "$n services"
+        val (summary, tint, glyph) =
+            when {
+                report == null -> Triple("Checking…", Alles.Muted, "mdi:progress-clock")
+                report.isFailure ->
+                    Triple(
+                        report.exceptionOrNull()?.message ?: "Couldn't check the services.",
+                        Alles.Coral,
+                        "mdi:close-circle",
+                    )
+                items.isNullOrEmpty() ->
+                    Triple("No services are configured.", Alles.Muted, "mdi:server")
+                down > 0 ->
+                    Triple(
+                        "${count(down)} ${if (down == 1) "is" else "are"} down" +
+                            if (unhappy > 0) ", $unhappy not happy" else "",
+                        Alles.Coral,
+                        "mdi:close-circle",
+                    )
+                unhappy > 0 ->
+                    Triple(
+                        "${count(unhappy)} ${if (unhappy == 1) "isn't" else "aren't"} happy",
+                        Alles.Sun,
+                        "mdi:alert-circle",
+                    )
+                else -> Triple("All good", Color(0xFF4ADE80), "mdi:check-circle")
+            }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier =
+                Modifier.fillMaxWidth()
+                    .heightIn(min = 44.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .pressable(
+                        onClick = { expanded = !expanded },
+                        label = if (expanded) "Hide the services" else "Show the services",
+                    ),
+        ) {
+            Icon(iconFor(glyph), null, tint = tint, modifier = Modifier.size(26.dp))
+            Spacer(Modifier.width(12.dp))
+            Text(
+                summary,
+                color = Alles.Text,
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                null,
+                tint = Alles.Muted,
+            )
+        }
+        if (expanded && items != null) {
+            run {
                 items.forEach { item ->
                     val several = items.count { it.name == item.name } > 1
                     Row(
@@ -860,7 +905,7 @@ private fun ServicesPanel(
                         )
                     }
                 }
-                val at = report.getOrThrow().checkedAt
+                val at = report?.getOrNull()?.checkedAt ?: 0L
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         "Checked ${

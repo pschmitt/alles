@@ -6159,12 +6159,36 @@ function advancedNotification(target) {
   };
 }
 
-/** Whether each service alles talks to is up right now (`/admin/services`). */
+/** Whether each service alles talks to is up right now (`/admin/services`): one status
+    line ("All good", "2 services are down"), the services behind it on demand. */
+function serviceSummary(services) {
+  const down = services.filter(item => item.status === "down").length;
+  const unhappy = services.filter(item => item.status === "degraded").length;
+  const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  if (down) return {status: "down", icon: "mdi:close-circle",
+    text: `${count(down, "service")} ${down === 1 ? "is" : "are"} down${unhappy ? `, ${unhappy} not happy` : ""}`};
+  if (unhappy) return {status: "degraded", icon: "mdi:alert-circle",
+    text: `${count(unhappy, "service")} ${unhappy === 1 ? "isn't" : "aren't"} happy`};
+  return {status: "ok", icon: "mdi:check-circle", text: "All good"};
+}
+
 function adminServicesPanel() {
   const section = node("section", null, "panel services-panel");
   section.dataset.slot = "lime";
   const title = node("h2");
   title.append(icon("bolt"), document.createTextNode("Services"));
+  const summary = node("button", null, "service-summary");
+  summary.type = "button";
+  summary.setAttribute("aria-expanded", "false");
+  const summaryIcon = node("span", null, "service-summary-icon");
+  const summaryText = node("span", "Checking…", "service-summary-text");
+  summary.append(summaryIcon, summaryText, icon("down"));
+  const details = node("div", null, "service-details");
+  details.hidden = true;
+  summary.onclick = () => {
+    details.hidden = !details.hidden;
+    summary.setAttribute("aria-expanded", String(!details.hidden));
+  };
   const list = node("div", null, "service-list");
   const foot = node("p", null, "muted service-foot");
   const reload = button("Check again", () => void load(true), "button ghost", "repeat");
@@ -6175,12 +6199,14 @@ function adminServicesPanel() {
     try {
       if (!online()) throw new Error("Checking needs a connection.");
       const {services, checkedAt} = await json(`/admin/services${fresh ? "?fresh=true" : ""}`);
-      const several = name => services.filter(item => item.name === name).length > 1;
+      const status = serviceSummary(services);
+      summary.dataset.status = status.status;
+      summaryIcon.replaceChildren(icon(status.icon));
+      summaryText.textContent = services.length ? status.text : "No services are configured.";
       list.replaceChildren(...services.map(item => {
         const row = node("div", null, `service-row is-${item.status}`);
         const name = node("span", null, "service-name");
         name.append(node("strong", item.name));
-        if (several(item.name) && item.connection) name.append(node("small", item.connection, "muted"));
         const state = {ok: "up", degraded: "reachable, not happy", down: "down"}[item.status];
         // Up: how fast. Otherwise: why.
         const note = item.status === "ok" ? (item.latencyMs != null ? `${item.latencyMs} ms` : "") : (item.detail || state);
@@ -6188,20 +6214,22 @@ function adminServicesPanel() {
         logo.append(icon(item.icon || "mdi:server"));
         // The logo carries the state: green up, amber not happy, red down.
         row.append(logo, name, node("span", note, "service-note"));
-        row.setAttribute("aria-label", `${item.name}${item.connection ? ` (${item.connection})` : ""}: ${state}${item.detail ? `, ${item.detail}` : ""}`);
+        row.setAttribute("aria-label", `${item.name}: ${state}${item.detail ? `, ${item.detail}` : ""}`);
         return row;
       }));
-      if (!services.length) list.append(node("p", "No services are configured.", "muted"));
       foot.textContent = `Checked ${new Date(checkedAt).toLocaleTimeString(undefined, {hour: "2-digit", minute: "2-digit", second: "2-digit"})}`;
     } catch (error) {
-      list.replaceChildren(node("p", error.message || "Couldn't check the services.", "muted"));
+      summary.dataset.status = "down";
+      summaryText.textContent = error.message || "Couldn't check the services.";
+      list.replaceChildren();
     } finally {
       reload.disabled = false;
     }
   };
   const actions = node("div", null, "service-actions");
   actions.append(foot, reload);
-  section.append(title, node("p", "Whether each service alles talks to answers right now."), list, actions);
+  details.append(list, actions);
+  section.append(title, summary, details);
   void load();
   return section;
 }

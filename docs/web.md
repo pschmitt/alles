@@ -221,10 +221,11 @@ services. The Android app receives pushes through Google Play services.
 
 Set `admin = true` in the intended account's table in the server-owned users
 file to grant admin access. Admin access defaults to off and is checked on
-every admin API request. The Admin tab starts with **Services**: whether Home
-Assistant, Todoist, Hermes, Jellyfin, Seerr, Sonarr, Radarr, Transmission and
-Stash answer right now, with the reason and latency (**Check again**, or pull
-down on Android). It can also send notifications and request a
+every admin API request. The Admin tab starts with **Services**: one status
+line ("All good", "2 services are down"); tap it for each service (Home
+Assistant, Todoist, Hermes, Jellyfin, Seerr, Sonarr, Radarr, Transmission,
+Stash) with its logo colored by state, the latency or why it fails, and
+**Check again** (or pull down on Android). It can also send notifications and request a
 location from an Alles user. It remembers the last recipient you picked.
 **Send to** lists the selected recipient’s devices. Platform options without
 a registered device are disabled.

@@ -1584,3 +1584,16 @@ svg.icon.mdi { fill: currentColor; stroke: none; }
 .service-row.is-degraded .service-logo { color: var(--sun); }
 .service-row.is-down .service-logo { color: var(--coral); }
 .service-logo svg.icon { width: 1.15rem; height: 1.15rem; }
+
+/* The services card: one status line, the services behind it on demand. */
+.service-summary { display: flex; align-items: center; gap: .65rem; width: 100%; min-height: 2.75rem; margin-top: .25rem; padding: .5rem .25rem; border: 0; border-radius: var(--radius-s); background: none; color: var(--text); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+.service-summary:hover { background: var(--surface-high); }
+.service-summary-text { flex: 1; }
+.service-summary-icon { display: grid; place-items: center; color: var(--muted); }
+.service-summary-icon svg.icon { width: 1.5rem; height: 1.5rem; }
+.service-summary[data-status="ok"] .service-summary-icon { color: #4ade80; }
+.service-summary[data-status="degraded"] .service-summary-icon { color: var(--sun); }
+.service-summary[data-status="down"] .service-summary-icon { color: var(--coral); }
+.service-summary > svg.icon { color: var(--muted); transition: transform .2s var(--ease-out); }
+.service-summary[aria-expanded="true"] > svg.icon { transform: rotate(180deg); }
+.service-details[hidden] { display: none; }
