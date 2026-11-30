@@ -84,6 +84,11 @@ when the network returns.
   notification), then view the
   result on a map, in the web Admin page or the Android Admin tab.
   [Web and admin](docs/web.md)
+- **Ask a phone**: from the same Admin panel, ask someone's phone for its
+  battery, network and Wi-Fi, sound and Do Not Disturb, screen and lock state,
+  storage, phone and app version, or everything at once. Phones whose owner
+  turned on **Answer status requests** reply within seconds.
+  [Web and admin](docs/web.md#ask-a-phone)
 - **Admin impersonation**: open a non-admin account temporarily from Admin
   on web or Android, with a banner to return to your account.
   [Web and admin](docs/web.md#impersonation)
@@ -133,7 +138,7 @@ services, with no extra app or background service.
 | [API](docs/api.md) | The `/api/v1` endpoints the app uses |
 | [Sync](docs/sync.md) | Snapshot, outbox and how offline works |
 | [Push](docs/push.md) | Live events, push delivery, rich notifications, device targeting, and deep links |
-| [Web and admin](docs/web.md) | Browser app, dashboard customization, Home Assistant tile controls, bookmarks, chat previews and upload progress, admin access, impersonation, and location requests |
+| [Web and admin](docs/web.md) | Browser app, dashboard customization, Home Assistant tile controls, bookmarks, chat previews and upload progress, admin access, impersonation, location requests, and Ask a phone |
 | [TV](docs/tv.md) | Playback, downloads, episode thumbnails, Seerr request details, and torrent controls |
 | [Stash](docs/stash.md) | Private scene search, playback, downloads, and Android biometric locks |
 | [Android app](docs/android.md) | Building, signing, releases, F-Droid |

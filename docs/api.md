@@ -141,6 +141,10 @@ the profile’s Home access level.
 | GET | `/api/v1/admin/location` | Admin. Lists the caller's unexpired requests and any shared coordinates. |
 | GET | `/api/v1/location/requests` | Recipient. Lists the caller's pending, unexpired requests. |
 | POST | `/api/v1/location/requests/{id}` | Recipient. Takes `decision` as `decline` or `share`. Sharing requires `latitude`, `longitude`, and `accuracy` in meters. |
+| POST | `/api/v1/admin/device` | Admin. "Ask a phone": takes `recipient` and `property` (`location`, `battery`, `network`, `sound`, `screen`, `storage`, `phone` or `everything`). `location` becomes a location request. A recipient with `settings.deviceSharing` gets a silent `sync` push (reason `device_requests`), others a notification. |
+| GET | `/api/v1/admin/device` | Admin. `properties` (the picker's choices: `id`, `label`, `icon`) and `requests`: the caller's unexpired status requests with `label`, `icon`, `status`, and once answered `device`, `facts` and `answeredAt`. |
+| GET | `/api/v1/device/requests` | Recipient. The caller's pending, unexpired status requests (`id`, `requester`, `property`, `expiresAt`). |
+| POST | `/api/v1/device/requests/{id}` | Recipient. Takes `decision` as `decline` or `share`. Sharing requires `facts`, 1 to 60 of `{label, value, icon?}` (an `mdi:` icon), and an optional `device` name. |
 
 Send rich notifications with `POST /api/v1/notify` (service token) or
 `POST /api/v1/admin/notify` (admin session). The matching `/notify/devices`

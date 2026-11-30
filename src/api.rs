@@ -57,6 +57,7 @@ pub fn router(state: AppState) -> Router {
         .route("/notify", post(notify))
         .route("/notify/devices", get(notification_devices))
         .merge(crate::admin::routes())
+        .merge(crate::device::routes())
         .merge(crate::profile::routes())
         .merge(crate::avatar::routes())
         .merge(crate::tasks::routes())

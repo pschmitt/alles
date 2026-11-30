@@ -117,6 +117,8 @@ data class ProfileSettings(
     /** No longer used (pushes always go through the built-in FCM distributor); round-tripped. */
     val notificationMode: String? = null,
     val locationSharing: Boolean = false,
+    /** Answer "Ask a phone" status requests automatically; only the user turns it on. */
+    val deviceSharing: Boolean = false,
     val taskSections: List<TaskSectionPreference>? = null,
     /** The media page's sections in order, as on the web. */
     val tvSections: List<TaskSectionPreference>? = null,
@@ -399,6 +401,53 @@ data class SentLocation(
     val latitude: Double? = null,
     val longitude: Double? = null,
     val accuracy: Double? = null,
+)
+
+/** "Ask a phone": what to ask for (Location goes through the location requests). */
+@Serializable data class AdminDeviceRequest(val recipient: String, val property: String)
+
+/** A choice in the "Ask a phone" picker, from the server. */
+@Serializable data class DeviceProperty(val id: String, val label: String, val icon: String)
+
+/** One line of a phone's answer: "Battery" "82 %". */
+@Serializable data class DeviceFact(val label: String, val value: String, val icon: String? = null)
+
+/** A status request this admin sent, with the phone's answer once shared. */
+@Serializable
+data class SentDevice(
+    val id: String,
+    val recipient: String,
+    val property: String,
+    val label: String,
+    val icon: String,
+    val createdAt: Long,
+    val expiresAt: Long,
+    val status: String,
+    val device: String? = null,
+    val facts: List<DeviceFact> = emptyList(),
+    val answeredAt: Long? = null,
+)
+
+@Serializable
+data class SentDevices(
+    val properties: List<DeviceProperty> = emptyList(),
+    val requests: List<SentDevice> = emptyList(),
+)
+
+/** A status request waiting for this phone's answer. */
+@Serializable
+data class DeviceRequest(
+    val id: String,
+    val requester: String,
+    val property: String,
+    val expiresAt: Long,
+)
+
+@Serializable
+data class DeviceAnswer(
+    val decision: String,
+    val device: String? = null,
+    val facts: List<DeviceFact>? = null,
 )
 
 /** A Home Assistant entity for the tile editor's picker. */

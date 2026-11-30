@@ -220,6 +220,9 @@ class Repository(
                 if (LOCATION_SHARING in unsent) {
                     settings = settings.copy(locationSharing = session.automaticLocationSharing)
                 }
+                if (DEVICE_SHARING in unsent) {
+                    settings = settings.copy(deviceSharing = session.automaticDeviceSharing)
+                }
                 api.saveProfile(user, ProfileUpdate(current.version, settings = settings))
                 session.unsentSettings = emptySet()
                 return true
@@ -248,6 +251,10 @@ class Repository(
         ) {
             session.automaticLocationSharing = settings.locationSharing
             if (settings.locationSharing) SyncWorker.kick(context)
+        }
+        if (DEVICE_SHARING !in unsent && settings.deviceSharing != session.automaticDeviceSharing) {
+            session.automaticDeviceSharing = settings.deviceSharing
+            if (settings.deviceSharing) SyncWorker.kick(context)
         }
     }
 
@@ -701,5 +708,6 @@ class Repository(
 
     companion object {
         const val LOCATION_SHARING = "locationSharing"
+        const val DEVICE_SHARING = "deviceSharing"
     }
 }

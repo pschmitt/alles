@@ -42,7 +42,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -82,10 +82,13 @@ import dev.pschmitt.alles.data.SessionStore
 import dev.pschmitt.alles.net.AdminNotify
 import dev.pschmitt.alles.net.AllesApi
 import dev.pschmitt.alles.net.ApiException
+import dev.pschmitt.alles.net.DeviceProperty
 import dev.pschmitt.alles.net.NotificationDevice
 import dev.pschmitt.alles.net.Profile
 import dev.pschmitt.alles.net.ProfileUpdate
 import dev.pschmitt.alles.net.Recipient
+import dev.pschmitt.alles.net.SentDevice
+import dev.pschmitt.alles.net.SentDevices
 import dev.pschmitt.alles.net.SentLocation
 import dev.pschmitt.alles.net.TaskSectionPreference
 import dev.pschmitt.alles.ui.components.AccessCard
@@ -161,6 +164,8 @@ fun AdminScreen(
         mutableStateOf(session.lastLocationRecipient ?: session.lastRecipient)
     }
     var sent by remember { mutableStateOf<List<SentLocation>>(emptyList()) }
+    var asked by remember { mutableStateOf(SentDevices()) }
+    var property by rememberSaveable { mutableStateOf(session.lastDeviceProperty ?: "location") }
     var managing by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(manageRequest) {
         manageRequest?.let {
@@ -260,11 +265,14 @@ fun AdminScreen(
                 Result.failure(e)
             }
     }
-    // Location answers arrive within seconds; poll while the tab is open.
+    // Answers arrive within seconds; poll while the tab is open.
     LaunchedEffect(reload) {
         while (true) {
             runCatching { api.sentLocations() }.onSuccess { sent = it }
-            delay(if (sent.any { it.status == "pending" }) 4_000 else 20_000)
+            runCatching { api.sentDevices() }.onSuccess { asked = it }
+            val pending =
+                sent.any { it.status == "pending" } || asked.requests.any { it.status == "pending" }
+            delay(if (pending) 4_000 else 20_000)
         }
     }
     val nameOf = { user: String ->
@@ -382,9 +390,9 @@ fun AdminScreen(
                 }
             }
             section("location") {
-                Panel(Icons.Rounded.Place, Alles.Coral, "Ask for a location") {
+                Panel(Icons.Rounded.PhoneAndroid, Alles.Coral, "Ask a phone") {
                     Text(
-                        "Alles for Android answers automatically when sharing is turned on. Requests expire after 15 minutes.",
+                        "Ask for a location, the battery, the network and more. Alles for Android answers by itself when the person turned that on. Answers expire after 15 minutes.",
                         color = Alles.Muted,
                         style = MaterialTheme.typography.bodyMedium,
                     )
@@ -392,27 +400,39 @@ fun AdminScreen(
                         locateRecipient = it
                         session.lastLocationRecipient = it
                     }
-                    PrimaryButton(
-                        Icons.Rounded.MyLocation,
-                        "Request location",
-                        locateRecipient != null,
-                    ) {
+                    val properties =
+                        asked.properties.ifEmpty {
+                            listOf(DeviceProperty("location", "Location", "mdi:map-marker"))
+                        }
+                    val choice = properties.firstOrNull { it.id == property } ?: properties.first()
+                    PropertyPicker(properties, choice.id) {
+                        property = it
+                        session.lastDeviceProperty = it
+                    }
+                    PrimaryButton(Icons.Rounded.MyLocation, "Ask", locateRecipient != null) {
                         val to = locateRecipient ?: return@PrimaryButton
                         scope.launch {
                             try {
-                                api.requestLocation(to)
-                                onMessage("Location requested from ${nameOf(to)}")
-                                sent = api.sentLocations()
+                                api.requestDevice(to, choice.id)
+                                onMessage("Asked ${nameOf(to)}: ${choice.label}")
+                                if (choice.id == "location") sent = api.sentLocations()
+                                else asked = api.sentDevices()
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
-                                onMessage("Couldn't request: ${e.message}")
+                                onMessage(
+                                    "Couldn't ask: ${(e as? ApiException)?.readable ?: e.message}"
+                                )
                             }
                         }
                     }
+                    val now = System.currentTimeMillis()
                     sent
-                        .filter { it.expiresAt > System.currentTimeMillis() }
+                        .filter { it.expiresAt > now }
                         .forEach { request -> LocationResult(request, nameOf(request.recipient)) }
+                    asked.requests
+                        .filter { it.expiresAt > now }
+                        .forEach { request -> DeviceResult(request, nameOf(request.recipient)) }
                 }
             }
             section("manage") {
@@ -650,6 +670,131 @@ private fun RecipientPicker(
                     )
                 }
             }
+        }
+    }
+}
+
+/** What to ask a phone, as on the web: the server's list, Location first. */
+@Composable
+private fun PropertyPicker(
+    properties: List<DeviceProperty>,
+    selected: String,
+    onSelect: (String) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val choice = properties.firstOrNull { it.id == selected }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Ask for", color = Alles.Text, style = MaterialTheme.typography.labelLarge)
+        Box {
+            OutlinedButton(
+                onClick = { expanded = true },
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                choice?.let {
+                    Icon(
+                        iconFor(it.icon),
+                        null,
+                        tint = Alles.Coral,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                }
+                Text(choice?.label ?: "Choose", Modifier.weight(1f))
+                Icon(Icons.Rounded.KeyboardArrowDown, null)
+            }
+            DropdownMenu(expanded, { expanded = false }, containerColor = Alles.SurfaceHigh) {
+                for (option in properties) {
+                    DropdownMenuItem(
+                        text = { Text(option.label) },
+                        leadingIcon = { Icon(iconFor(option.icon), null, tint = Alles.Coral) },
+                        trailingIcon = {
+                            if (option.id == selected)
+                                Icon(Icons.Rounded.Check, "Selected", tint = Alles.Lime)
+                        },
+                        onClick = {
+                            expanded = false
+                            onSelect(option.id)
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** A status request and, once the phone answered, its facts. */
+@Composable
+private fun DeviceResult(request: SentDevice, name: String) {
+    val minutes = ((request.expiresAt - System.currentTimeMillis()) / 60_000).coerceAtLeast(1)
+    val statusColor =
+        when (request.status) {
+            "shared" -> Alles.Lime
+            "pending" -> Alles.Sun
+            else -> Alles.Coral
+        }
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier =
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(Alles.SurfaceHigh)
+                .padding(14.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(iconFor(request.icon), null, tint = Alles.Coral, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                "$name · ${request.label}",
+                color = Alles.Text,
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f),
+            )
+            Box(Modifier.size(8.dp).clip(CircleShape).background(statusColor))
+            Spacer(Modifier.width(6.dp))
+            Text(
+                if (request.status == "shared") "Answered"
+                else request.status.replaceFirstChar { it.uppercase() },
+                color = statusColor,
+                style = MaterialTheme.typography.labelMedium,
+            )
+        }
+        if (request.status == "shared") {
+            Text(
+                listOfNotNull(request.device, "visible for $minutes more min").joinToString(" · "),
+                color = Alles.Muted,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            request.facts.forEach { fact ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        iconFor(fact.icon ?: request.icon),
+                        null,
+                        tint = Alles.Muted,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        fact.label,
+                        color = Alles.Muted,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(0.42f),
+                    )
+                    Text(
+                        fact.value,
+                        color = Alles.Text,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(0.58f),
+                    )
+                }
+            }
+        } else {
+            Text(
+                if (request.status == "pending") "Waiting for the phone · expires in $minutes min"
+                else "Declined",
+                color = Alles.Muted,
+                style = MaterialTheme.typography.bodyMedium,
+            )
         }
     }
 }
@@ -1023,7 +1168,7 @@ internal val adminSectionLabels =
     linkedMapOf(
         "services" to "Services",
         "notify" to "Send a notification",
-        "location" to "Ask for a location",
+        "location" to "Ask a phone",
         "manage" to "Manage apps",
         "impersonate" to "Impersonate",
     )

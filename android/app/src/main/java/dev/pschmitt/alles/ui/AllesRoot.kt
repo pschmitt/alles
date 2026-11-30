@@ -812,6 +812,9 @@ private fun Main(
                 onLocationSharingChanged = {
                     scope.launch { repository.pushSettings(Repository.LOCATION_SHARING) }
                 },
+                onDeviceSharingChanged = {
+                    scope.launch { repository.pushSettings(Repository.DEVICE_SHARING) }
+                },
                 onTabsChanged = { scope.launch { repository.refresh() } },
                 onSignOut = {
                     showSettings = false

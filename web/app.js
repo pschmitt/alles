@@ -408,6 +408,8 @@ let recipients = [];
 let recipientsLoaded = false;
 let renderedView;
 let sentRequests = [];
+// "Ask a phone": the server's choices and the status requests sent.
+let sentDevices = {properties: [], requests: []};
 const worker = navigator.serviceWorker?.register("/sw.js").catch(() => null);
 const temporaryCache = new Map();
 const read = (key, fallback) => {
@@ -527,6 +529,7 @@ function forgetAccount() {
   recipients = [];
   recipientsLoaded = false;
   sentRequests = [];
+  sentDevices = {properties: [], requests: []};
   taskHistory = [];
   disposeLocationMaps($("#view"));
   tvDetailsDialog?.close();
@@ -6011,7 +6014,7 @@ class Player {
 /* ---------- Admin ---------- */
 async function refreshRequests() {
   if (view === "admin" && snapshot?.user.admin) {
-    sentRequests = await json("/admin/location");
+    [sentRequests, sentDevices] = await Promise.all([json("/admin/location"), json("/admin/device")]);
     renderSent();
   }
 }
@@ -6400,7 +6403,7 @@ function adminServicesPanel() {
 }
 
 const adminSectionLabels = {
-  services: "Services", notify: "Send a notification", location: "Ask for a location",
+  services: "Services", notify: "Send a notification", location: "Ask a phone",
   manage: "Manage apps", impersonate: "Impersonate",
 };
 const adminEditOptions = () => ({
@@ -6470,14 +6473,25 @@ function renderAdmin() {
   const locate = node("section", null, "panel");
   locate.dataset.slot = "coral";
   const locateTitle = node("h2");
-  locateTitle.append(icon("pin"), document.createTextNode("Ask for a location"));
-  locate.append(locateTitle, node("p", "Alles for Android answers automatically when sharing is turned on. Requests expire after 15 minutes."));
-  locate.append(locateRecipient.wrap, button("Request location", async () => {
+  locateTitle.append(icon("mdi:cellphone"), document.createTextNode("Ask a phone"));
+  locate.append(locateTitle, node("p", "Ask for a location, the battery, the network and more. Alles for Android answers by itself when the person turned that on. Answers expire after 15 minutes."));
+  const properties = sentDevices.properties?.length ? sentDevices.properties : [{id: "location", label: "Location", icon: "mdi:map-marker"}];
+  const savedProperty = read(key("deviceProperty"), "location");
+  const propertyPicker = adminChoicePicker("Ask for", item => {
+    const mark = node("span", null, "recipient-mark property-mark");
+    mark.append(icon(item.icon));
+    return mark;
+  }, {unavailable: "Choose", onSelect: id => write("deviceProperty", id)});
+  propertyPicker.update(properties.map(p => ({id: p.id, title: p.label, icon: p.icon})),
+    properties.some(p => p.id === savedProperty) ? savedProperty : properties[0].id);
+  locate.append(locateRecipient.wrap, propertyPicker.wrap, button("Ask", async () => {
     const recipient = locateRecipient.value();
-    await api("/admin/location", {method: "POST", body: {recipient}});
-    toast(`Location requested from ${displayName(recipient)}`, "info");
+    const property = propertyPicker.value();
+    await api("/admin/device", {method: "POST", body: {recipient, property}});
+    const label = properties.find(p => p.id === property)?.label ?? property;
+    toast(`Asked ${displayName(recipient)}: ${label}`, "info");
     await refreshRequests();
-  }, "button primary", "crosshair"));
+  }, "button primary", "send"));
   const list = node("div", null, "requests");
   list.id = "sent-requests";
   locate.append(list);
@@ -6590,11 +6604,39 @@ function locationMap(request) {
   return wrapper;
 }
 
+/** A status request ("Ask a phone") and, once answered, the phone's facts. */
+function deviceAnswer(request) {
+  const item = node("article", null, "request");
+  const header = node("div", null, "request-head");
+  const status = request.status === "shared" ? "answered" : request.status;
+  const badge = node("span", status, "badge");
+  badge.dataset.status = request.status;
+  const title = node("strong");
+  title.append(icon(request.icon), document.createTextNode(` ${displayName(request.recipient)} · ${request.label}`));
+  header.append(title, badge);
+  item.append(header);
+  const minutes = Math.max(1, Math.round((request.expiresAt - Date.now()) / 60000));
+  if (request.status === "shared") {
+    item.append(node("p", [request.device, `visible for ${minutes} more min`].filter(Boolean).join(" · "), "request-meta"));
+    const facts = node("dl", null, "device-facts");
+    for (const fact of request.facts ?? []) {
+      const term = node("dt");
+      term.append(icon(fact.icon ?? request.icon), document.createTextNode(fact.label));
+      facts.append(term, node("dd", fact.value));
+    }
+    item.append(facts);
+  } else {
+    item.append(node("p", request.status === "pending" ? `Waiting for the phone · expires in ${minutes} min` : "Declined", "request-meta"));
+  }
+  return item;
+}
+
 function renderSent() {
   const list = $("#sent-requests");
   if (!list) return;
   const activeRequests = sentRequests.filter(request => request.expiresAt > Date.now());
-  const signature = JSON.stringify(activeRequests);
+  const activeAsks = (sentDevices.requests ?? []).filter(request => request.expiresAt > Date.now());
+  const signature = JSON.stringify([activeRequests, activeAsks]);
   if (list.requestSignature === signature) return;
   list.requestSignature = signature;
   disposeLocationMaps(list);
@@ -6617,9 +6659,11 @@ function renderSent() {
     }
     list.append(item);
   }
+  for (const request of activeAsks) list.append(deviceAnswer(request));
   clearTimeout(list.expiryTimer);
-  if (activeRequests.length) {
-    const nextExpiry = Math.min(...activeRequests.map(request => request.expiresAt));
+  const expiring = [...activeRequests, ...activeAsks];
+  if (expiring.length) {
+    const nextExpiry = Math.min(...expiring.map(request => request.expiresAt));
     list.expiryTimer = setTimeout(() => {
       if (list.isConnected) renderSent();
     }, Math.max(0, nextExpiry - Date.now()) + 20);
@@ -7119,6 +7163,22 @@ function phoneSettings({user, stored, self, displayName: name, onSaved}) {
       catch (error) { toggle.checked = !toggle.checked; throw error; }
     });
     body.append(sharing);
+    const status = node("label", null, "switch-row");
+    const statusToggle = node("input");
+    statusToggle.type = "checkbox";
+    statusToggle.className = "switch";
+    statusToggle.checked = !!settings.deviceSharing;
+    statusToggle.disabled = !self && !settings.deviceSharing;
+    const statusText = node("span");
+    statusText.append(node("strong", "Answer status requests"), node("small", self
+      ? "Tells the Alles administrator your battery, network, sound and similar settings when they ask."
+      : settings.deviceSharing ? `${name}'s phone tells you its battery, network and similar on request. You can turn this off.` : `Only ${name} can turn this on.`));
+    status.append(statusText, statusToggle);
+    statusToggle.onchange = () => run(async () => {
+      try { await save({...settings, deviceSharing: statusToggle.checked}); }
+      catch (error) { statusToggle.checked = !statusToggle.checked; throw error; }
+    });
+    body.append(status);
     const when = dateTime(current.updatedAt);
     body.append(node("p", `Last changed ${when} by ${current.updatedBy === "config" ? "the server configuration" : displayName(current.updatedBy)}.`, "muted small"));
   }
@@ -8015,7 +8075,7 @@ async function live() {
           toast(event.body ? `${event.title}: ${event.body}` : event.title, "info", event.actions, {...event.options, url: event.url});
         }
         if (event.type === "snapshot_changed" || event.type === "home_state") await refresh();
-        if (!event.type || event.reason === "location_requests" || event.reason === "lagged") await refreshRequests();
+        if (!event.type || event.reason === "location_requests" || event.reason === "device_requests" || event.reason === "lagged") await refreshRequests();
         if (!event.type) void flush();
         if (event.type === "chat_message" && view === "chat" && !chatActive) await renderChat();
       });
@@ -8097,9 +8157,9 @@ async function renderRoute() {
     return;
   }
   if (view === "admin" && snapshot?.user.admin) {
-    const data = await Promise.all([json("/admin/users"), json("/admin/location")]);
+    const data = await Promise.all([json("/admin/users"), json("/admin/location"), json("/admin/device")]);
     if (!token || view !== "admin") return;
-    [recipients, sentRequests] = data;
+    [recipients, sentRequests, sentDevices] = data;
     recipientsLoaded = true;
   }
   if (view === "chat" && snapshot?.user.connectors.hermes) {

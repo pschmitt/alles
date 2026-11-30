@@ -17,6 +17,7 @@ mod chat_attachments;
 mod config;
 mod connectors;
 mod db;
+mod device;
 mod diagnostics;
 mod entities;
 mod error;

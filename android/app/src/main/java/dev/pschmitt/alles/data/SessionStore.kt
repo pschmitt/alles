@@ -104,6 +104,15 @@ class SessionStore(context: Context, private val temporary: Boolean = false) {
         get() = prefs.getBoolean(KEY_AUTO_LOCATION, false)
         set(value) = prefs.edit { putBoolean(KEY_AUTO_LOCATION, value) }
 
+    var automaticDeviceSharing: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_DEVICE, false)
+        set(value) = prefs.edit { putBoolean(KEY_AUTO_DEVICE, value) }
+
+    /** The Admin tab's last "Ask a phone" choice. */
+    var lastDeviceProperty: String?
+        get() = prefs.getString(KEY_DEVICE_PROPERTY, null)
+        set(value) = prefs.edit { putString(KEY_DEVICE_PROPERTY, value) }
+
     /** The Admin tab's last recipient. */
     var lastRecipient: String?
         get() = prefs.getString(KEY_LAST_RECIPIENT, null)
@@ -180,6 +189,8 @@ class SessionStore(context: Context, private val temporary: Boolean = false) {
         const val KEY_VERIFIER = "pkce_verifier"
         const val KEY_STATE = "pkce_state"
         const val KEY_AUTO_LOCATION = "automatic_location_sharing"
+        const val KEY_AUTO_DEVICE = "automatic_device_sharing"
+        const val KEY_DEVICE_PROPERTY = "device_property"
         const val KEY_PUSH_ENDPOINT = "push_endpoint"
         const val KEY_SETTINGS_DIRTY = "settings_dirty"
         const val KEY_LAST_RECIPIENT = "last_recipient"

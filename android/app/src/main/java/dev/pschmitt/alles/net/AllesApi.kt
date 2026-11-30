@@ -325,6 +325,33 @@ class AllesApi(private val session: SessionStore) {
 
     suspend fun sentLocations(): List<SentLocation> = get("/api/v1/admin/location")
 
+    /** "Ask a phone" (Location included: the server routes it to the location requests). */
+    suspend fun requestDevice(recipient: String, property: String) {
+        body(
+            Request.Builder()
+                .url(url("/api/v1/admin/device"))
+                .post(
+                    json
+                        .encodeToString(AdminDeviceRequest(recipient, property))
+                        .toRequestBody(jsonType)
+                )
+                .build()
+        )
+    }
+
+    suspend fun sentDevices(): SentDevices = get("/api/v1/admin/device")
+
+    suspend fun deviceRequests(): List<DeviceRequest> = get("/api/v1/device/requests")
+
+    suspend fun answerDevice(id: String, answer: DeviceAnswer) {
+        body(
+            Request.Builder()
+                .url(url("/api/v1/device/requests/$id"))
+                .post(json.encodeToString(answer).toRequestBody(jsonType))
+                .build()
+        )
+    }
+
     fun loginUrl(challenge: String, state: String): String =
         "${session.serverUrl}/auth/login?redirect_uri=alles://auth&state=$state" +
             "&code_challenge=$challenge&code_challenge_method=S256"

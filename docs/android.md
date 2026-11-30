@@ -101,8 +101,8 @@ switch, sliders, color presets and cover buttons. Holding never runs it. The
 anything you can control and open its controls, or tap a sensor for its graph
 and activity. Admins get an
 **Admin** tab (`alles://admin`, pull down to reload it) to send notifications, request locations and
-see them on an OpenStreetMap map, and manage anyone's Home tiles and phone
-settings.
+see them on an OpenStreetMap map, ask a phone for its battery, network, sound
+and more (**Ask a phone**), and manage anyone's Home tiles and phone settings.
 
 ## Self-updates and notifications
 
@@ -130,3 +130,12 @@ phone shows a notification instead. For requests while the app is closed, use
 **Allow all the time**. Enable notification delivery so the app can react
 promptly to a request. Alles reads a location only for a pending request and
 sends it automatically. Turn the switch off to stop sharing.
+
+## Answering status requests
+
+**Answer status requests** in **Settings** lets the phone answer an admin's
+**Ask a phone** requests (battery, network and Wi-Fi, sound and Do Not
+Disturb, screen and lock, storage, phone and app version) by itself, the same
+way as location requests: a silent push, then the answer within seconds. It
+needs no extra permission; the Wi-Fi name is included only when Alles has
+location access (with **Allow all the time** also while the app is closed).

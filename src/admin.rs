@@ -28,7 +28,7 @@ pub fn routes() -> Router<AppState> {
         .route("/location/requests/{id}", post(answer))
 }
 
-fn require_admin(state: &AppState, user: &CurrentUser) -> ApiResult<()> {
+pub(crate) fn require_admin(state: &AppState, user: &CurrentUser) -> ApiResult<()> {
     if state
         .config
         .users
@@ -99,13 +99,26 @@ async fn request(
     Json(req): Json<LocationRequest>,
 ) -> ApiResult<StatusCode> {
     require_admin(&state, &user)?;
+    request_location(&state, &user.username, &req.recipient).await
+}
+
+/// Asks `recipient`'s phone for its location on behalf of `requester` (an
+/// admin; the caller checks). Also reached from "Ask a phone" (`device.rs`).
+pub(crate) async fn request_location(
+    state: &AppState,
+    requester: &str,
+    recipient: &str,
+) -> ApiResult<StatusCode> {
+    let req = LocationRequest {
+        recipient: recipient.to_owned(),
+    };
     if !state.config.users.contains_key(&req.recipient) {
         return Err(ApiError::BadRequest("Unknown recipient".into()));
     }
     // With automatic sharing on, the phone answers by itself: wake it with a
     // silent push, no notification. Otherwise ask the person to answer. (Read
     // before the transaction: SQLite would wait on its write lock.)
-    let automatic = crate::profile::load(&state, &req.recipient)
+    let automatic = crate::profile::load(state, &req.recipient)
         .await
         .map(|stored| stored.profile.settings.location_sharing)
         .unwrap_or(false);
@@ -117,7 +130,7 @@ async fn request(
         .await?;
     let id = uuid::Uuid::now_v7().to_string();
     let inserted = sqlx::query("INSERT OR IGNORE INTO location_requests (id, requester, recipient, created_at, expires_at) VALUES (?, ?, ?, ?, ?)")
-        .bind(&id).bind(&user.username).bind(&req.recipient).bind(now).bind(now + REQUEST_DURATION_MS)
+        .bind(&id).bind(requester).bind(&req.recipient).bind(now).bind(now + REQUEST_DURATION_MS)
         .execute(&mut *tx).await?.rows_affected();
     if inserted == 0 {
         tx.commit().await?;
@@ -125,7 +138,7 @@ async fn request(
     }
     if automatic {
         tx.commit().await?;
-        changed(&state, &req.recipient);
+        changed(state, &req.recipient);
         state
             .push
             .send_to_android(&req.recipient, &Payload::sync("location_requests"))
@@ -135,7 +148,7 @@ async fn request(
     let title = "Location requested".to_owned();
     let body = format!(
         "{} requested your location from Alles for Android.",
-        state.config.users[&user.username].display_name
+        state.config.users[requester].display_name
     );
     let payload = Payload::notification(
         title.clone(),
@@ -145,7 +158,7 @@ async fn request(
     );
     crate::push::record(&mut *tx, &req.recipient, &payload).await?;
     tx.commit().await?;
-    changed(&state, &req.recipient);
+    changed(state, &req.recipient);
     state.hub.to_user(
         &req.recipient,
         Event::Notification {
@@ -257,6 +270,9 @@ pub async fn prune_expired(db: sqlx::SqlitePool) {
         {
             tracing::warn!(%error, "pruning expired location requests failed");
         }
+        if let Err(error) = crate::device::prune(&db).await {
+            tracing::warn!(%error, "pruning expired device requests failed");
+        }
     }
 }
 
@@ -270,7 +286,7 @@ fn changed(state: &AppState, user: &str) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::sync::Arc;
 
     use axum::body::{Body, to_bytes};
@@ -284,7 +300,7 @@ mod tests {
     use crate::push::Pusher;
     use crate::util::sha256;
 
-    async fn setup() -> AppState {
+    pub(crate) async fn setup() -> AppState {
         let config: Config = toml::from_str(
             r#"
             public_url = "https://alles.example.org"
@@ -329,7 +345,7 @@ mod tests {
         }
     }
 
-    async fn send(
+    pub(crate) async fn send(
         app: &Router,
         method: Method,
         path: &str,

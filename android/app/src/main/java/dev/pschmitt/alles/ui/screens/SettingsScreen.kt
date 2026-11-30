@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsOff
+import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -106,6 +107,7 @@ fun SettingsScreen(
     onAllowNotifications: () -> Unit,
     impersonating: Boolean = false,
     onLocationSharingChanged: () -> Unit,
+    onDeviceSharingChanged: () -> Unit = {},
     onTabsChanged: () -> Unit,
     onSignOut: () -> Unit,
     onBack: () -> Unit,
@@ -251,6 +253,7 @@ fun SettingsScreen(
 
             item { Label("Location") }
             item { Card { LocationSharingSettings(session, onLocationSharingChanged) } }
+            item { Card { DeviceSharingSettings(session, onDeviceSharingChanged) } }
         }
 
         profile?.let { current ->
@@ -469,6 +472,54 @@ private fun PrivateTabSettings(showStash: Boolean, onMessage: (String) -> Unit) 
                 },
             )
         null -> Unit
+    }
+}
+
+/** "Ask a phone": battery, network, sound and the like, answered without asking each time. */
+@Composable
+private fun DeviceSharingSettings(session: SessionStore, onChanged: () -> Unit) {
+    val context = LocalContext.current
+    var enabled by remember { mutableStateOf(session.automaticDeviceSharing) }
+    fun toggle(on: Boolean) {
+        session.automaticDeviceSharing = on
+        enabled = on
+        if (on) SyncWorker.kick(context)
+        onChanged()
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier =
+            Modifier.fillMaxWidth()
+                .pressable(onClick = { toggle(!enabled) }, label = "Answer status requests")
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+    ) {
+        RowIcon(Icons.Rounded.PhoneAndroid, Alles.Sky)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                "Answer status requests",
+                style = MaterialTheme.typography.titleMedium,
+                color = Alles.Text,
+            )
+            Text(
+                "Tells the Alles administrator your battery, network, sound and similar settings when they ask.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Alles.Muted,
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(
+            checked = enabled,
+            onCheckedChange = ::toggle,
+            colors =
+                SwitchDefaults.colors(
+                    checkedThumbColor = Alles.Ink,
+                    checkedTrackColor = Alles.Lime,
+                    uncheckedThumbColor = Alles.Muted,
+                    uncheckedTrackColor = Alles.SurfaceHigh,
+                    uncheckedBorderColor = Alles.Outline,
+                ),
+        )
     }
 }
 

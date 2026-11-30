@@ -235,7 +235,7 @@ Stash) with its logo colored by state, the latency or why it fails, and
 Admin panels, as on Tasks and TV. Home Assistant tiles and sensors take their
 states live from Home Assistant's websocket while the app is open, so they stay
 right even while alles is down. It can also send notifications and request a
-location from an Alles user. It remembers the last recipient you picked.
+location or other phone status from an Alles user (**Ask a phone**). It remembers the last recipient you picked.
 **Send to** lists the selected recipient’s devices. Platform options without
 a registered device are disabled.
 **Manage apps** opens a person's Home Assistant tiles and phone settings in the same
@@ -250,6 +250,19 @@ radius until the request expires. Drag to pan, pinch or scroll to zoom, and
 use **Center on location** to return to the point. The browser fetches tiles
 for the surrounding area from OpenStreetMap. Alles draws the reported point
 locally. Location coordinates stay out of push payloads and live events.
+
+### Ask a phone
+
+The **Ask a phone** panel combines location requests with other status: pick
+a person and what to ask for (Location, Battery, Network and Wi-Fi, Sound and
+Do Not Disturb, Screen and lock, Storage, Phone and app, or Everything) and
+choose **Ask**. Alles for Android answers on its own when the person turned
+on **Answer status requests** (Settings, or **On your phones** on the web; only
+they can turn it on, an admin can turn it off). Otherwise they get a
+notification pointing them to the setting. The answer appears in the panel as
+a list (for example *Battery 82 %*, *Wi-Fi Home*, *Ringer Vibrate*) until the
+request expires after 15 minutes. Android shows the Wi-Fi name only when Alles
+has location access; without it the answer says the name is hidden.
 
 ## Impersonation
 

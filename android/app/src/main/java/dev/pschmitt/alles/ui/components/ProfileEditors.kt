@@ -1019,6 +1019,17 @@ fun ManagedSettingsCard(
         ) {
             save(settings.copy(locationSharing = it))
         }
+        Heading("Status")
+        SwitchRow(
+            "Answer status requests",
+            if (settings.deviceSharing)
+                "$name's phone tells you its battery, network and similar on request. You can turn this off."
+            else "Only $name can turn this on.",
+            settings.deviceSharing,
+            enabled = settings.deviceSharing,
+        ) {
+            save(settings.copy(deviceSharing = it))
+        }
     }
 }
 

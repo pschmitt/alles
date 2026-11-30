@@ -1622,3 +1622,11 @@ svg.icon.mdi { fill: currentColor; stroke: none; }
 .panel.is-collapsed h2 { margin-bottom: 0; }
 .is-collapsed .section-title { margin-bottom: 0; }
 .panel h2 svg.collapse-chevron { color: var(--muted); }
+
+/* "Ask a phone": the facts a phone answered with. */
+.request-head strong svg.icon { width: 1.1rem; height: 1.1rem; vertical-align: -.2rem; color: var(--coral); }
+.device-facts { display: grid; grid-template-columns: minmax(7rem, 40%) 1fr; gap: .35rem .75rem; margin: .65rem 0 0; font-size: .92rem; }
+.device-facts dt { display: flex; align-items: center; gap: .5rem; color: var(--muted); }
+.device-facts dt svg.icon { width: 1rem; height: 1rem; flex: none; }
+.device-facts dd { margin: 0; overflow-wrap: anywhere; }
+.property-mark svg.icon { width: 1.25rem; height: 1.25rem; color: var(--coral); }

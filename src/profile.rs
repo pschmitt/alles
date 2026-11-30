@@ -505,6 +505,10 @@ pub struct Settings {
     /// Answer location requests automatically. Only the user can turn it on.
     #[serde(default)]
     pub location_sharing: bool,
+    /// Answer "Ask a phone" status requests (battery, network, ...)
+    /// automatically. Only the user can turn it on.
+    #[serde(default)]
+    pub device_sharing: bool,
     /// Optional so older clients can save other settings without resetting the layout.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task_sections: Option<Vec<TaskSectionPreference>>,
@@ -947,6 +951,11 @@ pub async fn save(
                 "Only {target} can turn on location sharing."
             )));
         }
+        if actor != target && settings.device_sharing && !current.profile.settings.device_sharing {
+            return Err(ApiError::BadRequest(format!(
+                "Only {target} can turn on status sharing."
+            )));
+        }
         if let Some(sections) = &mut settings.task_sections {
             let mut seen = std::collections::HashSet::new();
             sections.retain(|entry| seen.insert(entry.section));
@@ -1347,6 +1356,7 @@ mod tests {
             settings: Settings {
                 notification_mode: Some(NotificationMode::Unifiedpush),
                 location_sharing: true,
+                device_sharing: false,
                 task_sections: None,
                 tv_sections: None,
                 admin_sections: None,

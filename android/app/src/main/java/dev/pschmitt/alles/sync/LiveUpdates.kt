@@ -33,12 +33,20 @@ class LiveUpdates(
                         backoff = 1_000L
                         when (event.type) {
                             "hello" -> {
-                                if (repository.session.automaticLocationSharing) {
+                                if (
+                                    repository.session.automaticLocationSharing ||
+                                        repository.session.automaticDeviceSharing
+                                ) {
                                     SyncWorker.kick(context)
                                 }
                             }
                             "snapshot_changed" -> {
-                                if (event.reason == "location_requests") SyncWorker.kick(context)
+                                if (
+                                    event.reason == "location_requests" ||
+                                        event.reason == "device_requests"
+                                ) {
+                                    SyncWorker.kick(context)
+                                }
                                 repository.refresh()
                             }
                             "home_state" -> repository.refresh()
