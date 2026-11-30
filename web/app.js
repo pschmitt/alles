@@ -6186,7 +6186,8 @@ function adminServicesPanel() {
         const note = item.status === "ok" ? (item.latencyMs != null ? `${item.latencyMs} ms` : "") : (item.detail || state);
         const logo = node("span", null, "service-logo");
         logo.append(icon(item.icon || "mdi:server"));
-        row.append(node("span", null, "service-dot"), logo, name, node("span", note, "service-note"));
+        // The logo carries the state: green up, amber not happy, red down.
+        row.append(logo, name, node("span", note, "service-note"));
         row.setAttribute("aria-label", `${item.name}${item.connection ? ` (${item.connection})` : ""}: ${state}${item.detail ? `, ${item.detail}` : ""}`);
         return row;
       }));

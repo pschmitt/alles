@@ -811,22 +811,16 @@ private fun ServicesPanel(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp),
                     ) {
-                        Box(
-                            Modifier.size(9.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    when (item.status) {
-                                        "ok" -> Alles.Lime
-                                        "degraded" -> Alles.Sun
-                                        else -> Alles.Coral
-                                    }
-                                )
-                        )
-                        Spacer(Modifier.width(10.dp))
+                        // The logo carries the state: green up, amber not happy, red down.
                         Icon(
                             iconFor(item.icon),
-                            null,
-                            tint = Alles.TextSoft,
+                            item.status,
+                            tint =
+                                when (item.status) {
+                                    "ok" -> Color(0xFF4ADE80)
+                                    "degraded" -> Alles.Sun
+                                    else -> Alles.Coral
+                                },
                             modifier = Modifier.size(20.dp),
                         )
                         Spacer(Modifier.width(10.dp))

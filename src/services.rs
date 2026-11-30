@@ -128,12 +128,67 @@ async fn services(
     }
     let mut services: Vec<ServiceStatus> = join_all(probes).await.into_iter().flatten().collect();
     services.sort_by(|a, b| (&a.name, &a.connection).cmp(&(&b.name, &b.connection)));
+    let services = merge(services);
     let checked_at = crate::util::now_ms();
     *LAST.lock().expect("services lock") = Some((Instant::now(), services.clone(), checked_at));
     Ok(Json(Services {
         services,
         checked_at,
     }))
+}
+
+/// One line per service, however many connections (users) it has: the worst
+/// status; when all are up the slowest latency; otherwise why, per failing
+/// connection (`anika: timed out`). Expects `services` sorted by name.
+fn merge(services: Vec<ServiceStatus>) -> Vec<ServiceStatus> {
+    let rank = |status: Status| match status {
+        Status::Ok => 0,
+        Status::Degraded => 1,
+        Status::Down => 2,
+    };
+    let mut merged: Vec<ServiceStatus> = Vec::new();
+    let mut group: Vec<ServiceStatus> = Vec::new();
+    let flush = |group: &mut Vec<ServiceStatus>, merged: &mut Vec<ServiceStatus>| {
+        if group.len() == 1 {
+            let mut only = group.pop().expect("one");
+            only.connection = String::new();
+            merged.push(only);
+            return;
+        }
+        let Some(first) = group.first() else { return };
+        let status = group
+            .iter()
+            .map(|s| s.status)
+            .max_by_key(|status| rank(*status))
+            .unwrap_or(Status::Ok);
+        let failing: Vec<&ServiceStatus> =
+            group.iter().filter(|s| s.status != Status::Ok).collect();
+        merged.push(ServiceStatus {
+            name: first.name.clone(),
+            connection: String::new(),
+            status,
+            detail: failing
+                .iter()
+                .map(|s| format!("{}: {}", s.connection, s.detail))
+                .collect::<Vec<_>>()
+                .join(", "),
+            latency_ms: if failing.is_empty() {
+                group.iter().filter_map(|s| s.latency_ms).max()
+            } else {
+                None
+            },
+            icon: first.icon,
+        });
+        group.clear();
+    };
+    for service in services {
+        if group.first().is_some_and(|first| first.name != service.name) {
+            flush(&mut group, &mut merged);
+        }
+        group.push(service);
+    }
+    flush(&mut group, &mut merged);
+    merged
 }
 
 /// A service known only by the health its connector tracks.
@@ -223,6 +278,35 @@ pub fn misconfigured(name: &str, connection: &str) -> ServiceStatus {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn status(name: &str, connection: &str, status: Status, latency: u64) -> ServiceStatus {
+        ServiceStatus {
+            name: name.into(),
+            connection: connection.into(),
+            status,
+            detail: if status == Status::Ok { String::new() } else { "timed out".into() },
+            latency_ms: Some(latency),
+            icon: icon_for(name),
+        }
+    }
+
+    #[test]
+    fn services_with_several_connections_are_one_line() {
+        let merged = merge(vec![
+            status("Jellyfin", "anika", Status::Ok, 12),
+            status("Jellyfin", "home", Status::Ok, 40),
+            status("Sonarr", "anika", Status::Down, 4000),
+            status("Sonarr", "home", Status::Ok, 13),
+            status("Stash", "", Status::Ok, 44),
+        ]);
+        assert_eq!(merged.len(), 3);
+        assert_eq!(merged[0].latency_ms, Some(40));
+        assert!(merged[0].detail.is_empty());
+        assert_eq!(merged[1].status, Status::Down);
+        assert_eq!(merged[1].detail, "anika: timed out");
+        assert_eq!(merged[1].latency_ms, None);
+        assert_eq!(merged[2].latency_ms, Some(44));
+    }
 
     #[test]
     fn every_service_icon_exists() {

@@ -1566,7 +1566,7 @@ svg.icon.mdi { fill: currentColor; stroke: none; }
 
 /* Admin: services, one compact row each: dot, name (and connection), latency or why. */
 .service-list { display: grid; margin-top: .5rem; }
-.service-row { display: grid; grid-template-columns: .65rem 1.25rem minmax(0, 1fr) auto; align-items: center; gap: .65rem; min-height: 2.5rem; border-bottom: 1px solid var(--outline); }
+.service-row { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr) auto; align-items: center; gap: .65rem; min-height: 2.5rem; border-bottom: 1px solid var(--outline); }
 .service-row:last-child { border-bottom: 0; }
 .service-name { display: flex; align-items: baseline; gap: .4rem; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .service-name small { font-size: .8rem; }
@@ -1579,5 +1579,8 @@ svg.icon.mdi { fill: currentColor; stroke: none; }
 .service-row.is-down .service-dot { background: var(--coral); }
 .service-actions { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-top: .75rem; }
 .service-foot { margin: 0; font-size: .85rem; }
-.service-logo { display: grid; place-items: center; color: var(--text-soft, var(--text)); }
+.service-logo { display: grid; place-items: center; color: var(--muted); }
+.service-row.is-ok .service-logo { color: #4ade80; }
+.service-row.is-degraded .service-logo { color: var(--sun); }
+.service-row.is-down .service-logo { color: var(--coral); }
 .service-logo svg.icon { width: 1.15rem; height: 1.15rem; }
