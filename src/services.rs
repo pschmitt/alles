@@ -182,7 +182,10 @@ fn merge(services: Vec<ServiceStatus>) -> Vec<ServiceStatus> {
         group.clear();
     };
     for service in services {
-        if group.first().is_some_and(|first| first.name != service.name) {
+        if group
+            .first()
+            .is_some_and(|first| first.name != service.name)
+        {
             flush(&mut group, &mut merged);
         }
         group.push(service);
@@ -284,7 +287,11 @@ mod tests {
             name: name.into(),
             connection: connection.into(),
             status,
-            detail: if status == Status::Ok { String::new() } else { "timed out".into() },
+            detail: if status == Status::Ok {
+                String::new()
+            } else {
+                "timed out".into()
+            },
             latency_ms: Some(latency),
             icon: icon_for(name),
         }

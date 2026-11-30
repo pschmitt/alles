@@ -3,6 +3,7 @@
 # this crate. fmt, Clippy and tests are separate checks on the same artifacts.
 {
   lib,
+  cacert,
   craneLib,
   imagemagick,
   makeWrapper,
@@ -71,10 +72,13 @@ in
         cargoClippyExtraArgs = "--all-targets -- -D warnings";
       }
     );
+    # reqwest's rustls verifier reads the system roots, and the sandbox has
+    # none: without a bundle, every test that builds a client fails.
     rust-test = craneLib.cargoTest (
       commonArgs
       // {
         inherit cargoArtifacts;
+        SSL_CERT_FILE = "${cacert}/etc/ssl/certs/ca-bundle.crt";
       }
     );
   };

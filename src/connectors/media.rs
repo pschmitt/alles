@@ -339,10 +339,13 @@ impl Media {
         .await;
         results.append(&mut broken);
         if let Some(transmission) = &self.transmission {
-            let mut request = self.http.post(transmission.url.clone()).json(&serde_json::json!({
-                "method": "session-get",
-                "arguments": {"fields": ["version"]}
-            }));
+            let mut request = self
+                .http
+                .post(transmission.url.clone())
+                .json(&serde_json::json!({
+                    "method": "session-get",
+                    "arguments": {"fields": ["version"]}
+                }));
             if let Some((user, password)) = &transmission.auth {
                 request = request.basic_auth(user, Some(password));
             }

@@ -26,7 +26,9 @@ impl Stash {
         crate::services::check(
             "Stash",
             "",
-            self.client.get(self.url.clone()).header("ApiKey", self.key.clone()),
+            self.client
+                .get(self.url.clone())
+                .header("ApiKey", self.key.clone()),
             &[],
         )
         .await
