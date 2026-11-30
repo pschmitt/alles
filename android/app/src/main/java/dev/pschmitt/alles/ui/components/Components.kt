@@ -67,7 +67,8 @@ import kotlin.math.abs
 /** Server icon names to glyphs. */
 fun iconFor(name: String?): ImageVector =
     // Home Assistant's icons come from the server (blank until loaded).
-    if (name != null && name.startsWith("mdi:")) MdiIcons.get(name) ?: MdiIcons.Blank
+    if (name != null && (name.startsWith("mdi:") || name.startsWith("si:")))
+        MdiIcons.get(name) ?: MdiIcons.Blank
     else
         when (name) {
             "moon" -> Icons.Rounded.Bedtime

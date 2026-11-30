@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -68,7 +69,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -86,6 +86,7 @@ import dev.pschmitt.alles.ui.components.AvatarEditor
 import dev.pschmitt.alles.ui.components.HomeEditor
 import dev.pschmitt.alles.ui.components.ManagedSettingsCard
 import dev.pschmitt.alles.ui.components.allesFieldColors
+import dev.pschmitt.alles.ui.components.iconFor
 import dev.pschmitt.alles.ui.components.pressable
 import dev.pschmitt.alles.ui.theme.Alles
 import kotlinx.coroutines.CancellationException
@@ -215,7 +216,8 @@ fun AdminScreen(
         services = null
         services =
             try {
-                Result.success(api.adminServices())
+                // The last check at first; a pull or Check again probes live.
+                Result.success(api.adminServices(fresh = reload > 0))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -807,10 +809,10 @@ private fun ServicesPanel(
                     val several = items.count { it.name == item.name } > 1
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp),
                     ) {
                         Box(
-                            Modifier.size(10.dp)
+                            Modifier.size(9.dp)
                                 .clip(CircleShape)
                                 .background(
                                     when (item.status) {
@@ -821,31 +823,46 @@ private fun ServicesPanel(
                                 )
                         )
                         Spacer(Modifier.width(10.dp))
-                        Text(
-                            if (several && item.connection.isNotEmpty())
-                                "${item.name} (${item.connection})"
-                            else item.name,
-                            color = Alles.Text,
-                            style = MaterialTheme.typography.bodyLarge,
+                        Icon(
+                            iconFor(item.icon),
+                            null,
+                            tint = Alles.TextSoft,
+                            modifier = Modifier.size(20.dp),
                         )
                         Spacer(Modifier.width(10.dp))
                         Text(
-                            listOfNotNull(
-                                    when (item.status) {
-                                        "ok" -> "Up"
-                                        "degraded" -> "Reachable, not happy"
-                                        else -> "Down"
-                                    },
-                                    item.detail.ifEmpty { null },
-                                    item.latencyMs?.let { "$it ms" },
-                                )
-                                .joinToString(" · "),
-                            color = Alles.Muted,
+                            item.name,
+                            color = Alles.Text,
+                            style = MaterialTheme.typography.bodyLarge,
+                            maxLines = 1,
+                        )
+                        if (several && item.connection.isNotEmpty()) {
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                item.connection,
+                                color = Alles.Muted,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                            )
+                        }
+                        Spacer(Modifier.weight(1f))
+                        // Up: how fast. Otherwise: why.
+                        Text(
+                            if (item.status == "ok") item.latencyMs?.let { "$it ms" }.orEmpty()
+                            else
+                                item.detail.ifEmpty {
+                                    if (item.status == "degraded") "reachable, not happy"
+                                    else "down"
+                                },
+                            color =
+                                when (item.status) {
+                                    "ok" -> Alles.Muted
+                                    "degraded" -> Alles.Sun
+                                    else -> Alles.Coral
+                                },
                             style = MaterialTheme.typography.bodySmall,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.End,
-                            modifier = Modifier.weight(1f),
                         )
                     }
                 }

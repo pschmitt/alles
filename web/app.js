@@ -98,7 +98,7 @@ function icon(name) {
   svg.setAttribute("class", "icon");
   svg.setAttribute("aria-hidden", "true");
   const path = document.createElementNS(svgNs, "path");
-  if (typeof name === "string" && name.startsWith("mdi:")) {
+  if (typeof name === "string" && /^(mdi|si):/.test(name)) {
     // Home Assistant's icons are filled shapes, fetched from the server once.
     svg.classList.add("mdi");
     svg.dataset.mdi = name;
@@ -6167,21 +6167,27 @@ function adminServicesPanel() {
   title.append(icon("bolt"), document.createTextNode("Services"));
   const list = node("div", null, "service-list");
   const foot = node("p", null, "muted service-foot");
-  const reload = button("Check again", () => void load(), "button ghost", "repeat");
-  const load = async () => {
+  const reload = button("Check again", () => void load(true), "button ghost", "repeat");
+  // The last check comes back at once; Check again probes live.
+  const load = async (fresh = false) => {
     reload.disabled = true;
-    list.replaceChildren(loading());
+    if (fresh || !list.children.length) list.replaceChildren(loading());
     try {
       if (!online()) throw new Error("Checking needs a connection.");
-      const {services, checkedAt} = await json("/admin/services");
+      const {services, checkedAt} = await json(`/admin/services${fresh ? "?fresh=true" : ""}`);
       const several = name => services.filter(item => item.name === name).length > 1;
       list.replaceChildren(...services.map(item => {
         const row = node("div", null, `service-row is-${item.status}`);
-        const name = node("strong", several(item.name) && item.connection ? `${item.name} (${item.connection})` : item.name);
-        const state = {ok: "Up", degraded: "Reachable, not happy", down: "Down"}[item.status];
-        row.append(node("span", null, "service-dot"), name,
-          node("span", [state, item.detail, item.latencyMs != null ? `${item.latencyMs} ms` : null].filter(Boolean).join(" · "), "muted"));
-        row.setAttribute("aria-label", `${name.textContent}: ${state}, ${item.detail}`);
+        const name = node("span", null, "service-name");
+        name.append(node("strong", item.name));
+        if (several(item.name) && item.connection) name.append(node("small", item.connection, "muted"));
+        const state = {ok: "up", degraded: "reachable, not happy", down: "down"}[item.status];
+        // Up: how fast. Otherwise: why.
+        const note = item.status === "ok" ? (item.latencyMs != null ? `${item.latencyMs} ms` : "") : (item.detail || state);
+        const logo = node("span", null, "service-logo");
+        logo.append(icon(item.icon || "mdi:server"));
+        row.append(node("span", null, "service-dot"), logo, name, node("span", note, "service-note"));
+        row.setAttribute("aria-label", `${item.name}${item.connection ? ` (${item.connection})` : ""}: ${state}${item.detail ? `, ${item.detail}` : ""}`);
         return row;
       }));
       if (!services.length) list.append(node("p", "No services are configured.", "muted"));

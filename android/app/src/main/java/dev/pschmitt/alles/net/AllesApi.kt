@@ -299,7 +299,8 @@ class AllesApi(private val session: SessionStore) {
     suspend fun recipients(): List<Recipient> = get("/api/v1/admin/users")
 
     /** Whether each service alles talks to is up right now. */
-    suspend fun adminServices(): ServicesReport = get("/api/v1/admin/services")
+    suspend fun adminServices(fresh: Boolean = false): ServicesReport =
+        get("/api/v1/admin/services${if (fresh) "?fresh=true" else ""}")
 
     suspend fun notificationDevices(): List<NotificationDevice> =
         get("/api/v1/admin/notify/devices")

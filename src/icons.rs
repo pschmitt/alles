@@ -31,8 +31,21 @@ pub fn routes() -> Router<AppState> {
         .route("/icons/mdi/search", get(search))
 }
 
-/// The path of an icon by its Home Assistant name (`mdi:lightbulb` or `lightbulb`).
+/// Brand logos from Simple Icons (CC0, `web/vendor/simple-icons`) for the
+/// services on the Admin page: `si:jellyfin`.
+static BRANDS: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| {
+    include_str!("../web/vendor/simple-icons/paths.tsv")
+        .lines()
+        .filter_map(|line| line.split_once('\t'))
+        .collect()
+});
+
+/// The path of an icon by its Home Assistant name (`mdi:lightbulb` or
+/// `lightbulb`), or of a brand logo (`si:jellyfin`).
 pub fn path(name: &str) -> Option<&'static str> {
+    if let Some(brand) = name.strip_prefix("si:") {
+        return BRANDS.get(brand).copied();
+    }
     PATHS
         .get(name.strip_prefix("mdi:").unwrap_or(name))
         .copied()
@@ -98,6 +111,8 @@ mod tests {
         assert!(path("lightbulb-outline").is_some());
         assert!(path("numeric-1-box").is_some());
         assert!(path("mdi:no-such-icon").is_none());
+        assert!(path("si:jellyfin").is_some());
+        assert!(path("si:homeassistant").is_some());
     }
 
     #[test]

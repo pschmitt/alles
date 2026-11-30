@@ -515,6 +515,8 @@ data class ServiceStatus(
     val status: String,
     val detail: String = "",
     val latencyMs: Long? = null,
+    /** Its logo (`si:jellyfin`) or a fitting icon (`mdi:robot-happy-outline`). */
+    val icon: String = "mdi:server",
 )
 
 @Serializable

@@ -490,7 +490,7 @@ impl HomeAssistant {
         .await;
         if status.status == crate::services::Status::Ok && self.health().await != Health::Ok {
             status.status = crate::services::Status::Degraded;
-            status.detail = "API up, live updates reconnecting".into();
+            status.detail = "live updates reconnecting".into();
         }
         status
     }

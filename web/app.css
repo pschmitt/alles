@@ -1564,14 +1564,20 @@ svg.icon.mdi { fill: currentColor; stroke: none; }
 .icon-results[hidden] { display: none; }
 .icon-search { margin: 0 0 .5rem; }
 
-/* Admin: services, one row each with a status dot. */
-.service-list { display: grid; gap: .1rem; margin-top: .5rem; }
-.service-row { display: grid; grid-template-columns: .75rem minmax(0, auto) minmax(0, 1fr); align-items: center; gap: .65rem; padding: .45rem 0; border-bottom: 1px solid var(--outline); }
+/* Admin: services, one compact row each: dot, name (and connection), latency or why. */
+.service-list { display: grid; margin-top: .5rem; }
+.service-row { display: grid; grid-template-columns: .65rem 1.25rem minmax(0, 1fr) auto; align-items: center; gap: .65rem; min-height: 2.5rem; border-bottom: 1px solid var(--outline); }
 .service-row:last-child { border-bottom: 0; }
-.service-row .muted { font-size: .88rem; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.service-name { display: flex; align-items: baseline; gap: .4rem; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.service-name small { font-size: .8rem; }
+.service-note { color: var(--muted); font-size: .85rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.service-row:not(.is-ok) .service-note { color: var(--coral); }
+.service-row.is-degraded .service-note { color: var(--sun); }
 .service-dot { width: .65rem; height: .65rem; border-radius: 50%; background: var(--muted); }
 .service-row.is-ok .service-dot { background: var(--lime); box-shadow: 0 0 0 3px color-mix(in srgb, var(--lime) 20%, transparent); }
 .service-row.is-degraded .service-dot { background: var(--sun); }
 .service-row.is-down .service-dot { background: var(--coral); }
 .service-actions { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-top: .75rem; }
 .service-foot { margin: 0; font-size: .85rem; }
+.service-logo { display: grid; place-items: center; color: var(--text-soft, var(--text)); }
+.service-logo svg.icon { width: 1.15rem; height: 1.15rem; }
