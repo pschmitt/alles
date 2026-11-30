@@ -1291,6 +1291,8 @@ video::cue { font: 500 clamp(1rem, 2.6vw, 1.6rem)/1.35 var(--body); color: #fff;
 .home-add-row small { color: var(--muted); }
 .home-add-row > .icon { color: var(--lime); }
 .home-add-row .glyph { display: grid; place-items: center; flex: none; width: 2.5rem; height: 2.5rem; border-radius: .85rem; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+/* Home Assistant's own blue for its logo. */
+.home-add-row .glyph[data-slot="ha"] { --accent: #18bcf2; }
 /* New tiles sit above the ones to add back, as the same rows, split by a rule. */
 .home-add-create { max-height: none; overflow: visible; padding-bottom: .75rem; border-bottom: 1px solid var(--outline); }
 .home-add-row:disabled { opacity: .5; cursor: default; }

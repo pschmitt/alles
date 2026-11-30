@@ -2225,7 +2225,7 @@ private fun AddTileSheet(
                 if (hasTiles)
                     AddTileRow(
                         iconFor("si:homeassistant"),
-                        Alles.Lime,
+                        HomeAssistantBlue,
                         "New Home Assistant tile",
                         "A light, switch, scene or script",
                         onClick = onNewTile,
@@ -2272,6 +2272,9 @@ private fun AddTileSheet(
         }
     }
 }
+
+/** Home Assistant's own blue, for its logo. */
+private val HomeAssistantBlue = Color(0xFF18BCF2)
 
 /** A row of the Add tile sheet: glyph, name and what it is, and a +. */
 @Composable
