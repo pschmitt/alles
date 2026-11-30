@@ -92,8 +92,8 @@ when the network returns.
   [Web and admin](docs/web.md#announcements)
 - **Ask a phone**: from the Admin page, ask all of someone's phones or
   one of them for its location, battery, network and Wi-Fi, sound and Do Not
-  Disturb, screen and lock state, storage, phone and app version, or
-  everything at once. Phones whose owner allowed it reply within seconds,
+  Disturb, screen and lock state, storage, phone and app version, debug data
+  (permissions, limits, sync state, last crash), or everything at once. Phones whose owner allowed it reply within seconds,
   silently; a location shows on a map.
   [Web and admin](docs/web.md#ask-a-phone)
 - **Admin impersonation**: open a non-admin account temporarily from Admin

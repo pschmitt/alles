@@ -92,6 +92,12 @@ pub const PROPERTIES: &[Property] = &[
         icon: "mdi:cellphone-information",
     },
     Property {
+        id: "debug",
+        label: "Debug data",
+        phrase: "debug data from your phone",
+        icon: "mdi:bug",
+    },
+    Property {
         id: "everything",
         label: "Everything",
         phrase: "your phone's status",

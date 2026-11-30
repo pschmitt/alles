@@ -286,8 +286,12 @@ who dismissed what, and **Clear** removes one for everyone.
 The **Ask a phone** panel asks a person's phone for its location or other
 status: pick the person, **All phones** or one of their phones under
 **Device**, and what to ask for (Location, Battery, Network and Wi-Fi, Sound
-and Do Not Disturb, Screen and lock, Storage, Phone and app, or Everything),
-then choose **Ask**. A location is one more answer of the same kind, with a
+and Do Not Disturb, Screen and lock, Storage, Phone and app, Debug data, or
+Everything), then choose **Ask**. **Debug data** is for troubleshooting: the
+app's build and revision, which permissions Android granted (notifications,
+location, background location), battery and background limits, Shizuku,
+the phone's sharing settings, push registration, the last sync, the outbox,
+and the last crash with its first Alles frames. A location is one more answer of the same kind, with a
 map. Alles for Android answers on its own when the person allowed it:
 **Answer location requests** for the location, **Answer status requests**
 for the rest (Settings, or **On your phones** on the web; only they can turn

@@ -37,6 +37,7 @@ import java.util.Locale
 import java.util.TimeZone
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -103,7 +104,10 @@ object DeviceSharing {
                         else -> {
                             if (!session.automaticDeviceSharing) continue
                             val facts =
-                                runCatching { facts(context, request.property) }
+                                runCatching {
+                                        if (request.property == "debug") debug(context, repository)
+                                        else facts(context, request.property)
+                                    }
                                     .getOrElse {
                                         listOf(DeviceFact("Error", it.javaClass.simpleName))
                                     }
@@ -153,6 +157,185 @@ object DeviceSharing {
                     phone(context)
             else -> listOf(DeviceFact("Not supported", "Update Alles on this phone"))
         }
+
+    /**
+     * What helps when something is off on this phone: the app's build, what Android lets it do
+     * (permissions, battery and background limits), its own settings, sync and push state, and the
+     * last crash with its first app frames.
+     */
+    private suspend fun debug(context: Context, repository: Repository): List<DeviceFact> {
+        val facts = mutableListOf<DeviceFact>()
+        val session = repository.session
+        facts +=
+            DeviceFact(
+                "Alles",
+                "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}, ${BuildConfig.BUILD_TYPE})",
+                "mdi:update",
+            )
+        facts += DeviceFact("Revision", BuildConfig.GIT_REVISION.take(12), "mdi:source-commit")
+        facts +=
+            DeviceFact(
+                "Android",
+                "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}), ${Build.MANUFACTURER} ${Build.MODEL}",
+                "mdi:android",
+            )
+        fun granted(permission: String) =
+            androidx.core.content.ContextCompat.checkSelfPermission(context, permission) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+        fun permission(label: String, permission: String, icon: String) {
+            facts += DeviceFact(label, if (granted(permission)) "Granted" else "Not granted", icon)
+        }
+        facts +=
+            DeviceFact(
+                "Notifications",
+                if (
+                    androidx.core.app.NotificationManagerCompat.from(context)
+                        .areNotificationsEnabled()
+                )
+                    "On"
+                else "Off",
+                "mdi:bell",
+            )
+        permission(
+            "Precise location",
+            android.Manifest.permission.ACCESS_FINE_LOCATION,
+            "mdi:crosshairs-gps",
+        )
+        permission(
+            "Approximate location",
+            android.Manifest.permission.ACCESS_COARSE_LOCATION,
+            "mdi:map-marker-radius",
+        )
+        permission(
+            "Background location",
+            android.Manifest.permission.ACCESS_BACKGROUND_LOCATION,
+            "mdi:map-marker-path",
+        )
+        val power = context.getSystemService(PowerManager::class.java)
+        facts +=
+            DeviceFact(
+                "Battery optimization",
+                if (power.isIgnoringBatteryOptimizations(context.packageName)) "Unrestricted"
+                else "Optimized",
+                "mdi:battery-heart-variant",
+            )
+        val connectivity = context.getSystemService(ConnectivityManager::class.java)
+        facts +=
+            DeviceFact(
+                "Background data",
+                when (connectivity.restrictBackgroundStatus) {
+                    ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED -> "Restricted"
+                    ConnectivityManager.RESTRICT_BACKGROUND_STATUS_WHITELISTED ->
+                        "Allowed (saver on)"
+                    else -> "Allowed"
+                },
+                "mdi:swap-vertical",
+            )
+        runCatching {
+                val usage =
+                    context.getSystemService(android.app.usage.UsageStatsManager::class.java)
+                when (usage.appStandbyBucket) {
+                    android.app.usage.UsageStatsManager.STANDBY_BUCKET_ACTIVE -> "Active"
+                    android.app.usage.UsageStatsManager.STANDBY_BUCKET_WORKING_SET -> "Working set"
+                    android.app.usage.UsageStatsManager.STANDBY_BUCKET_FREQUENT -> "Frequent"
+                    android.app.usage.UsageStatsManager.STANDBY_BUCKET_RARE -> "Rare"
+                    android.app.usage.UsageStatsManager.STANDBY_BUCKET_RESTRICTED -> "Restricted"
+                    else -> "Unknown"
+                }
+            }
+            .getOrNull()
+            ?.let { facts += DeviceFact("Standby bucket", it, "mdi:sleep") }
+        facts +=
+            DeviceFact(
+                "Shizuku (updates)",
+                runCatching {
+                        when {
+                            !rikka.shizuku.Shizuku.pingBinder() -> "Not running"
+                            rikka.shizuku.Shizuku.checkSelfPermission() ==
+                                android.content.pm.PackageManager.PERMISSION_GRANTED ->
+                                "Running, authorized"
+                            else -> "Running, not authorized"
+                        }
+                    }
+                    .getOrDefault("Not available"),
+                "mdi:package-down",
+            )
+        facts +=
+            DeviceFact(
+                "Location sharing",
+                if (session.automaticLocationSharing) "On" else "Off",
+                "mdi:map-marker",
+            )
+        facts +=
+            DeviceFact(
+                "Status sharing",
+                if (session.automaticDeviceSharing) "On" else "Off",
+                "mdi:cellphone-information",
+            )
+        facts +=
+            DeviceFact(
+                "Push",
+                if (session.pushEndpoint != null) "Registered" else "Not registered",
+                "mdi:access-point",
+            )
+        val state = runCatching { repository.state.first() }.getOrNull()
+        state?.let {
+            facts +=
+                DeviceFact(
+                    "Last sync",
+                    it.fetchedAt?.let { at -> "${duration(System.currentTimeMillis() - at)} ago" }
+                        ?: "Never",
+                    "mdi:sync",
+                )
+            facts +=
+                DeviceFact(
+                    "Outbox",
+                    if (it.pending.isEmpty()) "Empty" else "${it.pending.size} waiting",
+                    "mdi:tray-full",
+                )
+            facts +=
+                DeviceFact(
+                    "Connection to Alles",
+                    when {
+                        it.serverDown -> "Server down"
+                        it.online -> "Online"
+                        else -> "Offline"
+                    },
+                    "mdi:server-network",
+                )
+        }
+        if (repository.pendingHome.value != null) {
+            facts += DeviceFact("Home layout", "Edited offline, not sent yet", "mdi:cloud-upload")
+        }
+        // The last crash: when, what, and where in Alles.
+        val crash = dev.pschmitt.alles.CrashTrace.latest(context)
+        if (crash == null) {
+            facts += DeviceFact("Last crash", "None", "mdi:check-circle")
+        } else {
+            facts +=
+                DeviceFact(
+                    "Last crash",
+                    "${duration(System.currentTimeMillis() - crash.modifiedAt)} ago",
+                    "mdi:alert-octagon",
+                )
+            val lines = crash.trace.lines().map { it.trim() }.filter { it.isNotEmpty() }
+            lines
+                .firstOrNull { !it.startsWith("Alles Android") && !it.startsWith("at ") }
+                ?.let { facts += DeviceFact("Crash", it.take(200), "mdi:bug") }
+            lines
+                .filter { it.startsWith("at dev.pschmitt.alles") }
+                .take(8)
+                .forEachIndexed { index, frame ->
+                    facts += DeviceFact("Frame ${index + 1}", frame.removePrefix("at ").take(200))
+                }
+            lines
+                .firstOrNull { it.startsWith("Caused by:") }
+                ?.let {
+                    facts += DeviceFact("Caused by", it.removePrefix("Caused by:").trim().take(200))
+                }
+        }
+        return facts
+    }
 
     private fun deviceName(context: Context): String =
         Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME)?.takeIf {
