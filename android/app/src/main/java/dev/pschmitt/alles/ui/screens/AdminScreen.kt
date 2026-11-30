@@ -74,6 +74,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.doOnLayout
 import dev.pschmitt.alles.data.SessionStore
 import dev.pschmitt.alles.net.AdminNotify
 import dev.pschmitt.alles.net.AllesApi
@@ -775,7 +776,10 @@ private fun LocationMap(latitude: Double, longitude: Double, accuracy: Double) {
                     point.destinationPoint(radius, 270.0),
                 )
             )
-        map.post { map.zoomToBoundingBox(box, false, 24) }
+        // Only once the map has a size: zooming a 0×0 map spins on the main thread (ANR).
+        map.doOnLayout { view ->
+            if (view.width > 0 && view.height > 0) map.zoomToBoundingBox(box, false, 24)
+        }
     }
     Box(Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(18.dp))) {
         AndroidView(
