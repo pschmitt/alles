@@ -98,6 +98,20 @@ impl Hermes {
         }
     }
 
+    /// For the Admin page: the model list answers with our key.
+    pub async fn probe(&self, connection: &str) -> crate::services::ServiceStatus {
+        let Ok(url) = self.endpoint.join("../models") else {
+            return crate::services::misconfigured("Hermes", connection);
+        };
+        crate::services::check(
+            "Hermes",
+            connection,
+            self.http.get(url).bearer_auth(&self.api_key),
+            &[],
+        )
+        .await
+    }
+
     /// Stream the reply's text deltas.
     pub async fn stream(
         &self,

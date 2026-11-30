@@ -32,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.GroupWork
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -67,6 +68,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.pschmitt.alles.data.SessionStore
@@ -205,6 +208,20 @@ fun AdminScreen(
             onMessage("Couldn't load individual devices")
         }
     }
+    var services by remember {
+        mutableStateOf<Result<dev.pschmitt.alles.net.ServicesReport>?>(null)
+    }
+    LaunchedEffect(reload) {
+        services = null
+        services =
+            try {
+                Result.success(api.adminServices())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+    }
     // Location answers arrive within seconds; poll while the tab is open.
     LaunchedEffect(reload) {
         while (true) {
@@ -237,6 +254,9 @@ fun AdminScreen(
                     color = Alles.Text,
                     modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
                 )
+            }
+            item {
+                ServicesPanel(services) { reload++ }
             }
             item {
                 Panel(Icons.Rounded.Notifications, Alles.Sky, "Send a notification") {
@@ -757,6 +777,95 @@ private fun LocationMap(latitude: Double, longitude: Double, accuracy: Double) {
                 color = Alles.Text,
                 style = MaterialTheme.typography.labelMedium,
             )
+        }
+    }
+}
+
+/** Whether each service alles talks to answers right now (as on the web). */
+@Composable
+private fun ServicesPanel(
+    report: Result<dev.pschmitt.alles.net.ServicesReport>?,
+    onCheck: () -> Unit,
+) {
+    Panel(Icons.Rounded.Bolt, Alles.Lime, "Services") {
+        Text(
+            "Whether each service alles talks to answers right now.",
+            color = Alles.Muted,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        when {
+            report == null -> Text("Checking…", color = Alles.Muted)
+            report.isFailure ->
+                Text(
+                    report.exceptionOrNull()?.message ?: "Couldn't check the services.",
+                    color = Alles.Muted,
+                )
+            else -> {
+                val items = report.getOrThrow().services
+                if (items.isEmpty()) Text("No services are configured.", color = Alles.Muted)
+                items.forEach { item ->
+                    val several = items.count { it.name == item.name } > 1
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    ) {
+                        Box(
+                            Modifier.size(10.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    when (item.status) {
+                                        "ok" -> Alles.Lime
+                                        "degraded" -> Alles.Sun
+                                        else -> Alles.Coral
+                                    }
+                                )
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            if (several && item.connection.isNotEmpty())
+                                "${item.name} (${item.connection})"
+                            else item.name,
+                            color = Alles.Text,
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            listOfNotNull(
+                                    when (item.status) {
+                                        "ok" -> "Up"
+                                        "degraded" -> "Reachable, not happy"
+                                        else -> "Down"
+                                    },
+                                    item.detail.ifEmpty { null },
+                                    item.latencyMs?.let { "$it ms" },
+                                )
+                                .joinToString(" · "),
+                            color = Alles.Muted,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+                val at = report.getOrThrow().checkedAt
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Checked ${
+                            java.text.DateFormat.getTimeInstance(
+                                    java.text.DateFormat.MEDIUM,
+                                    androidx.compose.ui.platform.LocalConfiguration.current.locales[0],
+                                )
+                                .format(java.util.Date(at))
+                        }",
+                        color = Alles.Muted,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = onCheck) { Text("Check again", color = Alles.Lime) }
+                }
+            }
         }
     }
 }

@@ -632,8 +632,13 @@ function updateAccount() {
   $("#account-user").textContent = user ? `@${user.username}` : "";
 }
 
+// A refresh answered after a newer one is dropped, so a stale snapshot never wins.
+let refreshSeq = 0;
 async function refresh(redraw = true) {
-  snapshot = await json("/snapshot");
+  const seq = ++refreshSeq;
+  const next = await json("/snapshot");
+  if (seq !== refreshSeq) return;
+  snapshot = next;
   if (snapshot.user.username !== username) throw new Error("The signed-in account changed.");
   fetchedAt = Date.now();
   if (snapshot.profileVersion) profileVersions.set(username, snapshot.profileVersion);
@@ -642,13 +647,15 @@ async function refresh(redraw = true) {
   updateSync();
   markNav();
   if (redraw && !["chat", "admin", "settings", "manage"].includes(view) && !homeEdit) render();
-  if (haDirect?.user !== username) void loadHaDirect();
+  // Once per page load, so a new token (or a revoked one) reaches this device.
+  if (!haDirectChecked) { haDirectChecked = true; void loadHaDirect(); }
 }
 
 /* ---------- Home Assistant, directly ---------- */
 // Tiles and controls call Home Assistant themselves (the default route, and what
 // still works while alles is down); the server's outbox is the fallback. The
 // address and token stay on this device for that.
+let haDirectChecked = false;
 let haDirect = (() => {
   try { return JSON.parse(localStorage.getItem("alles.ha") ?? "null"); } catch { return null; }
 })();
@@ -852,7 +859,8 @@ async function flush() {
       if (!action) break;
       let failure;
       // Home Assistant first, directly; alles is the fallback.
-      if (!await sendDirect(action)) try {
+      const direct = await sendDirect(action);
+      if (!direct) try {
         const result = await json("/actions", {method: "POST", body: action});
         if (result.status !== "done") failure = result.error || `Action ${result.status}.`;
       } catch (error) {
@@ -874,7 +882,10 @@ async function flush() {
         paintTaskUndo();
         toast(failure, "error", [], {key});
       } else toast(describe(action), "success", undoable ? [{title: "Undo", command: "undo_task", args: {id: action.id}}] : [], {key});
-      await refresh().catch(() => {});
+      // A direct call skipped alles: give the change a moment to reach it (its
+      // live event refreshes too), else the snapshot still shows the old state.
+      if (direct) setTimeout(() => void refresh().catch(() => {}), 1500);
+      else await refresh().catch(() => {});
     }
   } finally {
     flushing = false;
@@ -6148,6 +6159,46 @@ function advancedNotification(target) {
   };
 }
 
+/** Whether each service alles talks to is up right now (`/admin/services`). */
+function adminServicesPanel() {
+  const section = node("section", null, "panel services-panel");
+  section.dataset.slot = "lime";
+  const title = node("h2");
+  title.append(icon("bolt"), document.createTextNode("Services"));
+  const list = node("div", null, "service-list");
+  const foot = node("p", null, "muted service-foot");
+  const reload = button("Check again", () => void load(), "button ghost", "repeat");
+  const load = async () => {
+    reload.disabled = true;
+    list.replaceChildren(loading());
+    try {
+      if (!online()) throw new Error("Checking needs a connection.");
+      const {services, checkedAt} = await json("/admin/services");
+      const several = name => services.filter(item => item.name === name).length > 1;
+      list.replaceChildren(...services.map(item => {
+        const row = node("div", null, `service-row is-${item.status}`);
+        const name = node("strong", several(item.name) && item.connection ? `${item.name} (${item.connection})` : item.name);
+        const state = {ok: "Up", degraded: "Reachable, not happy", down: "Down"}[item.status];
+        row.append(node("span", null, "service-dot"), name,
+          node("span", [state, item.detail, item.latencyMs != null ? `${item.latencyMs} ms` : null].filter(Boolean).join(" · "), "muted"));
+        row.setAttribute("aria-label", `${name.textContent}: ${state}, ${item.detail}`);
+        return row;
+      }));
+      if (!services.length) list.append(node("p", "No services are configured.", "muted"));
+      foot.textContent = `Checked ${new Date(checkedAt).toLocaleTimeString(undefined, {hour: "2-digit", minute: "2-digit", second: "2-digit"})}`;
+    } catch (error) {
+      list.replaceChildren(node("p", error.message || "Couldn't check the services.", "muted"));
+    } finally {
+      reload.disabled = false;
+    }
+  };
+  const actions = node("div", null, "service-actions");
+  actions.append(foot, reload);
+  section.append(title, node("p", "Whether each service alles talks to answers right now."), list, actions);
+  void load();
+  return section;
+}
+
 function renderAdmin() {
   const panel = $("#view");
   panel.append(node("h1", "Admin", "page-title"));
@@ -6236,7 +6287,7 @@ function renderAdmin() {
   for (const recipient of recipients.filter(person => person.username !== username && !person.admin)) {
     impersonate.append(button(`Impersonate ${recipient.displayName}`, () => startImpersonating(recipient), "button"));
   }
-  panels.append(notify, locate, manage, impersonate);
+  panels.append(adminServicesPanel(), notify, locate, manage, impersonate);
   panel.append(panels);
   renderSent();
 }

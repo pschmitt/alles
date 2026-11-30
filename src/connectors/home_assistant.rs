@@ -476,6 +476,25 @@ impl HomeAssistant {
         &self.token
     }
 
+    /// For the Admin page: the REST API answers, and the live socket is up.
+    pub async fn probe(&self, connection: &str) -> crate::services::ServiceStatus {
+        let Ok(url) = self.base.join("api/") else {
+            return crate::services::misconfigured("Home Assistant", connection);
+        };
+        let mut status = crate::services::check(
+            "Home Assistant",
+            connection,
+            self.http.get(url).bearer_auth(&self.token),
+            &[],
+        )
+        .await;
+        if status.status == crate::services::Status::Ok && self.health().await != Health::Ok {
+            status.status = crate::services::Status::Degraded;
+            status.detail = "API up, live updates reconnecting".into();
+        }
+        status
+    }
+
     pub async fn health(&self) -> Health {
         *self.health.read().await
     }

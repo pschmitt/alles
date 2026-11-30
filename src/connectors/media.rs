@@ -305,6 +305,52 @@ impl Media {
         })
     }
 
+    /// For the Admin page: each configured service of this stack, on a cheap
+    /// endpoint (public status pages where there are; Transmission's 409 is
+    /// its handshake, so it counts as up).
+    pub async fn probe(&self, connection: &str) -> Vec<crate::services::ServiceStatus> {
+        use crate::services::{check, misconfigured};
+        let services = [
+            ("Jellyfin", &self.jellyfin, "System/Info/Public", false),
+            ("Seerr", &self.seerr, "api/v1/status", false),
+            ("Sonarr", &self.sonarr, "api/v3/system/status", true),
+            ("Radarr", &self.radarr, "api/v3/system/status", true),
+        ];
+        let mut broken = Vec::new();
+        let mut requests = Vec::new();
+        for (name, service, path, keyed) in services {
+            let Some(service) = service else { continue };
+            match service.base.join(path) {
+                Ok(url) => {
+                    let mut request = self.http.get(url);
+                    if let (true, Some(key)) = (keyed, &service.key) {
+                        request = request.header("X-Api-Key", key);
+                    }
+                    requests.push((name, request));
+                }
+                Err(_) => broken.push(misconfigured(name, connection)),
+            }
+        }
+        let mut results = futures_util::future::join_all(
+            requests
+                .into_iter()
+                .map(|(name, request)| check(name, connection, request, &[])),
+        )
+        .await;
+        results.append(&mut broken);
+        if let Some(transmission) = &self.transmission {
+            let mut request = self.http.post(transmission.url.clone()).json(&serde_json::json!({
+                "method": "session-get",
+                "arguments": {"fields": ["version"]}
+            }));
+            if let Some((user, password)) = &transmission.auth {
+                request = request.basic_auth(user, Some(password));
+            }
+            results.push(check("Transmission", connection, request, &[409]).await);
+        }
+        results
+    }
+
     pub fn can_request(&self) -> bool {
         self.seerr.is_some()
     }

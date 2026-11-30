@@ -24,6 +24,7 @@ mod events;
 mod icons;
 mod profile;
 mod push;
+mod services;
 mod snapshot;
 mod stash;
 mod state;

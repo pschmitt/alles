@@ -506,6 +506,20 @@ data class EntityHistory(
 
 @Serializable data class HaDirectAccess(val url: String, val token: String)
 
+/** One service alles talks to, as the Admin page shows it (`/admin/services`). */
+@Serializable
+data class ServiceStatus(
+    val name: String,
+    val connection: String = "",
+    /** `ok`, `degraded` or `down`. */
+    val status: String,
+    val detail: String = "",
+    val latencyMs: Long? = null,
+)
+
+@Serializable
+data class ServicesReport(val services: List<ServiceStatus> = emptyList(), val checkedAt: Long = 0)
+
 @Serializable data class EntityActivity(val at: Long, val message: String)
 
 @Serializable

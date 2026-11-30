@@ -20,6 +20,19 @@ const OWNER: &str = "pschmitt";
 const PAGE_SIZE: u32 = 30;
 const PRIVATE: &str = "private, no-store";
 
+impl Stash {
+    /// For the Admin page: Stash answers with our key.
+    pub async fn probe(&self) -> crate::services::ServiceStatus {
+        crate::services::check(
+            "Stash",
+            "",
+            self.client.get(self.url.clone()).header("ApiKey", self.key.clone()),
+            &[],
+        )
+        .await
+    }
+}
+
 pub struct Stash {
     url: url::Url,
     client: reqwest::Client,

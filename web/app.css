@@ -1563,3 +1563,15 @@ svg.icon.mdi { fill: currentColor; stroke: none; }
 .icon-results { height: 7.5rem; overflow-y: auto; align-content: start; margin-top: .5rem; padding: .35rem; border-radius: var(--radius-s); background: var(--ink); }
 .icon-results[hidden] { display: none; }
 .icon-search { margin: 0 0 .5rem; }
+
+/* Admin: services, one row each with a status dot. */
+.service-list { display: grid; gap: .1rem; margin-top: .5rem; }
+.service-row { display: grid; grid-template-columns: .75rem minmax(0, auto) minmax(0, 1fr); align-items: center; gap: .65rem; padding: .45rem 0; border-bottom: 1px solid var(--outline); }
+.service-row:last-child { border-bottom: 0; }
+.service-row .muted { font-size: .88rem; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.service-dot { width: .65rem; height: .65rem; border-radius: 50%; background: var(--muted); }
+.service-row.is-ok .service-dot { background: var(--lime); box-shadow: 0 0 0 3px color-mix(in srgb, var(--lime) 20%, transparent); }
+.service-row.is-degraded .service-dot { background: var(--sun); }
+.service-row.is-down .service-dot { background: var(--coral); }
+.service-actions { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-top: .75rem; }
+.service-foot { margin: 0; font-size: .85rem; }

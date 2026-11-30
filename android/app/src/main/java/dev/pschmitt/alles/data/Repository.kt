@@ -364,6 +364,7 @@ class Repository(
      */
     suspend fun flush(): Boolean = flushLock.withLock {
         var changed = false
+        var sentDirectly = false
         // Home Assistant tiles' actions, for sending them to Home Assistant directly.
         val shortcuts =
             if (session.haDirect == null) emptyList()
@@ -389,6 +390,7 @@ class Repository(
             ) {
                 db.outbox().remove(action.id)
                 changed = true
+                sentDirectly = true
                 continue
             }
             try {
@@ -419,7 +421,12 @@ class Repository(
                 return false
             }
         }
-        if (changed) refresh()
+        if (changed) {
+            // A direct call skipped alles: give the change a moment to reach it, else the
+            // snapshot still shows the old state (its live event refreshes too).
+            if (sentDirectly) kotlinx.coroutines.delay(1_500)
+            refresh()
+        }
         true
     }
 
