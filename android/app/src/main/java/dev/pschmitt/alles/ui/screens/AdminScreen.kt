@@ -97,6 +97,7 @@ import org.osmdroid.views.overlay.Polygon
  */
 @Composable
 fun AdminScreen(
+    topBar: @Composable () -> Unit = {},
     api: AllesApi,
     session: SessionStore,
     me: String,
@@ -210,12 +211,13 @@ fun AdminScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp),
             modifier = Modifier.fillMaxSize().statusBarsPadding(),
         ) {
+            item { topBar() }
             item {
                 Text(
                     "Admin",
                     style = MaterialTheme.typography.displayMedium,
                     color = Alles.Text,
-                    modifier = Modifier.padding(top = 40.dp, bottom = 4.dp),
+                    modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
                 )
             }
             item {

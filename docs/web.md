@@ -176,9 +176,10 @@ On a wide screen, the arrows next to **Chats** fold the chat list away for a
 wider conversation; the arrows at the top of the conversation bring it back.
 The browser remembers the choice.
 
-**Edit** on Tasks orders and hides its sections, and hides grocery store
-sections (such as one per shop) together with their items; the choice syncs
-to every device.
+**Edit** on Tasks works like Home's: drag a section by its handle to move it,
+and use its eye to hide it. Inside Groceries, each store section (such as one
+per shop) has an eye too, which hides it along with its items. Changes save as
+you go and sync to every device; **Done** leaves.
 
 Tap a task to open it like in Todoist: edit its title, due date (in words,
 such as "tomorrow 9am"), priority and description, tick off subtasks, read and

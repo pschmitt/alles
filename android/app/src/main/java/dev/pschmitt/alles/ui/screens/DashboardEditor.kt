@@ -1,5 +1,6 @@
 package dev.pschmitt.alles.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
@@ -449,7 +450,7 @@ private data class HistoryEntry(
     val shortcuts: List<Tile>? = null,
 )
 
-private enum class SaveStatus {
+internal enum class SaveStatus {
     Idle,
     Saving,
     Saved,
@@ -583,6 +584,8 @@ internal fun HomeEditMode(
             onDone(profile)
         }
     }
+    // Back leaves edit mode (saving, like Done) instead of the app.
+    BackHandler { finish() }
 
     fun update(transform: (List<HomeLayoutSection>) -> List<HomeLayoutSection>) {
         val next = transform(draft)
@@ -1300,7 +1303,7 @@ private val OverviewCard.glyph
         }
 
 @Composable
-private fun SaveStatusLabel(status: SaveStatus, retry: () -> Unit) {
+internal fun SaveStatusLabel(status: SaveStatus, retry: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         when (status) {
             SaveStatus.Idle -> Unit

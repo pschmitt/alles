@@ -15,12 +15,13 @@ server, which holds the API keys; the apps only talk to Alles.
 | Downloads | Transmission | Progress, speed and time left; pause, resume, remove (optionally with the files). |
 | Coming up | Sonarr, Radarr | Episodes and releases from yesterday to two weeks ahead. |
 
-**Edit** at the top reorders the sections and shows or hides them, on the
-web and on Android; the order syncs with the profile (`settings.tvSections`).
+**Edit** at the top works like Home's edit mode, on the web and on Android:
+drag a section by its handle to move it, the eye hides it, and the order syncs
+with the profile (`settings.tvSections`).
 
-Every service is optional. A section whose service is not set up is left
-out; one that fails is skipped, and the app names it ("Couldn't reach
-Seerr"). The web app refreshes the tab every 15 seconds while it is open and
+Every service is optional. A section with nothing to show still appears with
+a short note ("Nothing is coming up", or that its service isn't connected);
+a service that fails is named at the top ("Couldn't reach Seerr"). The web app refreshes the tab every 15 seconds while it is open and
 keeps the last answer for offline use.
 
 ## Details and downloads

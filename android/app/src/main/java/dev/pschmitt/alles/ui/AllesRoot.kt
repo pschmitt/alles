@@ -70,6 +70,7 @@ import dev.pschmitt.alles.ui.components.RichNotification
 import dev.pschmitt.alles.ui.components.Tab
 import dev.pschmitt.alles.ui.player.PlayerActivity
 import dev.pschmitt.alles.ui.screens.AdminScreen
+import dev.pschmitt.alles.ui.screens.AppTopBar
 import dev.pschmitt.alles.ui.screens.ChatScreen
 import dev.pschmitt.alles.ui.screens.SettingsScreen
 import dev.pschmitt.alles.ui.screens.SignInScreen
@@ -522,6 +523,16 @@ private fun Main(
     val navAway by
         animateFloatAsState(if (navHidden.value) 1f else 0f, tween(260), label = "Tab bar")
 
+    val topBar: @Composable () -> Unit = {
+        AppTopBar(
+            state,
+            onSearch = { showPalette = true },
+            onSettings = { showSettings = true },
+            onSignOut = onEndSession,
+            impersonating = repository.impersonating,
+        )
+    }
+
     Box(Modifier.fillMaxSize().nestedScroll(navScroll)) {
         AnimatedContent(tab, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "tab") {
             current ->
@@ -599,6 +610,7 @@ private fun Main(
                     )
                 Tab.Admin ->
                     AdminScreen(
+                        topBar = topBar,
                         api = repository.api,
                         session = repository.session,
                         me = state.snapshot?.user?.username.orEmpty(),
@@ -626,12 +638,14 @@ private fun Main(
                 Tab.Stash ->
                     if (snapshot.tabInfo("stash") != null && snapshot != null)
                         StashScreen(
+                            topBar = topBar,
                             repository = repository,
                             username = snapshot.user.username,
                             online = state.online,
                         )
                 Tab.Tv ->
                     TvScreen(
+                        topBar = topBar,
                         repository = repository,
                         state = state,
                         write = snapshot.canWrite("tv"),
@@ -643,6 +657,7 @@ private fun Main(
                     )
                 Tab.Tasks ->
                     TasksScreen(
+                        topBar = topBar,
                         state = state,
                         api = repository.api,
                         openTaskId = openTaskId,

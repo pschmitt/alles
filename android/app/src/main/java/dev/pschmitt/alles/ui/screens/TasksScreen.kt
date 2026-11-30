@@ -25,12 +25,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Undo
@@ -38,15 +36,13 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.EventBusy
 import androidx.compose.material.icons.rounded.Flag
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.Today
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -92,7 +88,6 @@ import dev.pschmitt.alles.net.readOnlyText
 import dev.pschmitt.alles.ui.components.Divider
 import dev.pschmitt.alles.ui.components.ItemMenu
 import dev.pschmitt.alles.ui.components.MenuEntry
-import dev.pschmitt.alles.ui.components.SectionLabel
 import dev.pschmitt.alles.ui.components.pressable
 import dev.pschmitt.alles.ui.theme.Alles
 import java.time.LocalDate
@@ -116,6 +111,7 @@ data class GroceryMove(
 
 @Composable
 fun TasksScreen(
+    topBar: @Composable () -> Unit = {},
     state: AppState,
     api: AllesApi,
     openTaskId: String?,
@@ -356,15 +352,15 @@ fun TasksScreen(
     var editingSections by rememberSaveable { mutableStateOf(false) }
     if (editingSections) {
         val user = state.snapshot?.user?.username
-        SectionEditor(
-            title = "Edit task sections",
+        SectionEditMode(
+            title = "Tasks",
             labels = taskSectionLabels,
             sections = taskLayout,
-            toggleTitle = "Grocery sections",
-            toggles =
+            stores =
                 if (groceries != null) grocerySections.map { it.id to it.name } else emptyList(),
-            hidden = hiddenSections,
-            onDismiss = { editingSections = false },
+            storesIn = "groceries",
+            hiddenStores = hiddenSections,
+            onDone = { editingSections = false },
             onSave = { draft, hidden ->
                 checkNotNull(user)
                 val current = api.profile(user)
@@ -384,9 +380,9 @@ fun TasksScreen(
                     ),
                 )
                 onChanged()
-                editingSections = false
             },
         )
+        return
     }
     var adding by rememberSaveable { mutableStateOf(false) }
     var addGrocery by rememberSaveable { mutableStateOf(true) }
@@ -458,10 +454,11 @@ fun TasksScreen(
                     }
                 },
         ) {
+            item { topBar() }
             item {
                 Row(
                     verticalAlignment = Alignment.Bottom,
-                    modifier = Modifier.padding(top = 40.dp),
+                    modifier = Modifier.padding(top = 12.dp),
                 ) {
                     // The page is "Tasks"; Today and Overdue are sections below, in the chosen
                     // order.
@@ -474,7 +471,11 @@ fun TasksScreen(
                     if (
                         state.snapshot?.user?.connectors?.todoist == true && taskLayout.isNotEmpty()
                     ) {
-                        TextButton(onClick = { editingSections = true }) { Text("Edit") }
+                        TextButton(onClick = { editingSections = true }) {
+                            Icon(Icons.Rounded.Edit, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Edit")
+                        }
                     }
                     if (canUndo) {
                         IconButton(onClick = onUndo) {
@@ -511,16 +512,22 @@ fun TasksScreen(
             for (entry in visibleSections) {
                 if (entry.section == "groceries" && groceries != null) {
                     item {
-                        SectionLabel(
+                        SectionHeading(
                             "Groceries",
-                            modifier = Modifier.padding(top = 16.dp, bottom = 2.dp),
+                            rootItems.values.sumOf { items -> items.size },
                         )
                     }
                     for ((section, heading) in sectionNames) {
                         val sectionItems = groceriesBySection[section].orEmpty()
                         item(key = groceryHeaderKey(section)) {
                             if (section != null) {
-                                SectionLabel(heading, modifier = Modifier.padding(top = 12.dp))
+                                // Store sections sit under Groceries: smaller, as on the web.
+                                Text(
+                                    heading,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = Alles.TextSoft,
+                                    modifier = Modifier.padding(top = 12.dp, bottom = 2.dp),
+                                )
                                 if (sectionItems.isEmpty()) {
                                     EmptyGrocerySection(
                                         canDrop = !readOnly,
@@ -584,9 +591,13 @@ fun TasksScreen(
                         )
                     }
                 }
-                if (entry.section == "today" && due.isNotEmpty()) {
+                // Nothing overdue needs no section; an empty Today still says so.
+                if (entry.section == "today" && !groceriesOnly) {
                     item {
                         SectionHeading("Today", due.count { it.id !in state.pendingTaskIds })
+                    }
+                    if (due.isEmpty()) {
+                        item { Text("Nothing due today.", color = Alles.Muted) }
                     }
                     items(due, key = { it.id }) {
                         TaskRow(
@@ -598,20 +609,6 @@ fun TasksScreen(
                             menuFor(it),
                         )
                     }
-                }
-            }
-            if (
-                !groceriesOnly &&
-                    tasks.isEmpty() &&
-                    state.snapshot?.user?.connectors?.todoist == true
-            ) {
-                item {
-                    Text(
-                        "Nothing due. Enjoy it.",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = Alles.Muted,
-                        modifier = Modifier.padding(top = 24.dp),
-                    )
                 }
             }
         }
@@ -719,119 +716,19 @@ internal fun sectionLayout(
         .filter { it.section in labels }
         .distinctBy { it.section }
 
-/** Order and show or hide a page's sections; synced in the profile's settings. */
+/** A section's name with how many of its tasks are still open, as on Home and the web. */
 @Composable
-internal fun SectionEditor(
-    title: String,
-    labels: Map<String, String>,
-    sections: List<TaskSectionPreference>,
-    onDismiss: () -> Unit,
-    onSave: suspend (List<TaskSectionPreference>, Set<String>) -> Unit,
-    /** Extra show/hide switches as (id, label), such as the grocery store sections. */
-    toggles: List<Pair<String, String>> = emptyList(),
-    toggleTitle: String = "",
-    hidden: Set<String> = emptySet(),
-) {
-    var draft by remember { mutableStateOf(sections) }
-    var hiddenDraft by remember { mutableStateOf(hidden) }
-    var saving by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    AlertDialog(
-        onDismissRequest = { if (!saving) onDismiss() },
-        title = { Text(title) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                fun move(index: Int, next: Int) {
-                    draft = draft.toMutableList().apply { add(next, removeAt(index)) }
-                }
-                draft.forEachIndexed { index, entry ->
-                    val label = labels.getValue(entry.section)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(
-                            checked = entry.visible,
-                            enabled = !saving,
-                            onCheckedChange = { visible ->
-                                draft = draft.map {
-                                    if (it.section == entry.section) it.copy(visible = visible)
-                                    else it
-                                }
-                            },
-                        )
-                        Text(label, modifier = Modifier.weight(1f))
-                        IconButton(
-                            enabled = !saving && index > 0,
-                            onClick = { move(index, index - 1) },
-                        ) {
-                            Icon(Icons.Rounded.KeyboardArrowUp, "Move $label up")
-                        }
-                        IconButton(
-                            enabled = !saving && index < draft.lastIndex,
-                            onClick = { move(index, index + 1) },
-                        ) {
-                            Icon(Icons.Rounded.KeyboardArrowDown, "Move $label down")
-                        }
-                    }
-                }
-                if (toggles.isNotEmpty()) {
-                    Text(
-                        toggleTitle,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = Alles.Text,
-                        modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
-                    )
-                    toggles.forEach { (id, label) ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(
-                                checked = id !in hiddenDraft,
-                                enabled = !saving,
-                                onCheckedChange = { shown ->
-                                    hiddenDraft = if (shown) hiddenDraft - id else hiddenDraft + id
-                                },
-                            )
-                            Text(label, modifier = Modifier.weight(1f))
-                        }
-                    }
-                }
-                error?.let { Text(it, color = Alles.Coral) }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = !saving,
-                onClick = {
-                    saving = true
-                    error = null
-                    scope.launch {
-                        try {
-                            onSave(draft, hiddenDraft)
-                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                            throw cancelled
-                        } catch (failure: Exception) {
-                            error = failure.message ?: "Couldn't save the sections."
-                        } finally {
-                            saving = false
-                        }
-                    }
-                },
-            ) {
-                Text("Save")
-            }
-        },
-        dismissButton = { TextButton(enabled = !saving, onClick = onDismiss) { Text("Cancel") } },
-    )
-}
-
-/** A section's name with how many of its tasks are still open, as on the web. */
-@Composable
-private fun SectionHeading(title: String, open: Int, color: Color = Alles.Muted) {
+private fun SectionHeading(title: String, open: Int, color: Color = Alles.Text) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.padding(top = 16.dp, bottom = 2.dp),
+        modifier = Modifier.padding(top = 20.dp, bottom = 4.dp),
     ) {
-        SectionLabel(title, color = color)
-        Spacer(Modifier.width(8.dp))
-        Text("$open", style = MaterialTheme.typography.labelMedium, color = Alles.Faint)
+        Text(title, style = MaterialTheme.typography.titleLarge, color = color)
+        // An empty section says so in words; a 0 adds nothing.
+        if (open > 0) {
+            Spacer(Modifier.width(8.dp))
+            Text("$open", style = MaterialTheme.typography.labelLarge, color = Alles.Faint)
+        }
     }
 }
 

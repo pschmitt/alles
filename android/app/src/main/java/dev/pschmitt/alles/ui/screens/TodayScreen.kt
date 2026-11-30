@@ -331,6 +331,7 @@ fun TodayScreen(
                             compact,
                             onOpenWeather = { if (live) showingWeather = true },
                             onCompleteTask = { id -> if (live) onCompleteTask(id) },
+                            wide = card.wide,
                         )
                     }
             HomeCardKind.Shortcut ->
@@ -432,38 +433,7 @@ fun TodayScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxSize().statusBarsPadding(),
         ) {
-            item {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
-                ) {
-                    SyncPill(
-                        state.online,
-                        state.fetchedAt,
-                        state.pending.size,
-                        serverDown = state.serverDown,
-                    )
-                    Spacer(Modifier.weight(1f))
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier =
-                            Modifier.size(44.dp)
-                                .clip(CircleShape)
-                                .background(Alles.Surface)
-                                .pressable(onClick = onSearch, label = "Search everything"),
-                    ) {
-                        Icon(Icons.Rounded.Search, "Search everything", tint = Alles.TextSoft)
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    ProfileButton(
-                        name = snapshot?.user?.displayName ?: "",
-                        avatar = snapshot?.user?.avatar,
-                        onSettings = onSettings,
-                        onSignOut = onSignOut,
-                        impersonating = impersonating,
-                    )
-                }
-            }
+            item { AppTopBar(state, onSearch, onSettings, onSignOut, impersonating) }
             if (snapshot == null) {
                 item { Loading() }
                 return@LazyColumn
@@ -473,7 +443,13 @@ fun TodayScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    SectionLabel(snapshot.briefing.dateLabel, modifier = Modifier.weight(1f))
+                    // As on the web and in the editor: the date, not an uppercase label.
+                    Text(
+                        snapshot.briefing.dateLabel,
+                        color = Alles.Muted,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f),
+                    )
                     if (state.online) {
                         TextButton(onClick = { editing = true }) {
                             Icon(Icons.Rounded.Edit, null, Modifier.size(18.dp))
@@ -850,94 +826,156 @@ private fun NextUp(title: String, time: String?, content: String, onDone: () -> 
 }
 
 /**
- * The greeting as a tile: large shows it with the summary, small just the summary (as on the web).
+ * The greeting as a tile, fitting each size as on the web: wide shows it large with the summary,
+ * one column smaller with more of the summary, small just the summary.
  */
 @Composable
-private fun BriefingTile(snapshot: Snapshot, compact: Boolean, modifier: Modifier = Modifier) {
+private fun BriefingTile(
+    snapshot: Snapshot,
+    compact: Boolean,
+    wide: Boolean,
+    modifier: Modifier = Modifier,
+) {
     val briefing = snapshot.briefing
     Column(
-        verticalArrangement = Arrangement.Center,
+        verticalArrangement = if (compact || wide) Arrangement.Center else Arrangement.Bottom,
         modifier =
             modifier
                 .fillMaxHeight()
                 .clip(RoundedCornerShape(if (compact) 22.dp else 32.dp))
                 .background(Alles.Surface)
-                .padding(horizontal = if (compact) 14.dp else 18.dp, vertical = 10.dp),
+                .padding(horizontal = if (compact) 14.dp else 16.dp, vertical = 12.dp),
     ) {
         if (!compact || briefing.summary.isBlank()) {
             Text(
                 briefing.greeting,
                 style =
-                    if (compact) MaterialTheme.typography.titleMedium
-                    else MaterialTheme.typography.headlineSmall,
+                    if (wide && !compact) MaterialTheme.typography.headlineSmall
+                    else MaterialTheme.typography.titleMedium,
                 color = Alles.Text,
                 maxLines = if (compact) 1 else 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
         if (briefing.summary.isNotBlank()) {
-            if (!compact) Spacer(Modifier.height(6.dp))
+            if (!compact) Spacer(Modifier.height(4.dp))
             Text(
                 briefing.summary,
-                style = MaterialTheme.typography.bodyMedium,
+                style =
+                    if (wide) MaterialTheme.typography.bodyMedium
+                    else MaterialTheme.typography.bodySmall,
                 color = Alles.TextSoft,
-                maxLines = 2,
+                maxLines = if (compact || wide) 2 else 3,
                 overflow = TextOverflow.Ellipsis,
             )
         }
     }
 }
 
-/** The next task due today, ticked off from the tile itself (as on the web). */
+/**
+ * The next task due today, ticked off from the tile, fitting each size as on the web: wide the big
+ * card, one column the check in the corner and room for the task, small a row with the task on two
+ * lines and just the time.
+ */
 @Composable
 private fun NextUpTile(
     time: String?,
     content: String,
     compact: Boolean,
+    wide: Boolean,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        verticalAlignment = if (compact) Alignment.CenterVertically else Alignment.Bottom,
-        modifier =
-            modifier
-                .fillMaxHeight()
-                .clip(RoundedCornerShape(if (compact) 22.dp else 32.dp))
-                .background(Alles.Lime)
-                .padding(
-                    start = if (compact) 14.dp else 18.dp,
-                    end = 10.dp,
-                    top = 10.dp,
-                    bottom = if (compact) 10.dp else 14.dp,
-                ),
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                if (time != null) "Next up at $time" else "Next up",
-                style = MaterialTheme.typography.labelMedium,
-                color = Alles.Ink.copy(alpha = 0.7f),
-            )
-            Text(
-                content,
-                style =
-                    if (compact) MaterialTheme.typography.titleMedium
-                    else MaterialTheme.typography.titleLarge,
-                color = Alles.Ink,
-                maxLines = if (compact) 1 else 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(Modifier.width(8.dp))
+    val shape = RoundedCornerShape(if (compact) 22.dp else 32.dp)
+    val label = if (time != null) "Next up at $time" else "Next up"
+    val check: @Composable (androidx.compose.ui.unit.Dp) -> Unit = { size ->
         Box(
             contentAlignment = Alignment.Center,
             modifier =
-                Modifier.size(if (compact) 40.dp else 48.dp)
-                    .clip(RoundedCornerShape(16.dp))
+                Modifier.size(size)
+                    .clip(RoundedCornerShape(if (size < 44.dp) 12.dp else 16.dp))
                     .background(Alles.Ink)
                     .pressable(onClick = onDone, label = "Mark done"),
         ) {
             Icon(Icons.Rounded.Check, contentDescription = "Mark done", tint = Alles.Lime)
         }
+    }
+    when {
+        compact ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier =
+                    modifier
+                        .fillMaxHeight()
+                        .clip(shape)
+                        .background(Alles.Lime)
+                        .padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        content,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = Alles.Ink,
+                        maxLines = if (wide) 1 else 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        if (wide) label else time ?: "Next up",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Alles.Ink.copy(alpha = 0.7f),
+                        maxLines = 1,
+                    )
+                }
+                Spacer(Modifier.width(6.dp))
+                check(36.dp)
+            }
+        !wide ->
+            Box(modifier.fillMaxHeight().clip(shape).background(Alles.Lime).padding(14.dp)) {
+                Text(
+                    label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Alles.Ink.copy(alpha = 0.7f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.align(Alignment.TopStart).padding(end = 44.dp),
+                )
+                Box(Modifier.align(Alignment.TopEnd)) { check(40.dp) }
+                Text(
+                    content,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Alles.Ink,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.align(Alignment.BottomStart),
+                )
+            }
+        else ->
+            Row(
+                verticalAlignment = Alignment.Bottom,
+                modifier =
+                    modifier
+                        .fillMaxHeight()
+                        .clip(shape)
+                        .background(Alles.Lime)
+                        .padding(start = 18.dp, end = 12.dp, top = 12.dp, bottom = 14.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Alles.Ink.copy(alpha = 0.7f),
+                    )
+                    Text(
+                        content,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = Alles.Ink,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                check(48.dp)
+            }
     }
 }
 
@@ -950,18 +988,20 @@ private fun Tiles(
     compact: Boolean = false,
     onOpenWeather: () -> Unit = {},
     onCompleteTask: (String) -> Unit = {},
+    wide: Boolean = false,
 ) {
     val briefing = snapshot.briefing
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (card in cards) {
             when (card) {
-                OverviewCard.Briefing -> BriefingTile(snapshot, compact, Modifier.weight(1f))
+                OverviewCard.Briefing -> BriefingTile(snapshot, compact, wide, Modifier.weight(1f))
                 OverviewCard.NextUp ->
                     briefing.nextTask?.let { next ->
                         NextUpTile(
                             time = next.time,
                             content = next.content,
                             compact = compact,
+                            wide = wide,
                             onDone = { onCompleteTask(next.id) },
                             modifier = Modifier.weight(1f),
                         )
@@ -1177,6 +1217,43 @@ private fun StatTile(
                 color = Alles.Muted,
             )
         }
+    }
+}
+
+/** The bar above every page but Chat, as on the web: sync status, search and the profile menu. */
+@Composable
+internal fun AppTopBar(
+    state: AppState,
+    onSearch: () -> Unit,
+    onSettings: () -> Unit,
+    onSignOut: () -> Unit,
+    impersonating: Boolean,
+) {
+    val snapshot = state.snapshot
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+    ) {
+        SyncPill(state.online, state.fetchedAt, state.pending.size, serverDown = state.serverDown)
+        Spacer(Modifier.weight(1f))
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier =
+                Modifier.size(44.dp)
+                    .clip(CircleShape)
+                    .background(Alles.Surface)
+                    .pressable(onClick = onSearch, label = "Search everything"),
+        ) {
+            Icon(Icons.Rounded.Search, "Search everything", tint = Alles.TextSoft)
+        }
+        Spacer(Modifier.width(10.dp))
+        ProfileButton(
+            name = snapshot?.user?.displayName ?: "",
+            avatar = snapshot?.user?.avatar,
+            onSettings = onSettings,
+            onSignOut = onSignOut,
+            impersonating = impersonating,
+        )
     }
 }
 

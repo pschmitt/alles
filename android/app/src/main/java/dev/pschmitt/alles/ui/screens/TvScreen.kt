@@ -92,7 +92,6 @@ import dev.pschmitt.alles.ui.components.CloseButton
 import dev.pschmitt.alles.ui.components.Divider
 import dev.pschmitt.alles.ui.components.ItemMenu
 import dev.pschmitt.alles.ui.components.MenuEntry
-import dev.pschmitt.alles.ui.components.SectionLabel
 import dev.pschmitt.alles.ui.components.pressable
 import dev.pschmitt.alles.ui.player.PlayerActivity
 import dev.pschmitt.alles.ui.theme.Alles
@@ -190,6 +189,7 @@ private fun kindLabel(mediaType: String) = if (mediaType == "tv") "Show" else "M
 /** Jellyfin, Seerr requests, Transmission downloads and what Sonarr and Radarr expect. */
 @Composable
 fun TvScreen(
+    topBar: @Composable () -> Unit = {},
     repository: Repository,
     state: AppState,
     write: Boolean,
@@ -460,11 +460,11 @@ fun TvScreen(
     val sectionOrder = sectionLayout(state.snapshot?.settings?.tvSections, tvSectionLabels)
     if (editingSections) {
         val user = state.snapshot?.user?.username
-        SectionEditor(
-            title = "Edit media sections",
+        SectionEditMode(
+            title = "TV",
             labels = tvSectionLabels,
             sections = sectionOrder,
-            onDismiss = { editingSections = false },
+            onDone = { editingSections = false },
             onSave = { draft, _ ->
                 checkNotNull(user)
                 val current = repository.api.profile(user)
@@ -476,9 +476,9 @@ fun TvScreen(
                     ),
                 )
                 repository.refresh()
-                editingSections = false
             },
         )
+        return
     }
     val data = tv
     LazyColumn(
@@ -486,10 +486,11 @@ fun TvScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxSize().statusBarsPadding(),
     ) {
+        item { topBar() }
         item {
             Row(
                 verticalAlignment = Alignment.Bottom,
-                modifier = Modifier.padding(top = 40.dp, bottom = 8.dp),
+                modifier = Modifier.padding(top = 12.dp, bottom = 8.dp),
             ) {
                 Text(
                     "TV",
@@ -606,8 +607,32 @@ fun TvScreen(
         val downloads = data.downloads.orEmpty()
         val requests = data.requests.orEmpty()
         val upcoming = data.upcoming.orEmpty()
+        val anyService =
+            data.watching != null ||
+                data.requests != null ||
+                data.downloads != null ||
+                data.upcoming != null
+        // A section with nothing in it still shows, with a word on why (as on the web).
+        val placeholder: (String, Boolean, String, String) -> Unit =
+            { title, answered, quiet, service ->
+                if (anyService) {
+                    item { Heading(title) }
+                    item { Muted(if (answered) quiet else "$service isn't connected.") }
+                }
+            }
         val strip: (String, List<TvItem>, Boolean) -> Unit = { title, list, wide ->
-            if (list.isNotEmpty()) {
+            if (list.isEmpty()) {
+                placeholder(
+                    title,
+                    watching != null,
+                    when (title) {
+                        tvSectionLabels["continueWatching"] -> "Nothing to continue."
+                        tvSectionLabels["nextUp"] -> "No next episodes."
+                        else -> "Nothing new."
+                    },
+                    "Jellyfin",
+                )
+            } else {
                 item { Heading(title, list.size) }
                 item {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -628,7 +653,9 @@ fun TvScreen(
                 "nextUp" -> strip(title, watching?.nextUp.orEmpty(), true)
                 "recentlyAdded" -> strip(title, watching?.latest.orEmpty(), false)
                 "downloads" ->
-                    if (downloads.isNotEmpty()) {
+                    if (downloads.isEmpty()) {
+                        placeholder(title, data.downloads != null, "No downloads.", "Transmission")
+                    } else {
                         val active = downloads.count {
                             it.status in listOf("downloading", "checking", "queued")
                         }
@@ -647,14 +674,26 @@ fun TvScreen(
                         }
                     }
                 "requests" ->
-                    if (requests.isNotEmpty()) {
+                    if (requests.isEmpty()) {
+                        placeholder(title, data.requests != null, "No open requests.", "Seerr")
+                    } else {
                         item { Heading(title, requests.size) }
                         items(requests, key = { "request-${it.id}" }) { item ->
                             RequestRow(item) { selectedDetail = "requests/${item.id}" }
                         }
                     }
                 "upcoming" ->
-                    if (upcoming.isNotEmpty()) {
+                    if (upcoming.isEmpty()) {
+                        if (anyService) {
+                            item { Heading(title) }
+                            item {
+                                Muted(
+                                    if (data.upcoming != null) "Nothing is coming up."
+                                    else "Sonarr and Radarr aren't connected."
+                                )
+                            }
+                        }
+                    } else {
                         item { Heading(title, upcoming.size) }
                         upcoming
                             .groupBy { dayLabel(it.at) }
@@ -673,26 +712,10 @@ fun TvScreen(
             }
         }
 
-        val nothing =
-            watching?.let { it.resume.isEmpty() && it.nextUp.isEmpty() && it.latest.isEmpty() }
-                ?: true
-        if (nothing && downloads.isEmpty() && requests.isEmpty() && upcoming.isEmpty()) {
-            item {
-                if (
-                    data.watching != null ||
-                        data.requests != null ||
-                        data.downloads != null ||
-                        data.upcoming != null
-                ) {
-                    Notice(
-                        "Nothing here yet.",
-                        if (data.canRequest) "Search above to request a movie or show."
-                        else "Things you watch and download show up here.",
-                    )
-                } else {
-                    Notice("No media services answered.", "Try again in a moment.")
-                }
-            }
+        when {
+            !anyService -> item { Notice("No media services answered.", "Try again in a moment.") }
+            sectionOrder.none { it.visible } ->
+                item { Notice("All sections are hidden.", "Choose Edit to show them again.") }
         }
     }
 }
@@ -1033,16 +1056,17 @@ private fun Notice(title: String, text: String) {
 
 @Composable
 private fun Heading(title: String, count: Int? = null) {
+    // As on Home and the web: a title, with its count when there is something to count.
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.padding(top = 12.dp),
+        modifier = Modifier.padding(top = 16.dp),
     ) {
-        SectionLabel(title)
-        if (count != null) {
+        Text(title, style = MaterialTheme.typography.titleLarge, color = Alles.Text)
+        if (count != null && count > 0) {
             Spacer(Modifier.width(8.dp))
             Text(
                 count.toString(),
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelLarge,
                 color = Alles.Faint,
             )
         }

@@ -51,7 +51,12 @@ import dev.pschmitt.alles.ui.player.PlayerActivity
 import kotlinx.coroutines.CancellationException
 
 @Composable
-fun StashScreen(repository: Repository, username: String, online: Boolean) {
+fun StashScreen(
+    repository: Repository,
+    username: String,
+    online: Boolean,
+    topBar: @Composable () -> Unit = {},
+) {
     val context = LocalContext.current
     val focus = LocalFocusManager.current
     val downloads = AllesApplication.from(context).mediaDownloads
@@ -127,10 +132,11 @@ fun StashScreen(repository: Repository, username: String, online: Boolean) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        item(span = { GridItemSpan(maxLineSpan) }) { topBar() }
         item(span = { GridItemSpan(maxLineSpan) }) {
             Text(
                 "Stash",
-                Modifier.padding(top = 40.dp),
+                Modifier.padding(top = 12.dp),
                 style = MaterialTheme.typography.displayMedium,
             )
         }

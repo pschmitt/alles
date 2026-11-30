@@ -125,7 +125,8 @@ const iconButton = (name, label, action, className = "icon-button") => {
 const closeButton = (onClick, label = "Close") => iconButton("plus", label, onClick, "icon-button close");
 const sectionTitle = (text, count, tag = "h2") => {
   const heading = node(tag, text, "section-title");
-  if (count != null) heading.append(node("span", String(count), "count"));
+  // An empty section says so in words; a 0 next to it adds nothing.
+  if (count) heading.append(node("span", String(count), "count"));
   return heading;
 };
 const empty = (iconName, title, text) => {
@@ -255,6 +256,8 @@ let openTaskId;
 let pendingChatMessage;
 // The Home dashboard while it is being arranged, see startHomeEdit().
 let homeEdit = null;
+/** Edit mode of Tasks or the media page: {page, draft, hidden, status}. */
+let pageEdit = null;
 const views = {"/": "today", "/tasks": "tasks", "/chat": "chat", "/tv": "tv", "/stash": "stash", "/admin": "admin", "/settings": "settings"};
 
 /* ---------- Tabs and access (set per user by an admin) ---------- */
@@ -1094,8 +1097,11 @@ function briefingTile(briefing) {
 function nextUpTile(next) {
   const card = node("article", null, "next-up next-up-tile");
   const body = node("div", null, "body");
-  body.append(node("p", next.time ? `${overviewLabels.nextUp} at ${next.time}` : overviewLabels.nextUp, "next-up-label"),
-    node("p", next.content, "next-up-content"));
+  // "Next up" and the time apart, so a small tile can keep just the time.
+  const label = node("p", null, "next-up-label");
+  label.append(node("span", overviewLabels.nextUp, "next-up-word"));
+  if (next.time) label.append(node("span", next.time, "next-up-time"));
+  body.append(label, node("p", next.content, "next-up-content"));
   const done = iconButton("check", "Mark done", async event => {
     event?.stopPropagation?.();
     card.classList.add("done");
@@ -2555,16 +2561,6 @@ function taskSectionLayout(settings) {
   return sectionLayout(settings?.taskSections, taskSectionLabels);
 }
 
-function editTaskSections() {
-  const stores = Array.isArray(snapshot.groceries) ? snapshot.grocerySections ?? [] : [];
-  editSections({
-    title: "Edit task sections", labels: taskSectionLabels, setting: "taskSections", layout: taskSectionLayout,
-    shown: section => section === "groceries" ? Array.isArray(snapshot.groceries) : !snapshot.groceriesOnly,
-    toggles: stores.length ? {title: "Grocery sections", setting: "hiddenGrocerySections",
-      items: stores.map(({id, name}) => ({id, label: name}))} : null,
-  });
-}
-
 const tvSectionLabels = {
   continueWatching: "Continue watching", nextUp: "Next up", recentlyAdded: "Recently added",
   downloads: "Downloads", requests: "Your requests", upcoming: "Coming up",
@@ -2585,103 +2581,148 @@ function sectionLayout(saved, labels) {
   });
 }
 
-/** Order and show or hide a page's sections; synced in the profile's settings. */
-function editSections({title: heading, labels, setting, layout, shown = () => true, toggles = null}) {
+/**
+ * Edit mode for Tasks and the media page, the same as Home's: the sections as
+ * cards with a grip to drag and an eye to hide, saved as they change, Done to
+ * leave. Grocery store sections get their own eyes inside Groceries.
+ */
+function pageEditView(content, {title, labels, setting, layout, shown = () => true, toggles = null}) {
   const user = username;
-  const draft = layout(snapshot.settings).map(entry => ({...entry}));
-  const available = draft.filter(({section}) => shown(section));
-  const dialog = node("dialog", null, "sheet");
-  dialog.setAttribute("aria-label", heading);
-  const form = node("form", null, "sheet-body");
-  const rows = node("div", null, "dashboard-sortable");
-  const errors = node("p", "", "dashboard-error");
-  errors.setAttribute("role", "alert");
-  const save = node("button", "Save", "button primary");
-  const actions = node("div", null, "sheet-actions");
-  actions.append(button("Cancel", () => dialog.close()), save);
-  const head = node("div", null, "sheet-head");
-  head.append(node("h2", heading), closeButton(() => dialog.close()));
-  // Extra show/hide switches, such as the grocery store sections.
-  const hidden = new Set(toggles ? snapshot.settings?.[toggles.setting] ?? [] : []);
-  const extra = node("div", null, "section-toggles");
-  if (toggles) {
-    extra.append(node("h3", toggles.title));
-    for (const item of toggles.items) {
-      const label = node("label", null, "dashboard-row");
-      const checkbox = node("input");
-      checkbox.type = "checkbox";
-      checkbox.checked = !hidden.has(item.id);
-      checkbox.onchange = () => { if (checkbox.checked) hidden.delete(item.id); else hidden.add(item.id); };
-      label.append(checkbox, document.createTextNode(item.label));
-      extra.append(label);
-    }
+  const edit = pageEdit;
+  if (!edit.draft) {
+    edit.draft = layout(snapshot.settings).map(entry => ({...entry}));
+    edit.hidden = new Set(toggles ? snapshot.settings?.[toggles.setting] ?? [] : []);
   }
-  form.append(head, rows, ...(toggles ? [extra] : []), errors, actions);
-  function draw(focus) {
-    rows.replaceChildren();
-    available.forEach((entry, index) => {
-      const title = labels[entry.section];
-      const item = node("div", null, "dashboard-sortable");
-      item.dataset.draggable = "section";
-      const row = node("div", null, "dashboard-row");
-      const label = node("label");
-      const checkbox = node("input");
-      checkbox.type = "checkbox";
-      checkbox.checked = entry.visible;
-      checkbox.onchange = () => { entry.visible = checkbox.checked; };
-      label.append(checkbox, document.createTextNode(title));
-      const move = (next, byButton) => {
-        if (next < 0 || next >= available.length || next === index) return;
-        available.splice(next, 0, ...available.splice(index, 1));
-        draw(byButton ? next : undefined);
-      };
-      const up = iconButton("up", `Move ${title} up`, () => move(index - 1, true));
-      const down = iconButton("down", `Move ${title} down`, () => move(index + 1, true));
-      up.disabled = index === 0;
-      down.disabled = index === available.length - 1;
-      row.append(homeDropHandle(item, hit => rows.contains(hit) ? rows : null,
-        (_, next) => move(next)), label, up, down);
-      item.append(row);
-      rows.append(item);
-      if (index === focus) (up.disabled ? down : up).focus();
-    });
-  }
-  draw();
-  form.onsubmit = async event => {
-    event.preventDefault();
-    if (user !== username) { dialog.close(); return; }
-    save.disabled = true;
-    errors.textContent = "";
+  const status = node("span", null, "home-edit-status");
+  status.setAttribute("role", "status");
+  const paint = () => paintHomeStatus(status, edit);
+  const persist = async () => {
+    clearTimeout(edit.timer);
+    edit.timer = null;
+    edit.status = "saving";
+    paint();
     try {
       const current = await loadProfile(user);
-      const ids = new Set(available.map(entry => entry.section));
+      const ids = new Set(edit.draft.map(entry => entry.section));
       const remaining = layout(current.settings).filter(entry => !ids.has(entry.section));
-      const settings = {...current.settings, [setting]: [...available, ...remaining]};
-      if (toggles) settings[toggles.setting] = [...hidden];
+      const settings = {...current.settings, [setting]: [...edit.draft, ...remaining]};
+      if (toggles) settings[toggles.setting] = [...edit.hidden];
       const stored = await saveProfile(user, {settings}, current.version);
       if (snapshot?.user.username === user) {
         snapshot = {...snapshot, settings: stored.settings, profileVersion: stored.version};
         write("snapshot", snapshot);
-        render();
       }
-      dialog.close();
+      edit.status = "saved";
     } catch (error) {
-      errors.textContent = error.message || "Couldn't save the sections.";
-      save.disabled = false;
+      edit.status = "error";
+      toast(error.message || "Couldn't save the sections.", "error");
     }
+    paint();
   };
-  dialog.append(form);
-  dialog.addEventListener("close", () => dialog.remove(), {once: true});
-  document.body.append(dialog);
-  dialog.showModal();
+  edit.retry = persist;
+  const save = () => {
+    clearTimeout(edit.timer);
+    edit.status = "saving";
+    paint();
+    edit.timer = setTimeout(() => void persist(), 400);
+  };
+  const done = async () => {
+    if (edit.timer) await persist();
+    pageEdit = null;
+    render();
+  };
+
+  const head = node("div", null, "page-head");
+  const end = node("div", null, "today-toolbar-end");
+  end.append(status, button("Done", done, "button primary", "check"));
+  head.append(node("h1", title, "page-title"), end);
+  const hint = node("p", "Drag sections to move them. The eye hides a section.", "home-edit-hint");
+  const list = node("div", null, "home-edit-sections page-edit-sections");
+  const available = () => edit.draft.filter(({section}) => shown(section));
+  const move = (from, to) => {
+    const items = available();
+    if (to < 0 || to >= items.length || from === to) return;
+    items.splice(to, 0, ...items.splice(from, 1));
+    edit.draft = [...items, ...edit.draft.filter(({section}) => !shown(section))];
+    save();
+    draw(items[to].section);
+  };
+  function draw(focus) {
+    list.replaceChildren();
+    available().forEach((entry, index) => {
+      const name = labels[entry.section];
+      const box = node("section", null, `home-edit-section${entry.visible ? "" : " is-hidden"}`);
+      box.dataset.draggable = "section";
+      const bar = node("div", null, "home-edit-bar");
+      bar.tabIndex = 0;
+      bar.setAttribute("aria-label", `${name}${entry.visible ? "" : ", hidden"}. Alt+arrow keys move it.`);
+      bar.addEventListener("keydown", event => {
+        if (!event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+        event.preventDefault();
+        move(index, index + (event.key === "ArrowUp" ? -1 : 1));
+      });
+      const grip = homeDropHandle(box, hit => list.contains(hit) ? list : null, (_, next) => move(index, next));
+      grip.classList.add("home-edit-grip");
+      bar.append(grip, node("span", name, "home-edit-title page-edit-title"));
+      if (!entry.visible) bar.append(node("span", "Hidden", "home-edit-badge"));
+      bar.append(iconButton(entry.visible ? "eye" : "eye-off", entry.visible ? `Hide ${name}` : `Show ${name}`, () => {
+        entry.visible = !entry.visible;
+        save();
+        draw(entry.section);
+      }, "icon-button small"));
+      box.append(bar);
+      if (toggles && entry.section === toggles.section && toggles.items.length) {
+        const stores = node("div", null, "page-edit-stores");
+        stores.append(node("p", toggles.title, "page-edit-stores-title"));
+        for (const item of toggles.items) {
+          const hidden = edit.hidden.has(item.id);
+          const row = node("div", null, `page-edit-store${hidden ? " is-hidden" : ""}`);
+          row.append(node("span", item.label), ...(hidden ? [node("span", "Hidden", "home-edit-badge")] : []),
+            iconButton(hidden ? "eye-off" : "eye", hidden ? `Show ${item.label}` : `Hide ${item.label}`, () => {
+              if (hidden) edit.hidden.delete(item.id); else edit.hidden.add(item.id);
+              save();
+              draw();
+            }, "icon-button small"));
+          stores.append(row);
+        }
+        box.append(stores);
+      }
+      list.append(box);
+      if (focus === entry.section) requestAnimationFrame(() => bar.focus());
+    });
+  }
+  draw();
+  paint();
+  content.append(head, hint, list);
 }
+
+function startPageEdit(page) {
+  pageEdit = {page};
+  render();
+}
+
+const taskEditOptions = () => {
+  const stores = Array.isArray(snapshot.groceries) ? snapshot.grocerySections ?? [] : [];
+  return {
+    title: "Tasks", labels: taskSectionLabels, setting: "taskSections", layout: taskSectionLayout,
+    shown: section => section === "groceries" ? Array.isArray(snapshot.groceries) : !snapshot.groceriesOnly,
+    toggles: {section: "groceries", title: "Store sections", setting: "hiddenGrocerySections",
+      items: stores.map(({id, name}) => ({id, label: name}))},
+  };
+};
+
+const tvEditOptions = () => ({title: "TV", labels: tvSectionLabels, setting: "tvSections", layout: tvSectionLayout});
 
 function renderTasks(content) {
   const {tasks, user} = snapshot;
   const queued = queuedTaskIds();
   const open = tasks.filter(task => !queued.has(task.id));
+  if (pageEdit?.page === "tasks" && user.connectors.todoist) {
+    pageEditView(content, taskEditOptions());
+    return;
+  }
   const title = node("h1", "Tasks", "page-title");
-  const header = node("div", null, "tasks-header");
+  const header = node("div", null, "page-head");
   header.append(title);
   content.append(header);
   if (!user.connectors.todoist) {
@@ -2692,7 +2733,9 @@ function renderTasks(content) {
   undo.dataset.taskUndo = "";
   undo.title = "Undo (Ctrl+Z)";
   undo.hidden = !taskHistory.length;
-  header.append(undo, button("Edit", editTaskSections, "button", "edit"));
+  const actions = node("div", null, "page-actions");
+  actions.append(undo, button("Edit", () => startPageEdit("tasks"), "button ghost", "edit"));
+  header.append(actions);
   const sectionsById = new Map();
   if (!canWrite("tasks")) content.append(node("p", readOnlyText("tasks"), "muted"));
   if (Array.isArray(snapshot.groceries)) {
@@ -2701,11 +2744,12 @@ function renderTasks(content) {
     const known = new Set(sections.map(section => section.id));
     const unsectioned = groceries.filter(task => !known.has(task.sectionId));
     const section = node("section", null, "task-group");
-    section.append(sectionTitle("Groceries"));
     // Sections hidden in Edit are left out with their items.
     const hidden = new Set(snapshot.settings?.hiddenGrocerySections ?? []);
     const groups = [{id: null, name: "No section", tasks: unsectioned}, ...sections.filter(({id}) => !hidden.has(id)).map(({id, name}) =>
       ({id, name, tasks: groceries.filter(task => task.sectionId === id)}))];
+    // Counted like the other sections: the items it shows.
+    section.append(sectionTitle("Groceries", groups.reduce((sum, group) => sum + group.tasks.filter(task => !task.parentId).length, 0)));
     for (const group of groups) {
       const block = taskSection(`grocery-section-${group.id ?? "none"}`, group.name, group.tasks, "h3", {group, groups});
       if (!group.id) block.firstElementChild.hidden = true;
@@ -2722,13 +2766,15 @@ function renderTasks(content) {
   }
   const groups = [["overdue", "Overdue", open.filter(isOverdue)], ["today", "Today", open.filter(task => !isOverdue(task))]];
   for (const [id, heading, group] of groups) {
-    if (!group.length) continue;
-    sectionsById.set(id, taskSection(id, heading, group));
+    // Nothing overdue needs no section; an empty Today still says so.
+    if (!group.length && id === "overdue") continue;
+    const block = taskSection(id, heading, group);
+    if (!group.length) block.append(node("p", "Nothing due today.", "muted task-empty"));
+    sectionsById.set(id, block);
   }
   for (const {section, visible} of taskSectionLayout(snapshot.settings)) {
     if (visible && sectionsById.has(section)) content.append(sectionsById.get(section));
   }
-  if (!snapshot.groceriesOnly && !open.length) content.append(empty("check", "All clear.", "Nothing is due today."));
   if (openTaskId && !document.querySelector("dialog.task-sheet")) void taskSheet(openTaskId);
 }
 
@@ -4171,12 +4217,14 @@ function renderTv(content) {
   if (tvDetailsDialog?.dataset.route && tvDetailsDialog.dataset.route !== location.pathname) {
     tvDetailsDialog.close();
   }
+  if (pageEdit?.page === "tv" && snapshot) {
+    pageEditView(content, tvEditOptions());
+    return;
+  }
   const cached = read(key("tv"), null);
   const head = node("div", null, "page-head");
   head.append(node("h1", "TV", "page-title"));
-  if (snapshot) head.append(button("Edit", () => editSections({
-    title: "Edit media sections", labels: tvSectionLabels, setting: "tvSections", layout: tvSectionLayout,
-  }), "button ghost", "edit"));
+  if (snapshot && online()) head.append(button("Edit", () => startPageEdit("tv"), "button ghost", "edit"));
   const search = node("section", null, "tv-search");
   const body = node("div", null, "tv-body");
   content.append(head, search, body);
@@ -4217,9 +4265,9 @@ function drawTvSearch(section, data) {
   input.maxLength = 100;
   input.enterKeyHint = "search";
   input.value = tvSearch.query;
-  const submit = node("button", null, "button");
-  submit.append(icon("search"), document.createTextNode("Search"));
-  form.append(input, submit);
+  // Searches as you type (Enter searches at once), with the icon in the field as on Android.
+  form.classList.add("search-line");
+  form.append(icon("search"), input);
   const results = node("div", null, "tv-results");
   section.replaceChildren(form, results);
   let timer;
@@ -4239,7 +4287,7 @@ function drawTvSearch(section, data) {
     drawResults(results, found, library);
   };
   input.oninput = () => { clearTimeout(timer); timer = setTimeout(() => void run(go), 450); };
-  form.onsubmit = event => { event.preventDefault(); clearTimeout(timer); void run(go, submit); };
+  form.onsubmit = event => { event.preventDefault(); clearTimeout(timer); void run(go); };
   if (tvSearch.results) drawResults(results, tvSearch.results, tvSearch.library ?? []);
   else if (tvSearch.query) void run(go);
 }
@@ -4371,16 +4419,28 @@ function drawTv(body, data) {
     built.upcoming = section;
   }
 
+  // A section with nothing in it still shows, with a word on why.
+  const source = {continueWatching: data.watching?.resume, nextUp: data.watching?.nextUp, recentlyAdded: data.watching?.latest,
+    downloads: data.downloads, requests: data.requests, upcoming: data.upcoming};
+  const quiet = {continueWatching: "Nothing to continue.", nextUp: "No next episodes.", recentlyAdded: "Nothing new.",
+    downloads: "No downloads.", requests: "No open requests.", upcoming: "Nothing is coming up."};
+  const service = {continueWatching: "Jellyfin", nextUp: "Jellyfin", recentlyAdded: "Jellyfin",
+    downloads: "Transmission", requests: "Seerr", upcoming: "Sonarr and Radarr"};
+  const anyService = data.watching || data.requests || data.downloads || data.upcoming;
   for (const {section, visible} of tvSectionLayout(snapshot?.settings)) {
-    if (visible && built[section]) body.append(built[section]);
+    if (!visible) continue;
+    if (built[section]) { body.append(built[section]); continue; }
+    if (!anyService) continue;
+    const placeholder = node("section", null, "tv-list tv-empty-section");
+    placeholder.append(sectionTitle(tvSectionLabels[section]),
+      node("p", source[section] ? quiet[section] : `${service[section]} ${section === "upcoming" ? "aren't" : "isn't"} connected.`, "muted"));
+    body.append(placeholder);
   }
   const nothing = !body.querySelector("section");
-  if (nothing && Object.keys(built).length) {
+  if (nothing && anyService) {
     body.append(empty("tv", "All sections are hidden.", "Choose Edit to show them again."));
   } else if (nothing) {
-    body.append(data.watching || data.requests || data.downloads || data.upcoming
-      ? empty("tv", "Nothing here yet.", data.canRequest ? "Search above to request a movie or show." : "Things you watch and download show up here.")
-      : empty("tv", "No media services answered.", "Try again in a moment."));
+    body.append(empty("tv", "No media services answered.", "Try again in a moment."));
   }
 }
 
@@ -6122,7 +6182,7 @@ function phoneSettings({user, stored, self, displayName: name, onSaved}) {
       try { await save({...settings, locationSharing: toggle.checked}); }
       catch (error) { toggle.checked = !toggle.checked; throw error; }
     });
-    body.append(node("h3", "Location"), sharing);
+    body.append(sharing);
     const when = dateTime(current.updatedAt);
     body.append(node("p", `Last changed ${when} by ${current.updatedBy === "config" ? "the server configuration" : displayName(current.updatedBy)}.`, "muted small"));
   }
@@ -6249,7 +6309,7 @@ function renderSettings(content) {
   pushToggle.onchange = () => run(async () => {
     try { await toggleNotifications(); } finally { pushToggle.checked = store.getItem("alles.push") === "enabled"; }
   });
-  const railRow = node("label", null, "switch-row");
+  const railRow = node("label", null, "switch-row wide-only");
   const railToggle = node("input");
   railToggle.type = "checkbox";
   railToggle.className = "switch";
@@ -7133,6 +7193,7 @@ function openLink(link) {
   if (path === location.pathname && view !== "chat") return;
   composingChat = false;
   homeEdit = null;
+  pageEdit = null;
   setRoute(path);
   void run(renderRoute);
 }
@@ -7197,6 +7258,7 @@ let navSlid = false;
 window.addEventListener("popstate", () => {
   const route = readRoute(location.pathname);
   homeEdit = null;
+  pageEdit = null;
   view = route.view;
   conversation = route.conversation;
   managedUser = route.managed;

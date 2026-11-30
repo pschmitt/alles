@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Coffee
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.ShoppingCart
@@ -85,10 +86,11 @@ fun iconFor(name: String?): ImageVector =
 enum class Tab(val route: String, val label: String, val icon: ImageVector) {
     Today("today", "Home", Icons.Rounded.Home),
     Home("home", "Home", Icons.Rounded.Home), // Restored from older saved navigation state.
-    Chat("chat", "Chat", Icons.Rounded.ChatBubble),
+    // The same order and icons as the web's tab bar.
     Tasks("tasks", "Tasks", Icons.Rounded.CheckBox),
+    Chat("chat", "Chat", Icons.Rounded.ChatBubble),
     Tv("tv", "TV", Icons.Rounded.Tv),
-    Stash("stash", "Stash", Icons.Rounded.Lock),
+    Stash("stash", "Stash", Icons.Rounded.Movie),
     Admin("admin", "Admin", Icons.Rounded.Shield);
 
     /** Connector tabs are subject to per-user access. */
