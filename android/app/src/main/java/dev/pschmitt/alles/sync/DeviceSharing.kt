@@ -69,13 +69,22 @@ object DeviceSharing {
             // One fix for every request in this round.
             var located = false
             var fix: DeviceLocation? = null
+            var fixAge: DeviceFact? = null
             suspend fun location(): DeviceLocation? {
                 if (!located) {
                     located = true
-                    fix =
-                        LocationSharing.locate(context)?.let {
-                            DeviceLocation(it.latitude, it.longitude, it.accuracy.toDouble())
-                        }
+                    val found = LocationSharing.locate(context)
+                    fix = found?.let {
+                        DeviceLocation(it.latitude, it.longitude, it.accuracy.toDouble())
+                    }
+                    // An old fix (the phone dozes): say how old.
+                    fixAge =
+                        found
+                            ?.let(LocationSharing::ageMs)
+                            ?.takeIf { it > 2 * 60_000 }
+                            ?.let {
+                                DeviceFact("Fix taken", "${duration(it)} ago", "mdi:clock-outline")
+                            }
                     // Allowed and permitted, but no fix: try again later.
                     if (fix == null && LocationSharing.hasLocationPermission(context))
                         complete = false
@@ -88,11 +97,8 @@ object DeviceSharing {
                     when (request.property) {
                         "location" -> {
                             if (!session.automaticLocationSharing) continue
-                            DeviceAnswer(
-                                "share",
-                                deviceName(context),
-                                location = location() ?: continue,
-                            )
+                            val where = location() ?: continue
+                            DeviceAnswer("share", deviceName(context), listOfNotNull(fixAge), where)
                         }
                         else -> {
                             if (!session.automaticDeviceSharing) continue
@@ -104,11 +110,12 @@ object DeviceSharing {
                                     .ifEmpty { listOf(DeviceFact("Answer", "Nothing to report")) }
                             val withLocation =
                                 request.property == "everything" && session.automaticLocationSharing
+                            val where = if (withLocation) location() else null
                             DeviceAnswer(
                                 "share",
                                 deviceName(context),
-                                facts,
-                                if (withLocation) location() else null,
+                                facts + listOfNotNull(fixAge.takeIf { where != null }),
+                                where,
                             )
                         }
                     }

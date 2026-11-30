@@ -106,8 +106,17 @@ object LocationSharing {
             val chosen = consider(fresh(fix, 120_000)) ?: continue
             if (!precise || chosen.accuracy <= GOOD_ENOUGH_M) return chosen
         }
+        // No fresh fix: in Doze Android answers a location request with nothing at once. Then the
+        // newest fix the phone has, however old; the answer says how old (see [ageMs]).
         return best
+            ?: manager.allProviders
+                .mapNotNull { lastKnown(manager, it)?.takeIf(Location::hasAccuracy) }
+                .maxByOrNull { it.elapsedRealtimeNanos }
     }
+
+    /** How old a fix is. */
+    fun ageMs(fix: Location): Long =
+        (SystemClock.elapsedRealtimeNanos() - fix.elapsedRealtimeNanos) / 1_000_000
 
     private const val GOOD_ENOUGH_M = 50f
 
