@@ -79,15 +79,13 @@ when the network returns.
   [Server](docs/server.md#tabs-and-access)
 - **Rich notifications**: target specific devices, search for Alles pages to
   link, add action buttons, and set delivery or display options. [Push](docs/push.md#notifications-from-automations)
-- **Admin tools**: send a push to selected users and request their precise
-  location from Android devices with automatic sharing enabled (silently, no
-  notification), then view the
-  result on a map, in the web Admin page or the Android Admin tab.
-  [Web and admin](docs/web.md)
-- **Ask a phone**: from the same Admin panel, ask someone's phone for its
-  battery, network and Wi-Fi, sound and Do Not Disturb, screen and lock state,
-  storage, phone and app version, or everything at once. Phones whose owner
-  turned on **Answer status requests** reply within seconds.
+- **Admin tools**: send a push to selected users, in the web Admin page or the
+  Android Admin tab. [Web and admin](docs/web.md)
+- **Ask a phone**: from the Admin page, ask all of someone's phones or
+  one of them for its location, battery, network and Wi-Fi, sound and Do Not
+  Disturb, screen and lock state, storage, phone and app version, or
+  everything at once. Phones whose owner allowed it reply within seconds,
+  silently; a location shows on a map.
   [Web and admin](docs/web.md#ask-a-phone)
 - **Admin impersonation**: open a non-admin account temporarily from Admin
   on web or Android, with a banner to return to your account.

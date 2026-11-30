@@ -28,6 +28,7 @@ import dev.pschmitt.alles.data.Repository
 import dev.pschmitt.alles.net.ApiException
 import dev.pschmitt.alles.net.DeviceAnswer
 import dev.pschmitt.alles.net.DeviceFact
+import dev.pschmitt.alles.net.DeviceLocation
 import java.io.IOException
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -49,32 +50,81 @@ import kotlinx.coroutines.withContext
 object DeviceSharing {
     private val lock = Mutex()
 
+    /**
+     * Answers this phone's pending requests that the person allowed: a location with "Answer
+     * location requests", the rest with "Answer status requests" (Everything adds the location when
+     * that is allowed too). Others stay pending; the server already told the person. False asks the
+     * worker to try again later.
+     */
     suspend fun answerPending(context: Context, repository: Repository): Boolean = lock.withLock {
         val session = repository.session
         val token = session.token.value ?: return@withLock true
-        if (!session.automaticDeviceSharing) return@withLock true
+        if (!session.automaticDeviceSharing && !session.automaticLocationSharing) {
+            return@withLock true
+        }
+        var complete = true
         try {
             val pending = repository.api.deviceRequests()
+            if (pending.isEmpty()) return@withLock true
+            // One fix for every request in this round.
+            var located = false
+            var fix: DeviceLocation? = null
+            suspend fun location(): DeviceLocation? {
+                if (!located) {
+                    located = true
+                    fix =
+                        LocationSharing.locate(context)?.let {
+                            DeviceLocation(it.latitude, it.longitude, it.accuracy.toDouble())
+                        }
+                    // Allowed and permitted, but no fix: try again later.
+                    if (fix == null && LocationSharing.hasLocationPermission(context))
+                        complete = false
+                }
+                return fix
+            }
             for (request in pending) {
-                if (session.token.value != token || !session.automaticDeviceSharing) break
-                val facts =
-                    runCatching { facts(context, request.property) }
-                        .getOrElse { listOf(DeviceFact("Error", it.javaClass.simpleName)) }
-                        .ifEmpty { listOf(DeviceFact("Answer", "Nothing to report")) }
+                if (session.token.value != token) break
+                val answer =
+                    when (request.property) {
+                        "location" -> {
+                            if (!session.automaticLocationSharing) continue
+                            DeviceAnswer(
+                                "share",
+                                deviceName(context),
+                                location = location() ?: continue,
+                            )
+                        }
+                        else -> {
+                            if (!session.automaticDeviceSharing) continue
+                            val facts =
+                                runCatching { facts(context, request.property) }
+                                    .getOrElse {
+                                        listOf(DeviceFact("Error", it.javaClass.simpleName))
+                                    }
+                                    .ifEmpty { listOf(DeviceFact("Answer", "Nothing to report")) }
+                            val withLocation =
+                                request.property == "everything" && session.automaticLocationSharing
+                            DeviceAnswer(
+                                "share",
+                                deviceName(context),
+                                facts,
+                                if (withLocation) location() else null,
+                            )
+                        }
+                    }
                 try {
-                    repository.api.answerDevice(
-                        request.id,
-                        DeviceAnswer("share", deviceName(context), facts),
-                    )
+                    repository.api.answerDevice(request.id, answer)
                 } catch (error: ApiException) {
                     if (error.code != 404) throw error
                 }
             }
-            true
+            complete
         } catch (error: ApiException) {
             error.permanent
         } catch (_: IOException) {
             false
+        } catch (_: SecurityException) {
+            true
         }
     }
 

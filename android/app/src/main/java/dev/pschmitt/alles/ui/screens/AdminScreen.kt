@@ -36,6 +36,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.GroupWork
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -89,7 +90,6 @@ import dev.pschmitt.alles.net.ProfileUpdate
 import dev.pschmitt.alles.net.Recipient
 import dev.pschmitt.alles.net.SentDevice
 import dev.pschmitt.alles.net.SentDevices
-import dev.pschmitt.alles.net.SentLocation
 import dev.pschmitt.alles.net.TaskSectionPreference
 import dev.pschmitt.alles.ui.components.AccessCard
 import dev.pschmitt.alles.ui.components.Avatar
@@ -163,7 +163,8 @@ fun AdminScreen(
     var locateRecipient by rememberSaveable {
         mutableStateOf(session.lastLocationRecipient ?: session.lastRecipient)
     }
-    var sent by remember { mutableStateOf<List<SentLocation>>(emptyList()) }
+    // "Ask a phone": one of the person's phones, or all of them (null).
+    var askDevice by rememberSaveable { mutableStateOf<String?>(null) }
     var asked by remember { mutableStateOf(SentDevices()) }
     var property by rememberSaveable { mutableStateOf(session.lastDeviceProperty ?: "location") }
     var managing by rememberSaveable { mutableStateOf<String?>(null) }
@@ -268,10 +269,8 @@ fun AdminScreen(
     // Answers arrive within seconds; poll while the tab is open.
     LaunchedEffect(reload) {
         while (true) {
-            runCatching { api.sentLocations() }.onSuccess { sent = it }
             runCatching { api.sentDevices() }.onSuccess { asked = it }
-            val pending =
-                sent.any { it.status == "pending" } || asked.requests.any { it.status == "pending" }
+            val pending = asked.requests.any { it.status == "pending" }
             delay(if (pending) 4_000 else 20_000)
         }
     }
@@ -399,7 +398,13 @@ fun AdminScreen(
                     RecipientPicker(recipients.orEmpty(), locateRecipient) {
                         locateRecipient = it
                         session.lastLocationRecipient = it
+                        askDevice = null
                     }
+                    val phones = devices.filter {
+                        it.username == locateRecipient && it.type == "android"
+                    }
+                    if (phones.none { it.id == askDevice }) askDevice = null
+                    PhonePicker(phones, askDevice) { askDevice = it }
                     val properties =
                         asked.properties.ifEmpty {
                             listOf(DeviceProperty("location", "Location", "mdi:map-marker"))
@@ -413,10 +418,9 @@ fun AdminScreen(
                         val to = locateRecipient ?: return@PrimaryButton
                         scope.launch {
                             try {
-                                api.requestDevice(to, choice.id)
+                                api.requestDevice(to, choice.id, askDevice)
                                 onMessage("Asked ${nameOf(to)}: ${choice.label}")
-                                if (choice.id == "location") sent = api.sentLocations()
-                                else asked = api.sentDevices()
+                                asked = api.sentDevices()
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
@@ -427,9 +431,6 @@ fun AdminScreen(
                         }
                     }
                     val now = System.currentTimeMillis()
-                    sent
-                        .filter { it.expiresAt > now }
-                        .forEach { request -> LocationResult(request, nameOf(request.recipient)) }
                     asked.requests
                         .filter { it.expiresAt > now }
                         .forEach { request -> DeviceResult(request, nameOf(request.recipient)) }
@@ -674,6 +675,75 @@ private fun RecipientPicker(
     }
 }
 
+/** Which of the person's phones to ask: all of them (null) or one, as on the web. */
+@Composable
+private fun PhonePicker(
+    phones: List<NotificationDevice>,
+    selected: String?,
+    onSelect: (String?) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val choice = phones.firstOrNull { it.id == selected }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Device", color = Alles.Text, style = MaterialTheme.typography.labelLarge)
+        Box {
+            OutlinedButton(
+                onClick = { expanded = true },
+                enabled = phones.isNotEmpty(),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(
+                    if (choice == null) Icons.Rounded.Devices else Icons.Rounded.PhoneAndroid,
+                    null,
+                    tint = Alles.Coral,
+                    modifier = Modifier.size(22.dp),
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(choice?.name ?: "All phones", Modifier.weight(1f))
+                Icon(Icons.Rounded.KeyboardArrowDown, null)
+            }
+            DropdownMenu(expanded, { expanded = false }, containerColor = Alles.SurfaceHigh) {
+                val options = listOf<NotificationDevice?>(null) + phones
+                for (option in options) {
+                    DropdownMenuItem(
+                        text = {
+                            Column {
+                                Text(option?.name ?: "All phones")
+                                option?.let {
+                                    Text(
+                                        "Seen ${
+                                            android.text.format.DateUtils.getRelativeTimeSpanString(it.lastSeenAt)
+                                        } · ${it.id.takeLast(4)}",
+                                        color = Alles.Muted,
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                }
+                            }
+                        },
+                        leadingIcon = {
+                            Icon(
+                                if (option == null) Icons.Rounded.Devices
+                                else Icons.Rounded.PhoneAndroid,
+                                null,
+                                tint = Alles.Coral,
+                            )
+                        },
+                        trailingIcon = {
+                            if (option?.id == selected)
+                                Icon(Icons.Rounded.Check, "Selected", tint = Alles.Lime)
+                        },
+                        onClick = {
+                            expanded = false
+                            onSelect(option?.id)
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
 /** What to ask a phone, as on the web: the server's list, Location first. */
 @Composable
 private fun PropertyPicker(
@@ -745,7 +815,7 @@ private fun DeviceResult(request: SentDevice, name: String) {
             Icon(iconFor(request.icon), null, tint = Alles.Coral, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
             Text(
-                "$name · ${request.label}",
+                "${request.deviceName?.let { "$name ($it)" } ?: name} · ${request.label}",
                 color = Alles.Text,
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.weight(1f),
@@ -788,6 +858,9 @@ private fun DeviceResult(request: SentDevice, name: String) {
                     )
                 }
             }
+            val lat = request.latitude
+            val lon = request.longitude
+            if (lat != null && lon != null) LocationMap(lat, lon, request.accuracy ?: 0.0)
         } else {
             Text(
                 if (request.status == "pending") "Waiting for the phone · expires in $minutes min"
@@ -864,60 +937,6 @@ private fun PrimaryButton(icon: ImageVector, label: String, enabled: Boolean, on
         Icon(icon, null, tint = Alles.Ink, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(8.dp))
         Text(label, color = Alles.Ink, style = MaterialTheme.typography.labelLarge)
-    }
-}
-
-@Composable
-private fun LocationResult(request: SentLocation, name: String) {
-    val minutes = ((request.expiresAt - System.currentTimeMillis()) / 60_000).coerceAtLeast(1)
-    val statusColor =
-        when (request.status) {
-            "shared" -> Alles.Lime
-            "pending" -> Alles.Sun
-            else -> Alles.Coral
-        }
-    Column(
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier =
-            Modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
-                .background(Alles.SurfaceHigh)
-                .padding(14.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                name,
-                color = Alles.Text,
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.weight(1f),
-            )
-            Box(Modifier.size(8.dp).clip(CircleShape).background(statusColor))
-            Spacer(Modifier.width(6.dp))
-            Text(
-                request.status.replaceFirstChar { it.uppercase() },
-                color = statusColor,
-                style = MaterialTheme.typography.labelMedium,
-            )
-        }
-        val lat = request.latitude
-        val lon = request.longitude
-        val accuracy = request.accuracy ?: 0.0
-        if (request.status == "shared" && lat != null && lon != null) {
-            val label =
-                if (accuracy >= 1000) "%.1f km".format(accuracy / 1000) else "${accuracy.toInt()} m"
-            Text(
-                "Accurate to about $label · visible for $minutes more min",
-                color = Alles.Muted,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            LocationMap(lat, lon, accuracy)
-        } else {
-            Text(
-                "Expires in $minutes min",
-                color = Alles.Muted,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
     }
 }
 

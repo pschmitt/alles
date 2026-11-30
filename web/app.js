@@ -407,7 +407,6 @@ let chatActive = false;
 let recipients = [];
 let recipientsLoaded = false;
 let renderedView;
-let sentRequests = [];
 // "Ask a phone": the server's choices and the status requests sent.
 let sentDevices = {properties: [], requests: []};
 const worker = navigator.serviceWorker?.register("/sw.js").catch(() => null);
@@ -528,7 +527,6 @@ function forgetAccount() {
   token = username = snapshot = conversation = chatUploadDraft = undefined;
   recipients = [];
   recipientsLoaded = false;
-  sentRequests = [];
   sentDevices = {properties: [], requests: []};
   taskHistory = [];
   disposeLocationMaps($("#view"));
@@ -6014,7 +6012,7 @@ class Player {
 /* ---------- Admin ---------- */
 async function refreshRequests() {
   if (view === "admin" && snapshot?.user.admin) {
-    [sentRequests, sentDevices] = await Promise.all([json("/admin/location"), json("/admin/device")]);
+    sentDevices = await json("/admin/device");
     renderSent();
   }
 }
@@ -6432,9 +6430,20 @@ function renderAdmin() {
   const updateDevices = selection => target.update(
     devices.filter(device => device.username === notifyRecipient.value()), selection);
   const notifyRecipient = adminRecipientPicker("notifyRecipient", () => updateDevices(""));
-  const locateRecipient = adminRecipientPicker("locateRecipient");
+  // "Ask a phone": all of the person's phones or one of them.
+  const phonePicker = adminChoicePicker("Device", item => notificationDeviceIcon(item.brand), {unavailable: "All phones"});
+  const updatePhones = () => {
+    const phones = devices.filter(device => device.username === locateRecipient.value() && device.type === "android");
+    const current = phonePicker.value();
+    phonePicker.update([{id: "", title: "All phones", brand: "all"}, ...phones.map(device => ({
+      id: device.id, title: device.name, brand: "android",
+      detail: `${new Date(device.lastSeenAt).toLocaleString(undefined, {dateStyle: "short", timeStyle: "short"})} · ${device.id.slice(-4)}`,
+    }))], phones.some(device => device.id === current) ? current : "");
+  };
+  const locateRecipient = adminRecipientPicker("locateRecipient", updatePhones);
   const advanced = advancedNotification(target);
-  void json("/admin/notify/devices").then(list => { devices = list; updateDevices(); }).catch(() => {});
+  updatePhones();
+  void json("/admin/notify/devices").then(list => { devices = list; updateDevices(); updatePhones(); }).catch(() => {});
 
   const notify = node("section", null, "panel");
   notify.dataset.slot = "sky";
@@ -6484,10 +6493,11 @@ function renderAdmin() {
   }, {unavailable: "Choose", onSelect: id => write("deviceProperty", id)});
   propertyPicker.update(properties.map(p => ({id: p.id, title: p.label, icon: p.icon})),
     properties.some(p => p.id === savedProperty) ? savedProperty : properties[0].id);
-  locate.append(locateRecipient.wrap, propertyPicker.wrap, button("Ask", async () => {
+  locate.append(locateRecipient.wrap, phonePicker.wrap, propertyPicker.wrap, button("Ask", async () => {
     const recipient = locateRecipient.value();
     const property = propertyPicker.value();
-    await api("/admin/device", {method: "POST", body: {recipient, property}});
+    const deviceId = phonePicker.value() || undefined;
+    await api("/admin/device", {method: "POST", body: {recipient, property, deviceId}});
     const label = properties.find(p => p.id === property)?.label ?? property;
     toast(`Asked ${displayName(recipient)}: ${label}`, "info");
     await refreshRequests();
@@ -6612,7 +6622,8 @@ function deviceAnswer(request) {
   const badge = node("span", status, "badge");
   badge.dataset.status = request.status;
   const title = node("strong");
-  title.append(icon(request.icon), document.createTextNode(` ${displayName(request.recipient)} · ${request.label}`));
+  const who = request.deviceName ? `${displayName(request.recipient)} (${request.deviceName})` : displayName(request.recipient);
+  title.append(icon(request.icon), document.createTextNode(` ${who} · ${request.label}`));
   header.append(title, badge);
   item.append(header);
   const minutes = Math.max(1, Math.round((request.expiresAt - Date.now()) / 60000));
@@ -6625,6 +6636,7 @@ function deviceAnswer(request) {
       facts.append(term, node("dd", fact.value));
     }
     item.append(facts);
+    if (request.latitude != null && request.longitude != null) item.append(locationMap(request));
   } else {
     item.append(node("p", request.status === "pending" ? `Waiting for the phone · expires in ${minutes} min` : "Declined", "request-meta"));
   }
@@ -6634,34 +6646,15 @@ function deviceAnswer(request) {
 function renderSent() {
   const list = $("#sent-requests");
   if (!list) return;
-  const activeRequests = sentRequests.filter(request => request.expiresAt > Date.now());
   const activeAsks = (sentDevices.requests ?? []).filter(request => request.expiresAt > Date.now());
-  const signature = JSON.stringify([activeRequests, activeAsks]);
+  const signature = JSON.stringify(activeAsks);
   if (list.requestSignature === signature) return;
   list.requestSignature = signature;
   disposeLocationMaps(list);
   list.replaceChildren();
-  for (const request of activeRequests) {
-    const item = node("article", null, "request");
-    const header = node("div", null, "request-head");
-    const badge = node("span", request.status, "badge");
-    badge.dataset.status = request.status;
-    header.append(node("strong", displayName(request.recipient)), badge);
-    item.append(header);
-    const minutes = Math.max(1, Math.round((request.expiresAt - Date.now()) / 60000));
-    if (request.status === "shared") {
-      const accuracy = request.accuracy >= 1000
-        ? `${(request.accuracy / 1000).toFixed(1)} km`
-        : `${Math.round(request.accuracy)} m`;
-      item.append(node("p", `Accurate to about ${accuracy} · visible for ${minutes} more min`, "request-meta"), locationMap(request));
-    } else {
-      item.append(node("p", `Expires in ${minutes} min`, "request-meta"));
-    }
-    list.append(item);
-  }
   for (const request of activeAsks) list.append(deviceAnswer(request));
   clearTimeout(list.expiryTimer);
-  const expiring = [...activeRequests, ...activeAsks];
+  const expiring = activeAsks;
   if (expiring.length) {
     const nextExpiry = Math.min(...expiring.map(request => request.expiresAt));
     list.expiryTimer = setTimeout(() => {
@@ -7522,7 +7515,7 @@ function paletteItems(query) {
         kw: `${recipient.username} admin manage location notify`,
         run: () => { setRoute(`/manage/${encodeURIComponent(recipient.username)}`); void run(renderRoute); },
         alt: {label: "ask for location", run: () => run(async () => {
-          await api("/admin/location", {method: "POST", body: {recipient: recipient.username}});
+          await api("/admin/device", {method: "POST", body: {recipient: recipient.username, property: "location"}});
           toast(`Location requested from ${recipient.displayName}`, "info");
         })}});
       if (known) people.delete(known.name);
@@ -7936,7 +7929,7 @@ function personMenu(person) {
   return [
     {label: "Manage their app", icon: "users", run: () => { setRoute(`/manage/${encodeURIComponent(recipient.username)}`); void run(renderRoute); }},
     {label: "Ask for their location", icon: "pin", disabled: !online(), run: async () => {
-      await api("/admin/location", {method: "POST", body: {recipient: recipient.username}});
+      await api("/admin/device", {method: "POST", body: {recipient: recipient.username, property: "location"}});
       toast(`Location requested from ${recipient.displayName}`, "info");
     }},
   ];
@@ -8075,7 +8068,7 @@ async function live() {
           toast(event.body ? `${event.title}: ${event.body}` : event.title, "info", event.actions, {...event.options, url: event.url});
         }
         if (event.type === "snapshot_changed" || event.type === "home_state") await refresh();
-        if (!event.type || event.reason === "location_requests" || event.reason === "device_requests" || event.reason === "lagged") await refreshRequests();
+        if (!event.type || event.reason === "device_requests" || event.reason === "lagged") await refreshRequests();
         if (!event.type) void flush();
         if (event.type === "chat_message" && view === "chat" && !chatActive) await renderChat();
       });
@@ -8157,9 +8150,9 @@ async function renderRoute() {
     return;
   }
   if (view === "admin" && snapshot?.user.admin) {
-    const data = await Promise.all([json("/admin/users"), json("/admin/location"), json("/admin/device")]);
+    const data = await Promise.all([json("/admin/users"), json("/admin/device")]);
     if (!token || view !== "admin") return;
-    [recipients, sentRequests, sentDevices] = data;
+    [recipients, sentDevices] = data;
     recipientsLoaded = true;
   }
   if (view === "chat" && snapshot?.user.connectors.hermes) {

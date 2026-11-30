@@ -1,31 +1,24 @@
-//! User-targeted notifications and explicit, expiring location requests.
+//! User-targeted notifications and the admin's user list. Location and
+//! other phone status requests are in `device.rs`.
 
 use std::time::Duration;
 
-use axum::extract::{Path, State};
+use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::api::{NotifyRequest, deliver_notification};
 use crate::auth::CurrentUser;
 use crate::error::{ApiError, ApiResult};
-use crate::events::Event;
-use crate::push::Payload;
 use crate::state::AppState;
-use crate::util::now_ms;
-
-const REQUEST_DURATION_MS: i64 = 15 * 60 * 1000;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/admin/users", get(users))
         .route("/admin/notify", post(notify))
         .route("/admin/notify/devices", get(notification_devices))
-        .route("/admin/location", get(sent).post(request))
-        .route("/location/requests", get(inbox))
-        .route("/location/requests/{id}", post(answer))
 }
 
 pub(crate) fn require_admin(state: &AppState, user: &CurrentUser) -> ApiResult<()> {
@@ -88,201 +81,14 @@ async fn notify(
     deliver_notification(&state, req).await
 }
 
-#[derive(Deserialize)]
-struct LocationRequest {
-    recipient: String,
-}
-
-async fn request(
-    State(state): State<AppState>,
-    user: CurrentUser,
-    Json(req): Json<LocationRequest>,
-) -> ApiResult<StatusCode> {
-    require_admin(&state, &user)?;
-    request_location(&state, &user.username, &req.recipient).await
-}
-
-/// Asks `recipient`'s phone for its location on behalf of `requester` (an
-/// admin; the caller checks). Also reached from "Ask a phone" (`device.rs`).
-pub(crate) async fn request_location(
-    state: &AppState,
-    requester: &str,
-    recipient: &str,
-) -> ApiResult<StatusCode> {
-    let req = LocationRequest {
-        recipient: recipient.to_owned(),
-    };
-    if !state.config.users.contains_key(&req.recipient) {
-        return Err(ApiError::BadRequest("Unknown recipient".into()));
-    }
-    // With automatic sharing on, the phone answers by itself: wake it with a
-    // silent push, no notification. Otherwise ask the person to answer. (Read
-    // before the transaction: SQLite would wait on its write lock.)
-    let automatic = crate::profile::load(state, &req.recipient)
-        .await
-        .map(|stored| stored.profile.settings.location_sharing)
-        .unwrap_or(false);
-    let now = now_ms();
-    let mut tx = state.db.begin().await?;
-    sqlx::query("DELETE FROM location_requests WHERE expires_at <= ?")
-        .bind(now)
-        .execute(&mut *tx)
-        .await?;
-    let id = uuid::Uuid::now_v7().to_string();
-    let inserted = sqlx::query("INSERT OR IGNORE INTO location_requests (id, requester, recipient, created_at, expires_at) VALUES (?, ?, ?, ?, ?)")
-        .bind(&id).bind(requester).bind(&req.recipient).bind(now).bind(now + REQUEST_DURATION_MS)
-        .execute(&mut *tx).await?.rows_affected();
-    if inserted == 0 {
-        tx.commit().await?;
-        return Ok(StatusCode::ACCEPTED);
-    }
-    if automatic {
-        tx.commit().await?;
-        changed(state, &req.recipient);
-        state
-            .push
-            .send_to_android(&req.recipient, &Payload::sync("location_requests"))
-            .await;
-        return Ok(StatusCode::ACCEPTED);
-    }
-    let title = "Location requested".to_owned();
-    let body = format!(
-        "{} requested your location from Alles for Android.",
-        state.config.users[requester].display_name
-    );
-    let payload = Payload::notification(
-        title.clone(),
-        body.clone(),
-        Some(id),
-        Some("alles://location".into()),
-    );
-    crate::push::record(&mut *tx, &req.recipient, &payload).await?;
-    tx.commit().await?;
-    changed(state, &req.recipient);
-    state.hub.to_user(
-        &req.recipient,
-        Event::Notification {
-            title,
-            body,
-            url: payload.url.clone(),
-            actions: Vec::new(),
-            options: None,
-        },
-    );
-    state.push.send_to_android(&req.recipient, &payload).await;
-    Ok(StatusCode::ACCEPTED)
-}
-
-#[derive(Serialize, sqlx::FromRow)]
-#[serde(rename_all = "camelCase")]
-struct PendingLocation {
-    id: String,
-    requester: String,
-    expires_at: i64,
-}
-
-async fn inbox(
-    State(state): State<AppState>,
-    user: CurrentUser,
-) -> ApiResult<Json<Vec<PendingLocation>>> {
-    Ok(Json(sqlx::query_as("SELECT id, requester, expires_at FROM location_requests WHERE recipient = ? AND status = 'pending' AND expires_at > ? ORDER BY created_at DESC")
-        .bind(&user.username).bind(now_ms()).fetch_all(&state.db).await?))
-}
-
-#[derive(Serialize, sqlx::FromRow)]
-#[serde(rename_all = "camelCase")]
-struct SentLocation {
-    id: String,
-    recipient: String,
-    expires_at: i64,
-    status: String,
-    latitude: Option<f64>,
-    longitude: Option<f64>,
-    accuracy: Option<f64>,
-}
-
-async fn sent(
-    State(state): State<AppState>,
-    user: CurrentUser,
-) -> ApiResult<Json<Vec<SentLocation>>> {
-    require_admin(&state, &user)?;
-    let now = now_ms();
-    sqlx::query("DELETE FROM location_requests WHERE expires_at <= ?")
-        .bind(now)
-        .execute(&state.db)
-        .await?;
-    Ok(Json(sqlx::query_as("SELECT id, recipient, expires_at, status, latitude, longitude, accuracy FROM location_requests WHERE requester = ? AND expires_at > ? ORDER BY created_at DESC")
-        .bind(&user.username).bind(now).fetch_all(&state.db).await?))
-}
-
-#[derive(Deserialize)]
-#[serde(tag = "decision", rename_all = "snake_case")]
-enum Decision {
-    Decline,
-    Share {
-        latitude: f64,
-        longitude: f64,
-        accuracy: f64,
-    },
-}
-
-async fn answer(
-    State(state): State<AppState>,
-    user: CurrentUser,
-    Path(id): Path<String>,
-    Json(decision): Json<Decision>,
-) -> ApiResult<StatusCode> {
-    let (status, latitude, longitude, accuracy) = match decision {
-        Decision::Decline => ("declined", None, None, None),
-        Decision::Share {
-            latitude,
-            longitude,
-            accuracy,
-        } if (-90.0..=90.0).contains(&latitude)
-            && (-180.0..=180.0).contains(&longitude)
-            && accuracy.is_finite()
-            && accuracy >= 0.0 =>
-        {
-            ("shared", Some(latitude), Some(longitude), Some(accuracy))
-        }
-        Decision::Share { .. } => return Err(ApiError::BadRequest("Invalid location".into())),
-    };
-    let requester: Option<String> = sqlx::query_scalar(
-        "UPDATE location_requests SET status = ?, latitude = ?, longitude = ?, accuracy = ?
-         WHERE id = ? AND recipient = ? AND expires_at > ? AND status = 'pending' RETURNING requester",
-    )
-        .bind(status).bind(latitude).bind(longitude).bind(accuracy).bind(id).bind(&user.username).bind(now_ms())
-        .fetch_optional(&state.db).await?;
-    let requester = requester.ok_or(ApiError::NotFound)?;
-    changed(&state, &requester);
-    changed(&state, &user.username);
-    Ok(StatusCode::NO_CONTENT)
-}
-
 pub async fn prune_expired(db: sqlx::SqlitePool) {
     let mut interval = tokio::time::interval(Duration::from_secs(60));
     loop {
         interval.tick().await;
-        if let Err(error) = sqlx::query("DELETE FROM location_requests WHERE expires_at <= ?")
-            .bind(now_ms())
-            .execute(&db)
-            .await
-        {
-            tracing::warn!(%error, "pruning expired location requests failed");
-        }
         if let Err(error) = crate::device::prune(&db).await {
             tracing::warn!(%error, "pruning expired device requests failed");
         }
     }
-}
-
-fn changed(state: &AppState, user: &str) {
-    state.hub.to_user(
-        user,
-        Event::SnapshotChanged {
-            reason: "location_requests".into(),
-        },
-    );
 }
 
 #[cfg(test)]
@@ -882,7 +688,7 @@ pub(crate) mod tests {
         let (_, web_inbox) = send(&app, Method::GET, inbox, "alice-web", Value::Null).await;
         assert_eq!(web_inbox[0]["payload"]["title"], "Web only");
         assert_eq!(web_inbox[0]["payload"]["options"]["timeoutSeconds"], 10);
-        assert!(web_inbox[0]["payload"]["expiresAt"].as_i64().unwrap() > now_ms());
+        assert!(web_inbox[0]["payload"]["expiresAt"].as_i64().unwrap() > crate::util::now_ms());
 
         let (status, _) = send(
             &app,
@@ -910,112 +716,5 @@ pub(crate) mod tests {
         assert_eq!(phone_inbox[0]["payload"]["title"], "Phone only");
         let (_, web_after) = send(&app, Method::GET, inbox, "alice-web", Value::Null).await;
         assert_eq!(web_after, web_inbox);
-    }
-
-    #[tokio::test]
-    async fn location_request_is_silent_when_sharing_is_automatic() {
-        let state = setup().await;
-        let app = routes().with_state(state.clone());
-        let notifications = || async {
-            sqlx::query_scalar::<_, i64>(
-                "SELECT COUNT(*) FROM notifications WHERE username = 'alice'",
-            )
-            .fetch_one(&state.db)
-            .await
-            .unwrap()
-        };
-        crate::profile::load(&state, "alice").await.unwrap();
-        sqlx::query(
-            "UPDATE profiles SET document = json_set(document, '$.settings.locationSharing', json('true')) WHERE username = 'alice'",
-        )
-        .execute(&state.db)
-        .await
-        .unwrap();
-        let before = notifications().await;
-        let (status, _) = send(
-            &app,
-            Method::POST,
-            "/admin/location",
-            "admin",
-            json!({"recipient":"alice"}),
-        )
-        .await;
-        assert_eq!(status, StatusCode::ACCEPTED);
-        assert_eq!(notifications().await, before);
-        let (_, pending) = send(
-            &app,
-            Method::GET,
-            "/location/requests",
-            "alice",
-            Value::Null,
-        )
-        .await;
-        assert_eq!(pending.as_array().unwrap().len(), 1);
-    }
-
-    #[tokio::test]
-    async fn location_requires_admin_then_recipient_consent_and_expires() {
-        let state = setup().await;
-        let app = routes().with_state(state.clone());
-        let (status, _) = send(
-            &app,
-            Method::POST,
-            "/admin/location",
-            "alice",
-            json!({"recipient":"bob"}),
-        )
-        .await;
-        assert_eq!(status, StatusCode::FORBIDDEN);
-        let (status, _) = send(
-            &app,
-            Method::POST,
-            "/admin/notify",
-            "alice",
-            json!({"users":["bob"],"title":"Hello","body":"World"}),
-        )
-        .await;
-        assert_eq!(status, StatusCode::FORBIDDEN);
-        for _ in 0..2 {
-            let (status, _) = send(
-                &app,
-                Method::POST,
-                "/admin/location",
-                "admin",
-                json!({"recipient":"alice"}),
-            )
-            .await;
-            assert_eq!(status, StatusCode::ACCEPTED);
-        }
-        let (_, bob) = send(&app, Method::GET, "/location/requests", "bob", Value::Null).await;
-        assert_eq!(bob, json!([]));
-        let (_, alice) = send(
-            &app,
-            Method::GET,
-            "/location/requests",
-            "alice",
-            Value::Null,
-        )
-        .await;
-        assert_eq!(alice.as_array().unwrap().len(), 1);
-        let path = format!("/location/requests/{}", alice[0]["id"].as_str().unwrap());
-        let decision =
-            json!({"decision":"share","latitude":12.0,"longitude":34.0,"accuracy":150.0});
-        let (status, _) = send(&app, Method::POST, &path, "bob", decision.clone()).await;
-        assert_eq!(status, StatusCode::NOT_FOUND);
-        let (_, pending) = send(&app, Method::GET, "/admin/location", "admin", Value::Null).await;
-        assert!(pending[0]["latitude"].is_null());
-        let (status, _) = send(&app, Method::POST, &path, "alice", decision.clone()).await;
-        assert_eq!(status, StatusCode::NO_CONTENT);
-        let (status, _) = send(&app, Method::POST, &path, "alice", decision).await;
-        assert_eq!(status, StatusCode::NOT_FOUND);
-        let (_, shared) = send(&app, Method::GET, "/admin/location", "admin", Value::Null).await;
-        assert_eq!(shared[0]["latitude"], 12.0);
-        assert_eq!(shared[0]["status"], "shared");
-        sqlx::query("UPDATE location_requests SET expires_at = 0")
-            .execute(&state.db)
-            .await
-            .unwrap();
-        let (_, expired) = send(&app, Method::GET, "/admin/location", "admin", Value::Null).await;
-        assert_eq!(expired, json!([]));
     }
 }

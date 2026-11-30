@@ -635,8 +635,9 @@ private fun Main(
                                     MenuEntry("Ask for their location", Icons.Rounded.Place) {
                                         scope.launch {
                                             runCatching {
-                                                    repository.api.requestLocation(
-                                                        recipient.username
+                                                    repository.api.requestDevice(
+                                                        recipient.username,
+                                                        "location",
                                                     )
                                                 }
                                                 .onSuccess {

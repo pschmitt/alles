@@ -389,22 +389,17 @@ data class NotificationOptions(
     val renotify: Boolean = false,
 )
 
-@Serializable data class AdminLocationRequest(val recipient: String)
-
-/** A location request this admin sent, with the answer once shared. */
+/** "Ask a phone": what to ask for, of all of the person's phones or one (`deviceId`). */
 @Serializable
-data class SentLocation(
-    val id: String,
+data class AdminDeviceRequest(
     val recipient: String,
-    val expiresAt: Long,
-    val status: String,
-    val latitude: Double? = null,
-    val longitude: Double? = null,
-    val accuracy: Double? = null,
+    val property: String,
+    val deviceId: String? = null,
 )
 
-/** "Ask a phone": what to ask for (Location goes through the location requests). */
-@Serializable data class AdminDeviceRequest(val recipient: String, val property: String)
+/** Where a phone is, with its accuracy in meters. */
+@Serializable
+data class DeviceLocation(val latitude: Double, val longitude: Double, val accuracy: Double)
 
 /** A choice in the "Ask a phone" picker, from the server. */
 @Serializable data class DeviceProperty(val id: String, val label: String, val icon: String)
@@ -420,11 +415,18 @@ data class SentDevice(
     val property: String,
     val label: String,
     val icon: String,
+    /** The phone asked, when it was one of them. */
+    val deviceId: String? = null,
+    val deviceName: String? = null,
     val createdAt: Long,
     val expiresAt: Long,
     val status: String,
+    /** The phone that answered. */
     val device: String? = null,
     val facts: List<DeviceFact> = emptyList(),
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val accuracy: Double? = null,
     val answeredAt: Long? = null,
 )
 
@@ -448,6 +450,7 @@ data class DeviceAnswer(
     val decision: String,
     val device: String? = null,
     val facts: List<DeviceFact>? = null,
+    val location: DeviceLocation? = null,
 )
 
 /** A Home Assistant entity for the tile editor's picker. */
@@ -741,16 +744,6 @@ data class PushAction(
     val title: String,
     val command: String,
     val args: Map<String, String> = emptyMap(),
-)
-
-@Serializable data class LocationRequest(val id: String, val requester: String, val expiresAt: Long)
-
-@Serializable
-data class LocationResponse(
-    val decision: String,
-    val latitude: Double? = null,
-    val longitude: Double? = null,
-    val accuracy: Float? = null,
 )
 
 @Serializable data class InboxEntry(val id: Long, val payload: PushPayload)

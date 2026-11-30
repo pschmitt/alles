@@ -136,6 +136,8 @@ sends it automatically. Turn the switch off to stop sharing.
 **Answer status requests** in **Settings** lets the phone answer an admin's
 **Ask a phone** requests (battery, network and Wi-Fi, sound and Do Not
 Disturb, screen and lock, storage, phone and app version) by itself, the same
-way as location requests: a silent push, then the answer within seconds. It
+way as location requests: a silent push, then the answer within seconds. An
+admin can ask all of a person's phones or one of them; a request for one phone
+reaches only that phone. It
 needs no extra permission; the Wi-Fi name is included only when Alles has
 location access (with **Allow all the time** also while the app is closed).

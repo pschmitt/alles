@@ -14,10 +14,6 @@ import androidx.core.location.LocationManagerCompat
 import androidx.core.os.CancellationSignal
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
-import dev.pschmitt.alles.data.Repository
-import dev.pschmitt.alles.net.ApiException
-import dev.pschmitt.alles.net.LocationResponse
-import java.io.IOException
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -54,45 +50,13 @@ object LocationSharing {
                         .isAtLeast(Lifecycle.State.STARTED)
                 })
 
-    suspend fun answerPending(context: Context, repository: Repository): Boolean =
-        requestLock.withLock {
-            val session = repository.session
-            val token = session.token.value ?: return@withLock true
-            if (!session.automaticLocationSharing || !canLocate(context)) return@withLock true
-            try {
-                val pending = repository.api.locationRequests()
-                if (pending.isEmpty()) return@withLock true
-                val location = currentLocation(context) ?: return@withLock false
-                val response =
-                    LocationResponse(
-                        "share",
-                        location.latitude,
-                        location.longitude,
-                        location.accuracy,
-                    )
-                for (request in pending) {
-                    if (
-                        session.token.value != token ||
-                            !session.automaticLocationSharing ||
-                            !canLocate(context)
-                    ) {
-                        return@withLock true
-                    }
-                    try {
-                        repository.api.answerLocation(request.id, response)
-                    } catch (error: ApiException) {
-                        if (error.code != 404) throw error
-                    }
-                }
-                true
-            } catch (error: ApiException) {
-                error.permanent
-            } catch (_: IOException) {
-                false
-            } catch (_: SecurityException) {
-                true
-            }
-        }
+    /**
+     * Where the phone is, for an "Ask a phone" request; null when Alles may not locate it now (no
+     * permission, or in the background without background access) or no fix came.
+     */
+    suspend fun locate(context: Context): Location? = requestLock.withLock {
+        if (canLocate(context)) currentLocation(context) else null
+    }
 
     /**
      * A fresh fix, as precise as allowed, quickly: a fix another app got in the last minute when it

@@ -243,9 +243,7 @@ editors you use for your own, and **Access**, where you set each of their
 tabs to Off, Read only or Read & write; Alles for Android has the same Admin
 tab.
 
-Location requests are answered by Alles for Android after the recipient
-enables automatic sharing on their device. A request expires after 15 minutes.
-Shared results display a map with the reported position and its accuracy
+A shared location shows a map with the reported position and its accuracy
 radius until the request expires. Drag to pan, pinch or scroll to zoom, and
 use **Center on location** to return to the point. The browser fetches tiles
 for the surrounding area from OpenStreetMap. Alles draws the reported point
@@ -253,13 +251,17 @@ locally. Location coordinates stay out of push payloads and live events.
 
 ### Ask a phone
 
-The **Ask a phone** panel combines location requests with other status: pick
-a person and what to ask for (Location, Battery, Network and Wi-Fi, Sound and
-Do Not Disturb, Screen and lock, Storage, Phone and app, or Everything) and
-choose **Ask**. Alles for Android answers on its own when the person turned
-on **Answer status requests** (Settings, or **On your phones** on the web; only
-they can turn it on, an admin can turn it off). Otherwise they get a
-notification pointing them to the setting. The answer appears in the panel as
+The **Ask a phone** panel asks a person's phone for its location or other
+status: pick the person, **All phones** or one of their phones under
+**Device**, and what to ask for (Location, Battery, Network and Wi-Fi, Sound
+and Do Not Disturb, Screen and lock, Storage, Phone and app, or Everything),
+then choose **Ask**. A location is one more answer of the same kind, with a
+map. Alles for Android answers on its own when the person allowed it:
+**Answer location requests** for the location, **Answer status requests**
+for the rest (Settings, or **On your phones** on the web; only they can turn
+these on, an admin can turn them off). Everything includes the location when
+both are on. Otherwise they get a notification pointing them to the setting.
+A request for one phone goes only to that phone, and only it can answer. The answer appears in the panel as
 a list (for example *Battery 82 %*, *Wi-Fi Home*, *Ringer Vibrate*) until the
 request expires after 15 minutes. Android shows the Wi-Fi name only when Alles
 has location access; without it the answer says the name is hidden.

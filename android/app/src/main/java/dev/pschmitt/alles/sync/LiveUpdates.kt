@@ -41,12 +41,7 @@ class LiveUpdates(
                                 }
                             }
                             "snapshot_changed" -> {
-                                if (
-                                    event.reason == "location_requests" ||
-                                        event.reason == "device_requests"
-                                ) {
-                                    SyncWorker.kick(context)
-                                }
+                                if (event.reason == "device_requests") SyncWorker.kick(context)
                                 repository.refresh()
                             }
                             "home_state" -> repository.refresh()
