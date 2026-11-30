@@ -51,6 +51,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -80,10 +81,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.doOnLayout
 import dev.pschmitt.alles.data.SessionStore
+import dev.pschmitt.alles.net.AdminAnnouncement
 import dev.pschmitt.alles.net.AdminNotify
 import dev.pschmitt.alles.net.AllesApi
 import dev.pschmitt.alles.net.ApiException
 import dev.pschmitt.alles.net.DeviceProperty
+import dev.pschmitt.alles.net.NewAnnouncement
 import dev.pschmitt.alles.net.NotificationDevice
 import dev.pschmitt.alles.net.Profile
 import dev.pschmitt.alles.net.ProfileUpdate
@@ -99,6 +102,7 @@ import dev.pschmitt.alles.ui.components.HomeEditor
 import dev.pschmitt.alles.ui.components.ManagedSettingsCard
 import dev.pschmitt.alles.ui.components.SectionFolds
 import dev.pschmitt.alles.ui.components.allesFieldColors
+import dev.pschmitt.alles.ui.components.announcementLevel
 import dev.pschmitt.alles.ui.components.iconFor
 import dev.pschmitt.alles.ui.components.pressable
 import dev.pschmitt.alles.ui.theme.Alles
@@ -436,6 +440,11 @@ fun AdminScreen(
                         .forEach { request -> DeviceResult(request, nameOf(request.recipient)) }
                 }
             }
+            section("announcements") {
+                Panel(iconFor("mdi:bullhorn"), Alles.Sun, "Announcements") {
+                    AnnouncePanel(api, recipients.orEmpty(), devices, nameOf, onMessage)
+                }
+            }
             section("manage") {
                 Panel(Icons.Rounded.GroupWork, Alles.Lime, "Manage apps") {
                     Text(
@@ -675,11 +684,195 @@ private fun RecipientPicker(
     }
 }
 
+/**
+ * Put an announcement on people's Home (everyone, one person or one of their devices) at a level,
+ * optionally also as a notification; the active ones with Clear. As on the web.
+ */
+@Composable
+private fun AnnouncePanel(
+    api: AllesApi,
+    recipients: List<Recipient>,
+    devices: List<NotificationDevice>,
+    nameOf: (String) -> String,
+    onMessage: (String) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var recipient by rememberSaveable { mutableStateOf<String?>(null) }
+    var device by rememberSaveable { mutableStateOf<String?>(null) }
+    var level by rememberSaveable { mutableStateOf("info") }
+    var title by rememberSaveable { mutableStateOf("") }
+    var message by rememberSaveable { mutableStateOf("") }
+    var notify by rememberSaveable { mutableStateOf(false) }
+    var sending by remember { mutableStateOf(false) }
+    var active by remember { mutableStateOf<List<AdminAnnouncement>>(emptyList()) }
+    suspend fun reload() {
+        runCatching { api.adminAnnouncements() }.onSuccess { active = it }
+    }
+    LaunchedEffect(Unit) { reload() }
+    Text(
+        "Shows on Home until you clear it or the person dismisses it.",
+        color = Alles.Muted,
+        style = MaterialTheme.typography.bodyMedium,
+    )
+    val everyone = Recipient("", "Everyone")
+    RecipientPicker(listOf(everyone) + recipients, recipient ?: "") {
+        recipient = it.ifEmpty { null }
+        device = null
+    }
+    recipient?.let { user ->
+        PhonePicker(devices.filter { it.username == user }, device, allLabel = "All devices") {
+            device = it
+        }
+    }
+    Text("Level", color = Alles.Text, style = MaterialTheme.typography.labelLarge)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (option in listOf("info", "warning", "critical")) {
+            val style = announcementLevel(option)
+            val selected = option == level
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier =
+                    Modifier.weight(1f)
+                        .clip(RoundedCornerShape(50))
+                        .background(if (selected) style.color else Alles.SurfaceHigh)
+                        .pressable(onClick = { level = option }, label = style.label)
+                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                Icon(
+                    iconFor(style.icon),
+                    null,
+                    tint = if (selected) Alles.Ink else style.color,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    style.label,
+                    color = if (selected) Alles.Ink else Alles.TextSoft,
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+        }
+    }
+    OutlinedTextField(
+        title,
+        { if (it.length <= 120) title = it },
+        label = { Text("Title") },
+        placeholder = { Text("Optional") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    OutlinedTextField(
+        message,
+        { if (it.length <= 2000) message = it },
+        label = { Text("Message") },
+        placeholder = { Text("The washing machine is done") },
+        minLines = 2,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier =
+            Modifier.fillMaxWidth()
+                .pressable(onClick = { notify = !notify }, label = "Also send a notification"),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Also send a notification", color = Alles.Text)
+            Text(
+                "Off: it only shows on Home.",
+                color = Alles.Muted,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        Switch(checked = notify, onCheckedChange = { notify = it })
+    }
+    PrimaryButton(iconFor("mdi:bullhorn"), "Announce", message.isNotBlank() && !sending) {
+        sending = true
+        scope.launch {
+            try {
+                api.announce(
+                    NewAnnouncement(
+                        recipient = recipient,
+                        deviceId = device.takeIf { recipient != null },
+                        level = level,
+                        title = title.trim(),
+                        message = message.trim(),
+                        notify = notify,
+                    )
+                )
+                onMessage("Announced to ${recipient?.let(nameOf) ?: "everyone"}")
+                title = ""
+                message = ""
+                notify = false
+                reload()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onMessage("Couldn't announce: ${(e as? ApiException)?.readable ?: e.message}")
+            } finally {
+                sending = false
+            }
+        }
+    }
+    for (item in active) {
+        val style = announcementLevel(item.level)
+        Row(
+            verticalAlignment = Alignment.Top,
+            modifier =
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Alles.SurfaceHigh)
+                    .padding(12.dp),
+        ) {
+            Icon(iconFor(style.icon), null, tint = style.color, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(item.title.ifBlank { style.label }, color = Alles.Text)
+                Text(
+                    item.message,
+                    color = Alles.TextSoft,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                val target =
+                    item.recipient?.let {
+                        nameOf(it) + (item.deviceName?.let { d -> " ($d)" } ?: "")
+                    } ?: "Everyone"
+                val seen =
+                    if (item.dismissedBy.isEmpty()) ""
+                    else " · dismissed by ${item.dismissedBy.joinToString { nameOf(it) }}"
+                Text(
+                    "$target$seen",
+                    color = Alles.Muted,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            TextButton(
+                onClick = {
+                    scope.launch {
+                        try {
+                            api.clearAnnouncement(item.id)
+                            onMessage("Announcement cleared")
+                            reload()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            onMessage("Couldn't clear: ${e.message}")
+                        }
+                    }
+                }
+            ) {
+                Text("Clear", color = Alles.Coral)
+            }
+        }
+    }
+}
+
 /** Which of the person's phones to ask: all of them (null) or one, as on the web. */
 @Composable
 private fun PhonePicker(
     phones: List<NotificationDevice>,
     selected: String?,
+    allLabel: String = "All phones",
     onSelect: (String?) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -700,7 +893,7 @@ private fun PhonePicker(
                     modifier = Modifier.size(22.dp),
                 )
                 Spacer(Modifier.width(10.dp))
-                Text(choice?.name ?: "All phones", Modifier.weight(1f))
+                Text(choice?.name ?: allLabel, Modifier.weight(1f))
                 Icon(Icons.Rounded.KeyboardArrowDown, null)
             }
             DropdownMenu(expanded, { expanded = false }, containerColor = Alles.SurfaceHigh) {
@@ -709,7 +902,7 @@ private fun PhonePicker(
                     DropdownMenuItem(
                         text = {
                             Column {
-                                Text(option?.name ?: "All phones")
+                                Text(option?.name ?: allLabel)
                                 option?.let {
                                     Text(
                                         "Seen ${
@@ -1188,6 +1381,7 @@ internal val adminSectionLabels =
         "services" to "Services",
         "notify" to "Send a notification",
         "location" to "Ask a phone",
+        "announcements" to "Announcements",
         "manage" to "Manage apps",
         "impersonate" to "Impersonate",
     )

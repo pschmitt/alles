@@ -82,6 +82,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.pschmitt.alles.data.AppState
 import dev.pschmitt.alles.net.AllesApi
+import dev.pschmitt.alles.net.Announcement
 import dev.pschmitt.alles.net.BookmarkKind
 import dev.pschmitt.alles.net.DashboardItemKind
 import dev.pschmitt.alles.net.EntityState
@@ -101,6 +102,8 @@ import dev.pschmitt.alles.net.WeatherDetail
 import dev.pschmitt.alles.net.canWrite
 import dev.pschmitt.alles.net.dashboardItemOrder
 import dev.pschmitt.alles.net.tabInfo
+import dev.pschmitt.alles.ui.components.AnnouncementTile
+import dev.pschmitt.alles.ui.components.AnnouncementsSheet
 import dev.pschmitt.alles.ui.components.AppIcon
 import dev.pschmitt.alles.ui.components.Avatar
 import dev.pschmitt.alles.ui.components.CloseButton
@@ -152,6 +155,32 @@ fun TodayScreen(
     var showingWeather by remember { mutableStateOf(false) }
     if (showingWeather) {
         WeatherSheet(api, snapshot?.briefing?.weather, state.online) { showingWeather = false }
+    }
+    var showingAnnouncements by remember(username) { mutableStateOf(false) }
+    // Dismissed here, before the server's next snapshot says so.
+    var dismissed by remember(username) { mutableStateOf(setOf<String>()) }
+    val announcements = snapshot?.announcements.orEmpty().filter { it.id !in dismissed }
+    if (showingAnnouncements) {
+        AnnouncementsSheet(
+            announcements,
+            online = state.online,
+            onDismissAnnouncement = { item ->
+                dismissed = dismissed + item.id
+                if (announcements.size <= 1) showingAnnouncements = false
+                scope.launch {
+                    try {
+                        api.dismissAnnouncement(item.id)
+                        onRefresh()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        dismissed = dismissed - item.id
+                        onMessage(e.message ?: "Couldn't dismiss it.")
+                    }
+                }
+            },
+            onClose = { showingAnnouncements = false },
+        )
     }
     var searchingHome by remember(username) { mutableStateOf(false) }
     if (searchingHome) {
@@ -325,6 +354,7 @@ fun TodayScreen(
                     OverviewCard.Overdue -> snap.user.connectors.todoist
                     OverviewCard.Groceries -> snap.groceries != null
                     OverviewCard.HaSearch -> hasTiles
+                    OverviewCard.Announcements -> snap.announcements.isNotEmpty()
                     null -> false
                 }
             HomeCardKind.Person -> snap.briefing.people.any { it.entityId == card.id }
@@ -402,6 +432,8 @@ fun TodayScreen(
                                 compact,
                                 onOpenWeather = { if (live) showingWeather = true },
                                 onOpenHomeSearch = { if (live) searchingHome = true },
+                                announcements = announcements,
+                                onOpenAnnouncements = { if (live) showingAnnouncements = true },
                                 onEditCard =
                                     if (live && canManageHome && state.online) ({ customize(card) })
                                     else null,
@@ -612,6 +644,21 @@ fun TodayScreen(
                     }
                 }
             }
+            // Announcements show at the top unless the Announcements tile is on Home.
+            val announcementsPlaced =
+                snapshot.homeLayout.orEmpty().any { section ->
+                    section.visible &&
+                        section.cards.any {
+                            it.visible &&
+                                it.kind == HomeCardKind.Overview &&
+                                it.id == OverviewCard.Announcements.id
+                        }
+                }
+            if (announcements.isNotEmpty() && !announcementsPlaced) {
+                item(key = "announcements") {
+                    AnnouncementTile(announcements, compact = false) { showingAnnouncements = true }
+                }
+            }
             val manageContent = false
             val mixed = layout.placedItems.isNotEmpty()
             val mixedGroups =
@@ -641,6 +688,8 @@ fun TodayScreen(
                     OverviewCard.Overdue -> snapshot.user.connectors.todoist
                     OverviewCard.Groceries -> snapshot.groceries != null
                     OverviewCard.HaSearch -> false
+                    // Shown at the top instead.
+                    OverviewCard.Announcements -> false
                 }
             val cards =
                 layout.cards
@@ -1137,6 +1186,8 @@ private fun Tiles(
     wide: Boolean = false,
     onOpenHomeSearch: () -> Unit = {},
     onOpenTask: (String) -> Unit = {},
+    announcements: List<Announcement> = emptyList(),
+    onOpenAnnouncements: () -> Unit = {},
     /** The tile menu's Edit (into edit mode on this tile); null hides it. */
     onEditCard: (() -> Unit)? = null,
 ) {
@@ -1235,6 +1286,13 @@ private fun Tiles(
                                 .pressable(onClick = onOpenTasks, label = "Open tasks"),
                     )
                 }
+                OverviewCard.Announcements ->
+                    AnnouncementTile(
+                        announcements,
+                        compact = compact,
+                        modifier = Modifier.weight(1f),
+                        onOpen = onOpenAnnouncements,
+                    )
                 OverviewCard.HaSearch -> {
                     var menu by remember { mutableStateOf(false) }
                     StatTile(

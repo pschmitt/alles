@@ -84,6 +84,10 @@ when the network returns.
   link, add action buttons, and set delivery or display options. [Push](docs/push.md#notifications-from-automations)
 - **Admin tools**: send a push to selected users, in the web Admin page or the
   Android Admin tab. [Web and admin](docs/web.md)
+- **Announcements**: an admin puts a message on Home for everyone, one person
+  or one device, as info, a warning or critical, optionally with a
+  notification. People dismiss it for themselves; the admin clears it.
+  [Web and admin](docs/web.md#announcements)
 - **Ask a phone**: from the Admin page, ask all of someone's phones or
   one of them for its location, battery, network and Wi-Fi, sound and Do Not
   Disturb, screen and lock state, storage, phone and app version, or

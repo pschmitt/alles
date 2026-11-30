@@ -319,6 +319,31 @@ class AllesApi(private val session: SessionStore) {
 
     suspend fun sentDevices(): SentDevices = get("/api/v1/admin/device")
 
+    suspend fun adminAnnouncements(): List<AdminAnnouncement> = get("/api/v1/admin/announcements")
+
+    suspend fun announce(announcement: NewAnnouncement) {
+        body(
+            Request.Builder()
+                .url(url("/api/v1/admin/announcements"))
+                .post(json.encodeToString(announcement).toRequestBody(jsonType))
+                .build()
+        )
+    }
+
+    suspend fun clearAnnouncement(id: String) {
+        body(Request.Builder().url(url("/api/v1/admin/announcements/$id")).delete().build())
+    }
+
+    /** Hide an announcement for this user. */
+    suspend fun dismissAnnouncement(id: String) {
+        body(
+            Request.Builder()
+                .url(url("/api/v1/announcements/$id/dismiss"))
+                .post(ByteArray(0).toRequestBody(jsonType))
+                .build()
+        )
+    }
+
     suspend fun deviceRequests(): List<DeviceRequest> = get("/api/v1/device/requests")
 
     suspend fun answerDevice(id: String, answer: DeviceAnswer) {

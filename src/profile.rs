@@ -273,6 +273,7 @@ impl HomeLayoutCard {
                         | "overdue"
                         | "groceries"
                         | "haSearch"
+                        | "announcements"
                 )
             }
             // People and highlights come from the server config, which can
@@ -588,6 +589,7 @@ pub enum AdminSection {
     Services,
     Notify,
     Location,
+    Announcements,
     Manage,
     Impersonate,
 }

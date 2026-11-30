@@ -51,6 +51,8 @@ pub struct Snapshot {
     /// The tabs the app shows (Today always comes first), with the user's
     /// access to each.
     pub tabs: Vec<crate::access::TabView>,
+    /// Active announcements for this user on this device, most urgent first.
+    pub announcements: Vec<crate::announcements::Announcement>,
 }
 
 #[derive(Serialize)]
@@ -243,6 +245,7 @@ pub async fn build(state: &AppState, username: &str) -> ApiResult<Snapshot> {
         settings: profile.profile.settings,
         tabs: visible_tabs,
         profile_version: profile.version,
+        announcements: Vec::new(),
     })
 }
 
@@ -251,7 +254,10 @@ pub async fn handler(
     user: CurrentUser,
     headers: HeaderMap,
 ) -> ApiResult<Response> {
-    let snapshot = build(&state, &user.username).await?;
+    let mut snapshot = build(&state, &user.username).await?;
+    // Some announcements are for one device: this one's.
+    snapshot.announcements =
+        crate::announcements::for_device(&state, &user.username, &user.device_id).await?;
     let body = serde_json::to_vec(&snapshot).map_err(anyhow::Error::from)?;
     let etag = crate::util::etag(&body);
     let not_modified = headers

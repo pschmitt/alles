@@ -8,6 +8,7 @@
 mod access;
 mod actions;
 mod admin;
+mod announcements;
 mod api;
 mod auth;
 mod avatar;

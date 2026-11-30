@@ -58,6 +58,7 @@ pub fn router(state: AppState) -> Router {
         .route("/notify/devices", get(notification_devices))
         .merge(crate::admin::routes())
         .merge(crate::device::routes())
+        .merge(crate::announcements::routes())
         .merge(crate::profile::routes())
         .merge(crate::avatar::routes())
         .merge(crate::tasks::routes())
@@ -211,6 +212,31 @@ pub(crate) struct NotifyRequest {
     options: Option<crate::push::NotificationOptions>,
     pub(crate) device_ids: Option<Vec<String>>,
     device_types: Option<Vec<crate::push::DeviceType>>,
+}
+
+impl NotifyRequest {
+    /// A plain notification with a link, for one user (or everyone) and
+    /// optionally one device.
+    pub(crate) fn simple(
+        users: Vec<String>,
+        device_id: Option<String>,
+        title: String,
+        body: String,
+        url: Option<String>,
+        tag: Option<String>,
+    ) -> Self {
+        Self {
+            users,
+            title,
+            body,
+            tag,
+            url,
+            actions: Vec::new(),
+            options: None,
+            device_ids: device_id.map(|id| vec![id]),
+            device_types: None,
+        }
+    }
 }
 
 async fn notification_devices(

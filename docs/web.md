@@ -258,6 +258,17 @@ use **Center on location** to return to the point. The browser fetches tiles
 for the surrounding area from OpenStreetMap. Alles draws the reported point
 locally. Location coordinates stay out of push payloads and live events.
 
+### Announcements
+
+**Announcements** on the Admin page puts a message on Home: for **Everyone**,
+one person, or one of their devices, as **Info**, **Warning** or
+**Critical**, with an optional title. **Also send a notification** (off by
+default) sends it as a notification too. Home shows the most urgent one as a
+tile (with **+n** for more) where the **Announcements** tile is placed (Add
+tile), else at the top of Home; tap it for all of them, each with **Dismiss**,
+which hides it for that person on all their devices. The admin's list shows
+who dismissed what, and **Clear** removes one for everyone.
+
 ### Ask a phone
 
 The **Ask a phone** panel asks a person's phone for its location or other

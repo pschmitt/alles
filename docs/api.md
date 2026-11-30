@@ -143,6 +143,10 @@ the profile’s Home access level.
 | POST | `/api/v1/device/requests/{id}` | Recipient, from the targeted device. Takes `decision` as `decline` or `share`. Sharing takes `facts` (up to 60 of `{label, value, icon?}`, an `mdi:` icon) and/or `location` (`{latitude, longitude, accuracy}`), and an optional `device` name; at least one fact or a location. |
 | GET, POST | `/api/v1/location/requests`, `/api/v1/location/requests/{id}` | Older Alles for Android: the pending location requests (`id`, `requester`, `expiresAt`) and the answer (`decision`, then `latitude`, `longitude`, `accuracy`). |
 
+| GET, POST | `/api/v1/admin/announcements` | Admin. Lists announcements (with `recipient`, `deviceId`, `deviceName`, `dismissedBy`) or creates one: `level` (`info`, `warning`, `critical`), `message` (1-2000), optional `title` (up to 120), `recipient` (a username; everyone when left out), `deviceId` (one of the recipient's devices) and `notify` (also send a notification, default false). |
+| DELETE | `/api/v1/admin/announcements/{id}` | Admin. Clears an announcement for everyone. |
+| POST | `/api/v1/announcements/{id}/dismiss` | Hides an announcement for the caller. The snapshot's `announcements` lists the active ones for the caller's device, most urgent first. |
+
 Send rich notifications with `POST /api/v1/notify` (service token) or
 `POST /api/v1/admin/notify` (admin session). The matching `/notify/devices`
 endpoints list device IDs. See [Push](push.md#notifications-from-automations)

@@ -63,6 +63,8 @@ data class Snapshot(
     val sensors: List<EntityState> = emptyList(),
     /** The tabs the user has; null from servers that predate access levels. */
     val tabs: List<TabInfo>? = null,
+    /** Active announcements for this user on this device, most urgent first. */
+    val announcements: List<Announcement> = emptyList(),
     val bookmarks: List<Bookmark> = emptyList(),
 )
 
@@ -223,7 +225,45 @@ enum class OverviewCard(val id: String, val label: String) {
     @SerialName("overdue") Overdue("overdue", "Overdue tasks"),
     @SerialName("groceries") Groceries("groceries", "Groceries"),
     @SerialName("haSearch") HaSearch("haSearch", "Search Home Assistant"),
+    @SerialName("announcements") Announcements("announcements", "Announcements"),
 }
+
+/** An announcement an admin put on Home: info, warning or critical. */
+@Serializable
+data class Announcement(
+    val id: String,
+    val level: String = "info",
+    val title: String = "",
+    val message: String,
+    val author: String = "",
+    val authorName: String = "",
+    val createdAt: Long = 0,
+)
+
+/** An announcement as the admin's list shows it, with who dismissed it. */
+@Serializable
+data class AdminAnnouncement(
+    val id: String,
+    val level: String = "info",
+    val title: String = "",
+    val message: String,
+    val author: String = "",
+    val createdAt: Long = 0,
+    val recipient: String? = null,
+    val deviceId: String? = null,
+    val deviceName: String? = null,
+    val dismissedBy: List<String> = emptyList(),
+)
+
+@Serializable
+data class NewAnnouncement(
+    val recipient: String? = null,
+    val deviceId: String? = null,
+    val level: String,
+    val title: String,
+    val message: String,
+    val notify: Boolean,
+)
 
 fun defaultOverviewCards() =
     listOf(OverviewCard.Weather, OverviewCard.Tasks, OverviewCard.PeopleAtHome).map {

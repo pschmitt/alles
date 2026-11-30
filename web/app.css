@@ -1654,3 +1654,23 @@ svg.icon.mdi { fill: currentColor; stroke: none; }
 .caught-up-mark { display: grid; place-items: center; flex: none; width: 3.5rem; height: 3.5rem; border-radius: 1.1rem; background: color-mix(in srgb, var(--lime) 18%, transparent); color: var(--lime); }
 .next-up-tile:not(.is-wide):not(.is-compact) .caught-up-mark { position: absolute; top: .75rem; right: .75rem; width: 2.5rem; height: 2.5rem; border-radius: .85rem; }
 .next-up-tile.is-compact .caught-up-mark { width: 2.2rem; height: 2.2rem; border-radius: .75rem; }
+
+/* Announcements: a tile (or a banner at the top of Home), the sheet, the admin list. */
+[data-level="info"] { --level: var(--sky); }
+[data-level="warning"] { --level: var(--sun); }
+[data-level="critical"] { --level: var(--coral); }
+.announcement-tile { display: flex; align-items: center; gap: .85rem; width: 100%; min-height: 100%; padding: 1rem; border: 0; border-radius: var(--radius-l); background: color-mix(in srgb, var(--level) 16%, var(--surface)); color: var(--text); text-align: left; cursor: pointer; }
+.announcement-tile.is-banner { margin: 0 0 1rem; min-height: 0; }
+.announcement-tile[data-level="critical"] { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--level) 60%, transparent); }
+.announcement-tile .glyph, .announcement .glyph { display: grid; place-items: center; flex: none; width: 2.5rem; height: 2.5rem; border-radius: .85rem; background: color-mix(in srgb, var(--level) 22%, transparent); color: var(--level); }
+.announcement-text { flex: 1; min-width: 0; display: grid; gap: .15rem; }
+.announcement-text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.announcement-tile .announcement-message { color: var(--text-soft, var(--muted)); font-size: .9rem; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.announcement-more { flex: none; padding: .15rem .55rem; border-radius: 999px; background: color-mix(in srgb, var(--level) 22%, transparent); color: var(--level); font-weight: 700; font-size: .8rem; }
+.announcement-list { display: grid; gap: .6rem; }
+.announcement { display: flex; align-items: flex-start; gap: .75rem; padding: .85rem; border-radius: var(--radius-m); background: var(--surface-high); }
+.announcement .announcement-message { margin: .1rem 0 .2rem; white-space: pre-wrap; }
+.announcement-levels .segment { display: inline-flex; align-items: center; justify-content: center; gap: .35rem; }
+.announcement-levels .segment svg.icon { width: 1rem; height: 1rem; }
+.announcement-levels .segment[aria-checked="true"] { background: var(--level); color: var(--ink); }
+.field-label { font-weight: 600; font-size: .9rem; }

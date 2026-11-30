@@ -1538,6 +1538,7 @@ private val OverviewCard.glyph
             OverviewCard.Overdue -> iconFor("alert")
             OverviewCard.Groceries -> iconFor("cart")
             OverviewCard.HaSearch -> Icons.Rounded.Search
+            OverviewCard.Announcements -> iconFor("mdi:bullhorn")
         }
 
 @Composable

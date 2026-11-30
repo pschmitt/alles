@@ -1228,6 +1228,14 @@ function renderToday(content) {
     content.append(homeEditView(sections));
     return;
   }
+  // Announcements show at the top unless the Announcements tile is on Home.
+  const announcementsPlaced = normalizeHomeLayout(snapshot.homeLayout ?? [])
+    .some(section => section.visible && section.cards.some(card => card.visible && card.kind === "overview" && card.id === "announcements"));
+  if (snapshot.announcements?.length && !announcementsPlaced) {
+    const banner = announcementsTile();
+    banner.classList.add("is-banner");
+    content.append(banner);
+  }
   if (snapshot.homeLayout) {
     const queuedShortcuts = queuedShortcutIds();
     for (const section of normalizeHomeLayout(snapshot.homeLayout).filter(entry => entry.visible)) {
@@ -1285,6 +1293,7 @@ function overviewTile(section, queued) {
     // Nothing due: say so instead of leaving a gap.
     return user.connectors.todoist ? caughtUpTile() : null;
   }
+  if (section === "announcements" && snapshot.announcements?.length) return announcementsTile();
   if (section === "weather" && briefing.weather) {
     const {condition, temperature, unit} = briefing.weather;
     const result = tile("div", weatherIcon(condition),
@@ -1363,6 +1372,182 @@ function nextUpTile(next) {
     if (event.target === card && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); void taskSheet(next.id); }
   });
   return card;
+}
+
+const announcementLevels = {info: {label: "Info", icon: "mdi:information", slot: "sky"},
+  warning: {label: "Warning", icon: "mdi:alert", slot: "sun"},
+  critical: {label: "Critical", icon: "mdi:alert-octagon", slot: "coral"}};
+
+/**
+ * Admin: put an announcement on people's Home (everyone, one person or one of
+ * their devices) at a level, optionally also as a notification; the active
+ * ones with Clear.
+ */
+function adminAnnouncementsPanel() {
+  const panel = node("section", null, "panel");
+  panel.dataset.slot = "sun";
+  const title = node("h2");
+  title.append(icon("mdi:bullhorn"), document.createTextNode("Announcements"));
+  panel.append(title, node("p", "Shows on Home until you clear it or the person dismisses it."));
+  let devices = [];
+  const everyone = {id: "", title: "Everyone", brand: "all"};
+  const recipientPicker = adminChoicePicker("For", item => item.avatar !== undefined
+    ? face(node("span", null, "recipient-mark"), item.title, item.avatar) : notificationDeviceIcon("all"),
+  {onSelect: () => updateDevices()});
+  recipientPicker.update([everyone, ...recipients.map(person => ({id: person.username, title: person.displayName, avatar: person.avatar}))], "");
+  const devicePicker = adminChoicePicker("Device", item => notificationDeviceIcon(item.brand), {unavailable: "All devices"});
+  const updateDevices = () => {
+    const user = recipientPicker.value();
+    const own = devices.filter(device => user && device.username === user);
+    devicePicker.update([{id: "", title: "All devices", brand: "all"}, ...own.map(device => ({
+      id: device.id, title: deviceBrowserNames[device.browser] ?? device.name,
+      brand: device.type === "android" ? "android" : device.browser ?? "web",
+      detail: device.id.slice(-4),
+    }))], "");
+    devicePicker.wrap.hidden = !user;
+  };
+  updateDevices();
+  void json("/admin/notify/devices").then(list => { devices = list; updateDevices(); }).catch(() => {});
+
+  let level = "info";
+  const levels = node("div", null, "segmented announcement-levels");
+  levels.setAttribute("role", "radiogroup");
+  levels.setAttribute("aria-label", "Level");
+  const drawLevels = () => levels.replaceChildren(...Object.entries(announcementLevels).map(([id, {label, icon: glyph}]) => {
+    const choice = node("button", null, "segment");
+    choice.type = "button";
+    choice.dataset.level = id;
+    choice.setAttribute("role", "radio");
+    choice.setAttribute("aria-checked", String(level === id));
+    choice.append(icon(glyph), document.createTextNode(label));
+    choice.onclick = () => { level = id; drawLevels(); };
+    return choice;
+  }));
+  drawLevels();
+  const heading = node("input");
+  heading.maxLength = 120;
+  heading.placeholder = "Optional";
+  const message = node("textarea");
+  message.maxLength = 2000;
+  message.required = true;
+  message.placeholder = "The washing machine is done";
+  const field = (label, control) => {
+    const wrap = node("label", null, "field");
+    wrap.append(node("span", label), control);
+    return wrap;
+  };
+  const notifyRow = node("label", null, "switch-row");
+  const notifyToggle = node("input");
+  notifyToggle.type = "checkbox";
+  notifyToggle.className = "switch";
+  const notifyText = node("span");
+  notifyText.append(node("strong", "Also send a notification"), node("small", "Off: it only shows on Home."));
+  notifyRow.append(notifyText, notifyToggle);
+  const list = node("div", null, "requests announcement-admin-list");
+  const drawList = async () => {
+    const items = await json("/admin/announcements");
+    list.replaceChildren(...items.map(item => {
+      const info = announcementLevels[item.level] ?? announcementLevels.info;
+      const row = node("article", null, "request announcement");
+      row.dataset.level = item.level;
+      const glyph = node("span", null, "glyph");
+      glyph.append(icon(info.icon));
+      const text = node("div", null, "announcement-text");
+      const target = item.recipient ? displayName(item.recipient) + (item.deviceName ? ` (${item.deviceName})` : "") : "Everyone";
+      const seen = item.dismissedBy?.length ? ` · dismissed by ${item.dismissedBy.map(displayName).join(", ")}` : "";
+      text.append(node("strong", item.title || info.label), node("p", item.message, "announcement-message"),
+        node("small", `${target} · ${new Date(item.createdAt).toLocaleString(undefined, {dateStyle: "short", timeStyle: "short"})}${seen}`, "muted"));
+      const clear = button("Clear", async () => {
+        await api(`/admin/announcements/${encodeURIComponent(item.id)}`, {method: "DELETE"});
+        toast("Announcement cleared", "info");
+        await drawList();
+        void refresh().catch(() => {});
+      }, "button ghost", "trash");
+      row.append(glyph, text, clear);
+      return row;
+    }));
+  };
+  const send = button("Announce", async () => {
+    if (!message.value.trim()) throw new Error("Write a message.");
+    const recipient = recipientPicker.value() || undefined;
+    await api("/admin/announcements", {method: "POST", body: {
+      recipient, deviceId: (recipient && devicePicker.value()) || undefined, level,
+      title: heading.value.trim(), message: message.value.trim(), notify: notifyToggle.checked,
+    }});
+    heading.value = "";
+    message.value = "";
+    notifyToggle.checked = false;
+    toast(`Announced to ${recipient ? displayName(recipient) : "everyone"}`, "info");
+    await drawList();
+    void refresh().catch(() => {});
+  }, "button primary", "mdi:bullhorn");
+  panel.append(recipientPicker.wrap, devicePicker.wrap, node("span", "Level", "field-label"), levels,
+    field("Title", heading), field("Message", message), notifyRow, send, list);
+  void drawList().catch(() => {});
+  return panel;
+}
+
+/** The most urgent announcement (and how many more); a tap lists them all. */
+function announcementsTile() {
+  const list = snapshot.announcements ?? [];
+  const top = list[0];
+  const level = announcementLevels[top.level] ?? announcementLevels.info;
+  const card = node("button", null, "announcement-tile");
+  card.type = "button";
+  card.dataset.level = top.level;
+  const glyph = node("span", null, "glyph");
+  glyph.append(icon(level.icon));
+  const text = node("span", null, "announcement-text");
+  text.append(node("strong", top.title || level.label), node("span", top.message, "announcement-message"));
+  card.append(glyph, text);
+  if (list.length > 1) card.append(node("span", `+${list.length - 1}`, "announcement-more"));
+  card.setAttribute("aria-label", `${list.length} announcement${list.length === 1 ? "" : "s"}: ${top.title || level.label}. ${top.message}`);
+  card.onclick = announcementsSheet;
+  return card;
+}
+
+/** Every active announcement, each with Dismiss (hides it for you). */
+function announcementsSheet() {
+  if (document.querySelector("dialog.announcements-sheet")) return;
+  const dialog = node("dialog", null, "sheet announcements-sheet");
+  dialog.setAttribute("aria-label", "Announcements");
+  const body = node("div", null, "sheet-body");
+  const head = node("div", null, "sheet-head");
+  head.append(node("h2", "Announcements"), closeButton(() => dialog.close()));
+  const list = node("div", null, "announcement-list");
+  const draw = () => {
+    list.replaceChildren();
+    const items = snapshot.announcements ?? [];
+    if (!items.length) { dialog.close(); return; }
+    for (const item of items) {
+      const level = announcementLevels[item.level] ?? announcementLevels.info;
+      const row = node("article", null, "announcement");
+      row.dataset.level = item.level;
+      const glyph = node("span", null, "glyph");
+      glyph.append(icon(level.icon));
+      const text = node("div", null, "announcement-text");
+      const when = new Date(item.createdAt).toLocaleString(undefined, {dateStyle: "medium", timeStyle: "short"});
+      text.append(node("strong", item.title || level.label), node("p", item.message, "announcement-message"),
+        node("small", `${level.label} · ${item.authorName || item.author} · ${when}`, "muted"));
+      const dismiss = button("Dismiss", async () => {
+        if (!online()) throw new Error("Dismissing needs a connection.");
+        await api(`/announcements/${encodeURIComponent(item.id)}/dismiss`, {method: "POST"});
+        snapshot = {...snapshot, announcements: (snapshot.announcements ?? []).filter(entry => entry.id !== item.id)};
+        draw();
+        render();
+        void refresh().catch(() => {});
+      }, "button ghost", "check");
+      row.append(glyph, text, dismiss);
+      list.append(row);
+    }
+  };
+  draw();
+  body.append(head, list);
+  dialog.append(body);
+  dialog.addEventListener("close", () => dialog.remove(), {once: true});
+  dialog.addEventListener("click", event => { if (event.target === dialog) dialog.close(); });
+  document.body.append(dialog);
+  dialog.showModal();
 }
 
 /** Next up with nothing due: a calm "All caught up"; a tap opens Tasks. */
@@ -1975,7 +2160,7 @@ const dashboardLabels = {
   shortcuts: "Home Assistant tiles",
 };
 
-const overviewLabels = {nextUp: "Next up", weather: "Weather", tasks: "Tasks", peopleAtHome: "People at home", overdue: "Overdue tasks", groceries: "Groceries", haSearch: "Search Home Assistant"};
+const overviewLabels = {announcements: "Announcements", nextUp: "Next up", weather: "Weather", tasks: "Tasks", peopleAtHome: "People at home", overdue: "Overdue tasks", groceries: "Groceries", haSearch: "Search Home Assistant"};
 
 function overviewCards() {
   return snapshot.overviewCards ?? ["weather", "tasks", "peopleAtHome"].map(section => ({section, visible: true}));
@@ -2895,7 +3080,7 @@ function homeAddSheet(section) {
     render();
   };
   const kindLabel = {overview: "Overview", bookmark: "Bookmark", shortcut: "Home Assistant", person: "Person", highlight: "Highlight", sensor: "Sensor"};
-  const kindIcon = card => card.kind === "overview" ? {briefing: "sun", nextUp: "check", weather: "sun", tasks: "tasks", peopleAtHome: "home", overdue: "alert", groceries: "cart", haSearch: "search"}[card.id]
+  const kindIcon = card => card.kind === "overview" ? {announcements: "mdi:bullhorn", briefing: "sun", nextUp: "check", weather: "sun", tasks: "tasks", peopleAtHome: "home", overdue: "alert", groceries: "cart", haSearch: "search"}[card.id]
     : card.kind === "bookmark" ? "external" : card.kind === "person" ? "users"
     : card.kind === "highlight" ? homeHighlight(card.id)?.icon || "bolt"
     : card.kind === "sensor" ? sensorIcon(homeSensor(card.id)) : dashboardItemData(card)?.icon ?? "bulb";
@@ -6506,7 +6691,7 @@ function adminServicesPanel() {
 }
 
 const adminSectionLabels = {
-  services: "Services", notify: "Send a notification", location: "Ask a phone",
+  services: "Services", notify: "Send a notification", location: "Ask a phone", announcements: "Announcements",
   manage: "Manage apps", impersonate: "Impersonate",
 };
 const adminEditOptions = () => ({
@@ -6634,7 +6819,7 @@ function renderAdmin() {
     impersonate.append(button(`Impersonate ${recipient.displayName}`, () => startImpersonating(recipient), "button"));
   }
   // In the order the user chose; hidden ones are left out.
-  const built = {services: adminServicesPanel(), notify, location: locate, manage, impersonate};
+  const built = {services: adminServicesPanel(), notify, location: locate, announcements: adminAnnouncementsPanel(), manage, impersonate};
   // Two columns that stack on their own (no gap under a short panel), filled
   // left, right, left... in the chosen order; one column, in order, on phones.
   const columns = [node("div", null, "panels-col"), node("div", null, "panels-col")];
