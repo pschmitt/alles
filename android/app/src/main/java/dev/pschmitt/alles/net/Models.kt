@@ -164,6 +164,8 @@ data class Bookmark(val id: String, val title: String, val kind: BookmarkKind, v
 enum class BookmarkKind {
     @SerialName("website") Website,
     @SerialName("androidApp") AndroidApp,
+    /** A page or dialog of Alles itself (`alles://tasks`). */
+    @SerialName("page") Page,
 }
 
 @Serializable
@@ -226,6 +228,7 @@ enum class OverviewCard(val id: String, val label: String) {
     @SerialName("groceries") Groceries("groceries", "Groceries"),
     @SerialName("haSearch") HaSearch("haSearch", "Search Home Assistant"),
     @SerialName("announcements") Announcements("announcements", "Announcements"),
+    @SerialName("resume") Resume("resume", "Resume watching"),
 }
 
 /** An announcement an admin put on Home: info, warning or critical. */

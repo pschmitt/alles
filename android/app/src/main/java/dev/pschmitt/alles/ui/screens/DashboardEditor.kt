@@ -47,6 +47,7 @@ import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.People
@@ -241,14 +242,11 @@ internal val HomeLayoutCard.key: String
     get() = "${kind.name}:$id"
 
 /**
- * Tiles a user restyles in place (label, icon, color); bookmarks and Home Assistant tiles have
- * editors of their own, and Next up keeps its look. As on the web.
+ * Tiles a user restyles in place (label, icon, color): all but Home Assistant tiles, which have all
+ * three in their own editor. As on the web.
  */
 internal val HomeLayoutCard.customizable: Boolean
-    get() =
-        kind != HomeCardKind.Bookmark &&
-            kind != HomeCardKind.Shortcut &&
-            !(kind == HomeCardKind.Overview && id == OverviewCard.NextUp.id)
+    get() = kind != HomeCardKind.Shortcut
 
 /** A tile's custom look, handed to the tiles that draw it. */
 internal data class CardLook(val title: String?, val icon: String?, val color: String?)
@@ -371,11 +369,9 @@ private fun Snapshot.defaultCardGlyph(
             (OverviewCard.entries.firstOrNull { it.id == card.id }?.glyph ?: iconFor("bolt")) to
                 (if (card.id == OverviewCard.HaSearch.id) "sky" else "sun")
         HomeCardKind.Bookmark -> {
-            val kind =
-                profile?.bookmarks?.find { it.id == card.id }?.kind
-                    ?: bookmarks.find { it.id == card.id }?.kind
-            (if (kind == BookmarkKind.AndroidApp) Icons.Rounded.Apps
-            else Icons.AutoMirrored.Rounded.OpenInNew) to "sky"
+            val bookmark =
+                profile?.bookmarks?.find { it.id == card.id } ?: bookmarks.find { it.id == card.id }
+            bookmarkGlyph(bookmark) to "sky"
         }
         HomeCardKind.Shortcut -> {
             val icon =
@@ -567,8 +563,12 @@ private data class SectionDrag(val id: String, val grab: Offset, val size: Size)
 private sealed interface Editing {
     data class EditBookmark(val bookmark: Bookmark) : Editing
 
-    /** [app]: an app bookmark, starting with the app picker. */
-    data class NewBookmark(val section: String, val app: Boolean = false) : Editing
+    /** [app]: an app bookmark, starting with the app picker; [page]: a page of Alles. */
+    data class NewBookmark(
+        val section: String,
+        val app: Boolean = false,
+        val page: Boolean = false,
+    ) : Editing
 
     data class EditTile(val tile: Tile) : Editing
 
@@ -1336,6 +1336,10 @@ internal fun HomeEditMode(
                 adding = null
                 editing = Editing.NewBookmark(section.id, app = true)
             },
+            onNewPage = {
+                adding = null
+                editing = Editing.NewBookmark(section.id, page = true)
+            },
             appOf = { card ->
                 if (card.kind != HomeCardKind.Bookmark) null
                 else
@@ -1432,6 +1436,11 @@ internal fun HomeEditMode(
                 canEdit = online,
                 saving = busy,
                 onDismiss = { editing = null },
+                // Its icon and color on Home: the Customize sheet.
+                onCustomize = {
+                    editing = null
+                    styling = HomeLayoutCard(HomeCardKind.Bookmark, target.bookmark.id).key
+                },
                 onSave = { next ->
                     saveContent(null) { p ->
                         ProfileUpdate(
@@ -1455,6 +1464,7 @@ internal fun HomeEditMode(
                 bookmark = Bookmark(UUID.randomUUID().toString(), "", BookmarkKind.Website, ""),
                 existing = false,
                 pickApp = target.app,
+                startPage = target.page,
                 canEdit = online && current.bookmarks.size < 100,
                 saving = busy,
                 onDismiss = { editing = null },
@@ -1539,6 +1549,7 @@ private val OverviewCard.glyph
             OverviewCard.Groceries -> iconFor("cart")
             OverviewCard.HaSearch -> Icons.Rounded.Search
             OverviewCard.Announcements -> iconFor("mdi:bullhorn")
+            OverviewCard.Resume -> iconFor("play")
         }
 
 @Composable
@@ -2263,6 +2274,7 @@ private fun AddTileSheet(
     onPick: (HomeLayoutCard) -> Unit,
     onNewBookmark: () -> Unit,
     onNewApp: () -> Unit,
+    onNewPage: () -> Unit,
     appOf: (HomeLayoutCard) -> String?,
     onNewTile: () -> Unit,
     onNewSensor: () -> Unit,
@@ -2302,6 +2314,13 @@ private fun AddTileSheet(
                     "New app",
                     "Opens an app on this phone",
                     onClick = onNewApp,
+                )
+                AddTileRow(
+                    Icons.Rounded.Explore,
+                    Alles.Sky,
+                    "New page",
+                    "Opens a page of Alles",
+                    onClick = onNewPage,
                 )
                 if (hasTiles)
                     AddTileRow(

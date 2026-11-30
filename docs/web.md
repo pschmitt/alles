@@ -152,6 +152,18 @@ app's icon too. App-only shortcuts appear on Android, and tapping one requires
 that app to be installed. **New Home Assistant tile** carries the Home
 Assistant logo.
 
+The **Resume watching** tile (Add tile) shows what Jellyfin would resume, the
+latest started movie or episode with its still and progress; tap it to play
+on.
+
+**New page** adds a tile that opens a page or dialog of Alles itself (an
+`alles://` link: Tasks, a task, a chat, a TV item, Admin, Settings), chosen with
+**Choose Alles page** like a notification link.
+
+Every tile can have its own label, icon and color: tap it while editing Home
+(for a bookmark, **Icon and color** in its editor; Home Assistant tiles set them
+in their own editor). Next up takes a color and an icon before its label.
+
 While editing Home, tap a bookmark to change or delete it and drag it to move
 it. Bookmarks and their places sync through your Alles profile. You can open saved
 shortcuts while offline. **Edit** works offline too: moving, resizing, hiding

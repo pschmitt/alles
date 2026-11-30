@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,18 +16,26 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -265,7 +274,39 @@ internal fun Bookmarks(
         }
 }
 
-/** Opens a website in the browser or launches an app bookmark. */
+/** A bookmark's own icon: a link, an app, or where in Alles it leads. */
+internal fun bookmarkGlyph(bookmark: Bookmark?): androidx.compose.ui.graphics.vector.ImageVector =
+    when (bookmark?.kind) {
+        BookmarkKind.AndroidApp -> Icons.Rounded.Apps
+        BookmarkKind.Page -> pageGlyph(bookmark.target)
+        else -> Icons.Rounded.OpenInNew
+    }
+
+/** The app's pages a bookmark can open, as on the web's palette. */
+internal val allesPages =
+    listOf(
+        "Home" to "alles://home",
+        "Tasks" to "alles://tasks",
+        "Chat" to "alles://chat",
+        "TV" to "alles://tv",
+        "Admin" to "alles://admin",
+        "Settings" to "alles://settings",
+    )
+
+/** An Alles page's icon, from where it leads. */
+internal fun pageGlyph(target: String): androidx.compose.ui.graphics.vector.ImageVector =
+    when (Uri.parse(target).host) {
+        "home",
+        "today" -> Icons.Rounded.Home
+        "tasks" -> Icons.Rounded.CheckBox
+        "chat" -> Icons.AutoMirrored.Rounded.Chat
+        "tv" -> Icons.Rounded.Tv
+        "admin" -> Icons.Rounded.Shield
+        "settings" -> Icons.Rounded.Settings
+        else -> Icons.Rounded.Explore
+    }
+
+/** Opens a website in the browser, launches an app bookmark or opens a page of Alles. */
 internal fun openBookmark(
     context: android.content.Context,
     bookmark: Bookmark,
@@ -278,6 +319,15 @@ internal fun openBookmark(
                     .addCategory(Intent.CATEGORY_BROWSABLE)
             BookmarkKind.AndroidApp ->
                 context.packageManager.getLaunchIntentForPackage(bookmark.target)
+            // A page of the app: back into it, as its deep links do.
+            BookmarkKind.Page ->
+                Intent(
+                        Intent.ACTION_VIEW,
+                        Uri.parse(bookmark.target),
+                        context,
+                        dev.pschmitt.alles.MainActivity::class.java,
+                    )
+                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
     try {
         if (intent == null) onMessage("This app isn't installed on this device")
@@ -302,9 +352,7 @@ private fun BookmarkTile(
             DashboardTile(
                 title = bookmark.title,
                 subtitle = null,
-                glyph =
-                    if (bookmark.kind == BookmarkKind.Website) Icons.Rounded.OpenInNew
-                    else Icons.Rounded.Apps,
+                glyph = bookmarkGlyph(bookmark),
                 slot = "sky",
                 wide = false,
                 menu = entries,
@@ -350,8 +398,7 @@ private fun BookmarkTile(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        if (bookmark.kind == BookmarkKind.Website) Icons.Rounded.OpenInNew
-                        else Icons.Rounded.Apps,
+                        bookmarkGlyph(bookmark),
                         null,
                         Modifier.size(17.dp),
                         tint = Alles.Sky,
@@ -385,6 +432,10 @@ internal fun BookmarkEditor(
     onDelete: (() -> Unit)? = null,
     /** Start with the app picker (a new app bookmark). */
     pickApp: Boolean = false,
+    /** Opens the tile's icon and color (Customize). */
+    onCustomize: (() -> Unit)? = null,
+    /** Start as a page of Alles (a new page tile). */
+    startPage: Boolean = false,
 ) {
     var name by rememberSaveable(bookmark.id) { mutableStateOf(bookmark.title) }
     var url by
@@ -398,6 +449,14 @@ internal fun BookmarkEditor(
             mutableStateOf(bookmark.target.takeIf { bookmark.kind == BookmarkKind.AndroidApp })
         }
     var appLabel by rememberSaveable(bookmark.id) { mutableStateOf(bookmark.target) }
+    // A page of the app itself (alles://tasks); null for a website or an app.
+    var page by
+        rememberSaveable(bookmark.id) {
+            mutableStateOf(
+                bookmark.target.takeIf { bookmark.kind == BookmarkKind.Page }
+                    ?: "alles://home".takeIf { startPage }
+            )
+        }
     var pickingApp by rememberSaveable(bookmark.id) { mutableStateOf(pickApp) }
     if (pickingApp) {
         AppPicker(
@@ -407,6 +466,7 @@ internal fun BookmarkEditor(
                 if (name.isBlank()) name = label.take(80)
                 app = packageName
                 appLabel = label
+                page = null
                 pickingApp = false
             },
         )
@@ -429,7 +489,32 @@ internal fun BookmarkEditor(
                     singleLine = true,
                     enabled = !saving,
                 )
-                if (app == null) {
+                if (page != null) {
+                    OutlinedTextField(
+                        page.orEmpty(),
+                        { if (it.length <= 2000) page = it },
+                        label = { Text("Alles page") },
+                        placeholder = { Text("alles://tasks") },
+                        singleLine = true,
+                        enabled = !saving,
+                    )
+                    // The app's pages; a task, chat or TV item is alles://tasks/<id> and so on.
+                    Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        for ((label, link) in allesPages) {
+                            TextButton(
+                                enabled = !saving,
+                                onClick = {
+                                    page = link
+                                    if (name.isBlank()) name = label
+                                },
+                            ) {
+                                Icon(pageGlyph(link), null, Modifier.size(16.dp))
+                                Spacer(Modifier.size(4.dp))
+                                Text(label)
+                            }
+                        }
+                    }
+                } else if (app == null) {
                     OutlinedTextField(
                         url,
                         { if (it.length <= 4096) url = it },
@@ -451,26 +536,57 @@ internal fun BookmarkEditor(
                         Text(appLabel, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
-                Row {
+                Row(Modifier.horizontalScroll(rememberScrollState())) {
                     TextButton(enabled = !saving, onClick = { pickingApp = true }) {
                         Text(if (app == null) "Choose app" else "Change app")
                     }
-                    if (app != null) {
-                        TextButton(enabled = !saving, onClick = { app = null }) { Text("Use URL") }
+                    if (page == null) {
+                        TextButton(
+                            enabled = !saving,
+                            onClick = {
+                                app = null
+                                page = "alles://home"
+                            },
+                        ) {
+                            Text("Alles page")
+                        }
                     }
+                    if (app != null || page != null) {
+                        TextButton(
+                            enabled = !saving,
+                            onClick = {
+                                app = null
+                                page = null
+                            },
+                        ) {
+                            Text("Use URL")
+                        }
+                    }
+                }
+                onCustomize?.let {
+                    TextButton(enabled = !saving, onClick = it) { Text("Icon and color") }
                 }
             }
         },
         confirmButton = {
             TextButton(
-                enabled = canEdit && name.isNotBlank() && (app != null || url.isNotBlank()),
+                enabled =
+                    canEdit &&
+                        name.isNotBlank() &&
+                        (app != null ||
+                            page?.startsWith("alles://") == true ||
+                            (page == null && url.isNotBlank())),
                 onClick = {
                     onSave(
                         bookmark.copy(
                             title = name.trim(),
                             kind =
-                                if (app == null) BookmarkKind.Website else BookmarkKind.AndroidApp,
-                            target = app ?: url.trim(),
+                                when {
+                                    page != null -> BookmarkKind.Page
+                                    app != null -> BookmarkKind.AndroidApp
+                                    else -> BookmarkKind.Website
+                                },
+                            target = page?.trim() ?: app ?: url.trim(),
                         )
                     )
                 },

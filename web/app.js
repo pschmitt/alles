@@ -1294,6 +1294,7 @@ function overviewTile(section, queued) {
     return user.connectors.todoist ? caughtUpTile() : null;
   }
   if (section === "announcements" && snapshot.announcements?.length) return announcementsTile();
+  if (section === "resume" && tabInfo("tv")) return resumeTile();
   if (section === "weather" && briefing.weather) {
     const {condition, temperature, unit} = briefing.weather;
     const result = tile("div", weatherIcon(condition),
@@ -1485,6 +1486,41 @@ function adminAnnouncementsPanel() {
     field("Title", heading), field("Message", message), notifyRow, send, list);
   void drawList().catch(() => {});
   return panel;
+}
+
+/**
+ * What Jellyfin would resume: the latest started movie or episode, with its
+ * still and progress; a tap plays it on. From the TV page's saved copy,
+ * refreshed in the background.
+ */
+let resumeLoading = null;
+function resumeTile() {
+  const cached = read(key("tv"), null);
+  // Fetch at most every five minutes, and redraw once it is here.
+  if (online() && !resumeLoading && (!cached || Date.now() - (cached.fetchedAt ?? 0) > 5 * 60 * 1000)) {
+    resumeLoading = loadTv().then(() => { if (view === "today" && !homeEdit) render(); })
+      .catch(() => {}).finally(() => { setTimeout(() => { resumeLoading = null; }, 60 * 1000); });
+  }
+  const item = cached?.watching?.resume?.[0];
+  const card = node("button", null, "resume-tile");
+  card.type = "button";
+  if (!item) {
+    card.append(icon("play"), node("span", cached ? "Nothing to resume" : "Resume watching", "resume-title"));
+    card.onclick = () => { setRoute("/tv"); void run(renderRoute); };
+    return card;
+  }
+  const art = artwork(item.thumb ?? item.poster, "resume-art", item.title);
+  const text = node("span", null, "resume-text");
+  text.append(node("span", "Resume", "resume-label"), node("strong", item.title, "resume-title"));
+  if (item.subtitle) text.append(node("span", item.subtitle, "resume-subtitle"));
+  const play = node("span", null, "resume-play");
+  play.append(icon("play"));
+  const bar = node("span", null, "resume-progress");
+  bar.style.setProperty("--progress", String(item.progress ?? 0));
+  card.append(art, text, play, bar);
+  card.setAttribute("aria-label", `Resume ${item.title}${item.subtitle ? `, ${item.subtitle}` : ""}`);
+  card.onclick = () => void run(() => playItem(item));
+  return card;
 }
 
 /** The most urgent announcement (and how many more); a tap lists them all. */
@@ -1974,18 +2010,21 @@ function weatherNow({condition, temperature, temperatureUnit}) {
   return now;
 }
 
-/** Tiles any user can restyle in place: their label, icon and color (bookmarks and Home
-    Assistant tiles have editors of their own). Next up keeps its look. */
-const customizable = card => !["bookmark", "shortcut"].includes(card.kind) && !(card.kind === "overview" && card.id === "nextUp");
+/** Tiles any user can restyle in place: their label, icon and color. Home Assistant tiles
+    have all three in their own editor. */
+const customizable = card => card.kind !== "shortcut";
 
 /** A tile with the user's own label, icon and color, where set. */
 function homeLayoutTile(card, queued, queuedShortcuts) {
   const element = homeLayoutTileBase(card, queued, queuedShortcuts);
   if (!element || !customizable(card)) return element;
   if (card.color) element.dataset.slot = card.color;
-  if (card.icon) element.querySelector("svg.icon")?.replaceWith(icon(card.icon));
+  // Next up: the icon goes before its label (its own icon is the check button).
+  if (card.icon && element.classList.contains("next-up")) element.querySelector(".next-up-label")?.prepend(icon(card.icon));
+  else if (card.icon) element.querySelector("svg.icon")?.replaceWith(icon(card.icon));
   if (card.title) {
-    const label = element.querySelector(card.kind === "person" ? ".title" : card.kind === "overview" ? ".tile-label" : ".subtitle");
+    const label = element.querySelector(card.kind === "person" || card.kind === "bookmark" ? ".title"
+      : element.classList.contains("next-up") ? ".next-up-word" : card.kind === "overview" ? ".tile-label" : ".subtitle");
     if (label) label.textContent = card.title;
     element.title = card.title;
   }
@@ -2014,8 +2053,18 @@ function homeLayoutTileBase(card, queued, queuedShortcuts) {
       ? homeShortcutTile(item, queuedShortcuts)
       : null;
   }
-  if (item.kind !== "website" || !/^https?:\/\//i.test(item.target)) return null;
+  if (!webBookmark(item)) return null;
   return bookmarkLink(item, true);
+}
+
+/** Bookmarks the web can open: websites and Alles pages (app bookmarks are Android-only). */
+const webBookmark = bookmark => (bookmark.kind === "website" && /^https?:\/\//i.test(bookmark.target))
+  || (bookmark.kind === "page" && !!notificationAppPath(bookmark.target));
+
+/** An Alles page's icon, from where it leads. */
+function pageIcon(target) {
+  const host = target.match(/^alles:\/\/([a-z]+)/i)?.[1]?.toLowerCase();
+  return {home: "home", today: "home", tasks: "tasks", chat: "chat", tv: "tv", admin: "shield", settings: "mdi:cog", location: "pin"}[host] ?? "mdi:compass-outline";
 }
 
 function personTile(person) {
@@ -2045,7 +2094,7 @@ function highlightTile(item) {
 
 const onStates = new Set(["on", "open", "playing", "home", "unlocked", "heat", "cool", "auto"]);
 function bookmarkSection(title) {
-  const visible = (snapshot.bookmarks ?? []).filter(bookmark => bookmark.kind === "website" && /^https?:\/\//i.test(bookmark.target));
+  const visible = (snapshot.bookmarks ?? []).filter(webBookmark);
   if (!visible.length) return null;
   const section = node("section", null, "home-section");
   const head = node("div", null, "home-section-head");
@@ -2062,11 +2111,18 @@ function bookmarkSection(title) {
 
 function bookmarkLink(bookmark, mixed = false) {
   const link = node("a", null, mixed ? "shortcut mixed-bookmark" : "bookmark-link");
-  link.href = bookmark.target;
-  link.target = "_blank";
-  link.rel = "noopener noreferrer";
+  const page = bookmark.kind === "page";
+  if (page) {
+    // A page of the app: open it here, like a tab.
+    link.href = notificationAppPath(bookmark.target) ?? "/";
+    link.dataset.route = "";
+  } else {
+    link.href = bookmark.target;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+  }
   const glyph = node("span", null, mixed ? "glyph" : "bookmark-glyph");
-  glyph.append(icon("external"));
+  glyph.append(icon(page ? pageIcon(bookmark.target) : "external"));
   link.append(glyph, node("span", bookmark.title, mixed ? "title" : null));
   return link;
 }
@@ -2101,7 +2157,7 @@ function mixedTileSection(group, title) {
   return section;
 }
 
-function editBookmark(bookmark, {onSave, onDelete}) {
+function editBookmark(bookmark, {onSave, onDelete, onLook, kind: startKind}) {
   const user = username;
   const dialog = node("dialog", null, "sheet");
   const form = node("form", null, "sheet-body");
@@ -2111,12 +2167,22 @@ function editBookmark(bookmark, {onSave, onDelete}) {
   name.value = bookmark?.title ?? "";
   name.maxLength = 80;
   name.required = true;
+  // A website, a page of the app, or (made on Android) an app.
+  let kind = bookmark?.kind ?? startKind ?? "website";
   const url = node("input");
   url.type = "url";
-  url.value = bookmark?.target ?? "";
+  url.value = bookmark?.kind === "website" ? bookmark.target : "";
   url.placeholder = "https://";
   url.maxLength = 4096;
-  url.required = true;
+  const page = node("input");
+  page.value = bookmark?.kind === "page" ? bookmark.target : "";
+  page.placeholder = "alles://tasks";
+  page.maxLength = 2000;
+  page.readOnly = true;
+  const choosePage = button("Choose Alles page", () => openPalette(link => {
+    page.value = link;
+    if (!name.value.trim()) name.value = link.replace(/^alles:\/\//, "");
+  }), "button", "search");
   const field = (label, input) => {
     const wrap = node("label", null, "field");
     wrap.append(node("span", label), input);
@@ -2136,12 +2202,40 @@ function editBookmark(bookmark, {onSave, onDelete}) {
   const error = node("p", null, "muted");
   error.setAttribute("role", "alert");
   error.hidden = true;
-  form.append(title, field("Name", name), field("URL", url), error, actions);
+  const kinds = node("div", null, "segmented bookmark-kinds");
+  kinds.setAttribute("role", "radiogroup");
+  kinds.setAttribute("aria-label", "Opens");
+  const urlField = field("URL", url);
+  const pageField = node("div", null, "notification-url");
+  pageField.append(field("Page", page), choosePage);
+  const appNote = node("p", `Opens ${bookmark?.target ?? "an app"} on Android.`, "muted");
+  const drawKinds = () => {
+    const options = [["website", "Website"], ["page", "Alles page"], ...(kind === "androidApp" ? [["androidApp", "App"]] : [])];
+    kinds.replaceChildren(...options.map(([id, label]) => {
+      const choice = node("button", label, "segment");
+      choice.type = "button";
+      choice.setAttribute("role", "radio");
+      choice.setAttribute("aria-checked", String(kind === id));
+      choice.onclick = () => { kind = id; drawKinds(); };
+      return choice;
+    }));
+    urlField.hidden = kind !== "website";
+    url.required = kind === "website";
+    pageField.hidden = kind !== "page";
+    appNote.hidden = kind !== "androidApp";
+  };
+  drawKinds();
+  if (bookmark && onLook) {
+    actions.prepend(button("Icon and color", () => { dialog.close(); onLook(); }, "button ghost", "mdi:palette"));
+  }
+  form.append(title, field("Name", name), kinds, urlField, pageField, appNote, error, actions);
   dialog.append(form);
   dialog.addEventListener("close", () => dialog.remove(), {once: true});
   form.onsubmit = event => {
     event.preventDefault();
-    const next = {id: bookmark?.id ?? crypto.randomUUID(), title: name.value.trim(), kind: "website", target: url.value.trim()};
+    const target = kind === "website" ? url.value.trim() : kind === "page" ? page.value.trim() : bookmark.target;
+    if (kind === "page" && !target) { error.textContent = "Choose an Alles page."; error.hidden = false; return; }
+    const next = {id: bookmark?.id ?? crypto.randomUUID(), title: name.value.trim(), kind, target};
     if (username !== user || !canWrite("home")) { dialog.close(); return; }
     error.hidden = true;
     save.disabled = true;
@@ -2160,7 +2254,7 @@ const dashboardLabels = {
   shortcuts: "Home Assistant tiles",
 };
 
-const overviewLabels = {announcements: "Announcements", nextUp: "Next up", weather: "Weather", tasks: "Tasks", peopleAtHome: "People at home", overdue: "Overdue tasks", groceries: "Groceries", haSearch: "Search Home Assistant"};
+const overviewLabels = {announcements: "Announcements", resume: "Resume watching", nextUp: "Next up", weather: "Weather", tasks: "Tasks", peopleAtHome: "People at home", overdue: "Overdue tasks", groceries: "Groceries", haSearch: "Search Home Assistant"};
 
 function overviewCards() {
   return snapshot.overviewCards ?? ["weather", "tasks", "peopleAtHome"].map(section => ({section, visible: true}));
@@ -3012,7 +3106,7 @@ function openHomeCard(card, section) {
     render();
     return;
   }
-  if (customizable(card)) {
+  if (customizable(card) && card.kind !== "bookmark") {
     if (canWrite("home")) homeCardLookDialog(card, section);
     return;
   }
@@ -3029,6 +3123,7 @@ function openHomeCard(card, section) {
   };
   if (card.kind === "bookmark") {
     editBookmark(item, {
+      onLook: () => homeCardLookDialog(card, section),
       onSave: next => persistHome(edit, {bookmarks: snapshot.bookmarks.map(entry => entry.id === next.id ? next : entry)}),
       onDelete: () => {
         dropCard();
@@ -3080,7 +3175,7 @@ function homeAddSheet(section) {
     render();
   };
   const kindLabel = {overview: "Overview", bookmark: "Bookmark", shortcut: "Home Assistant", person: "Person", highlight: "Highlight", sensor: "Sensor"};
-  const kindIcon = card => card.kind === "overview" ? {announcements: "mdi:bullhorn", briefing: "sun", nextUp: "check", weather: "sun", tasks: "tasks", peopleAtHome: "home", overdue: "alert", groceries: "cart", haSearch: "search"}[card.id]
+  const kindIcon = card => card.kind === "overview" ? {announcements: "mdi:bullhorn", resume: "play", briefing: "sun", nextUp: "check", weather: "sun", tasks: "tasks", peopleAtHome: "home", overdue: "alert", groceries: "cart", haSearch: "search"}[card.id]
     : card.kind === "bookmark" ? "external" : card.kind === "person" ? "users"
     : card.kind === "highlight" ? homeHighlight(card.id)?.icon || "bolt"
     : card.kind === "sensor" ? sensorIcon(homeSensor(card.id)) : dashboardItemData(card)?.icon ?? "bulb";
@@ -3112,6 +3207,19 @@ function homeAddSheet(section) {
     });
     bookmark.disabled = (snapshot.bookmarks?.length ?? 0) >= 100;
     create.append(bookmark);
+    // A tile that opens a page or dialog of Alles (Tasks, a chat, a TV item...).
+    const pageRow = addRow("mdi:compass-outline", "sky", "New page", "Opens a page of Alles", () => {
+      dialog.close();
+      editBookmark(null, {kind: "page", onSave: next => {
+        section.cards.push({kind: "bookmark", id: next.id, visible: true});
+        return persistHome(edit, {bookmarks: [...(snapshot.bookmarks ?? []), next]}).catch(error => {
+          section.cards = section.cards.filter(card => card.id !== next.id || card.kind !== "bookmark");
+          throw error;
+        });
+      }});
+    });
+    pageRow.disabled = bookmark.disabled;
+    create.append(pageRow);
     if (snapshot.user.connectors.homeAssistant) {
       const tile = addRow("si:homeassistant", "ha", "New Home Assistant tile", "A light, switch, scene or script", () => {
         dialog.close();

@@ -1674,3 +1674,24 @@ svg.icon.mdi { fill: currentColor; stroke: none; }
 .announcement-levels .segment svg.icon { width: 1rem; height: 1rem; }
 .announcement-levels .segment[aria-checked="true"] { background: var(--level); color: var(--ink); }
 .field-label { font-weight: 600; font-size: .9rem; }
+
+/* Next up in the user's own color (and icon before its label). */
+.next-up-tile[data-slot]:not(.is-caught-up) { background: var(--slot-color); }
+.next-up-tile[data-slot="surface"]:not(.is-caught-up) { color: var(--text); }
+.next-up-label svg.icon { width: 1rem; height: 1rem; margin-right: .35rem; vertical-align: -.15rem; }
+
+/* Resume watching: the still behind, the title over it, a play button and the progress. */
+.resume-tile { position: relative; display: flex; align-items: flex-end; gap: .75rem; width: 100%; min-height: 100%; padding: 1rem; border: 0; border-radius: var(--radius-l); overflow: hidden; background: var(--surface); color: var(--text); text-align: left; cursor: pointer; isolation: isolate; }
+.resume-tile > svg.icon { color: var(--sky); }
+.resume-art { position: absolute; inset: 0; z-index: -2; }
+.resume-art img { width: 100%; height: 100%; object-fit: cover; }
+.resume-art svg.icon { display: none; }
+.resume-tile:has(.resume-art img)::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(to top, rgb(0 0 0 / .85), rgb(0 0 0 / .15)); }
+.resume-tile:has(.resume-art img) { color: #fff; }
+.resume-text { flex: 1; min-width: 0; display: grid; gap: .1rem; }
+.resume-label { font-size: .78rem; font-weight: 600; opacity: .75; }
+.resume-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1.05rem; }
+.resume-subtitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .85rem; opacity: .8; }
+.resume-play { display: grid; place-items: center; flex: none; width: 2.75rem; height: 2.75rem; border-radius: 50%; background: var(--lime); color: var(--ink); }
+.resume-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgb(255 255 255 / .2); }
+.resume-progress::after { content: ""; position: absolute; inset: 0 auto 0 0; width: calc(var(--progress) * 100%); background: var(--lime); }

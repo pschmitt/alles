@@ -127,7 +127,8 @@ out; like the accent, an update without it keeps it.
 
 A profile’s `bookmarks` is an ordered list of `{id, title, kind, target}`.
 `website` targets are HTTP or HTTPS URLs. `androidApp` targets are Android
-package names. A profile update replaces the list in one write and respects
+package names. `page` targets are `alles://` links to a page or dialog of the
+app. A profile update replaces the list in one write and respects
 the profile’s Home access level.
 
 ## Admin and Ask a phone

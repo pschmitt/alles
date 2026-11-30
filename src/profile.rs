@@ -274,6 +274,7 @@ impl HomeLayoutCard {
                         | "groceries"
                         | "haSearch"
                         | "announcements"
+                        | "resume"
                 )
             }
             // People and highlights come from the server config, which can
@@ -460,6 +461,8 @@ pub struct Bookmark {
 pub enum BookmarkKind {
     Website,
     AndroidApp,
+    /// A page or dialog of the app itself (`alles://tasks`, `alles://tv/items/…`).
+    Page,
 }
 
 /// A Home tile. Same shape as a TOML shortcut, minus the `users` filter.
@@ -1083,6 +1086,14 @@ fn validate_bookmarks(bookmarks: &mut [Bookmark]) -> ApiResult<()> {
                 if target.len() > 255 || !target.contains('.') || !target.split('.').all(valid_part)
                 {
                     return Err(ApiError::BadRequest("Invalid Android app package.".into()));
+                }
+                target.to_owned()
+            }
+            BookmarkKind::Page => {
+                if !target.starts_with("alles://") || !crate::push::valid_notification_url(target) {
+                    return Err(ApiError::BadRequest(
+                        "Choose an Alles page (alles://...).".into(),
+                    ));
                 }
                 target.to_owned()
             }

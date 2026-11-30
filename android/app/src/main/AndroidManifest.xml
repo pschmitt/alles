@@ -84,6 +84,11 @@
                 <data android:scheme="alles" android:host="tasks" />
                 <data android:scheme="alles" android:host="home" />
                 <data android:scheme="alles" android:host="tv" />
+                <data android:scheme="alles" android:host="today" />
+                <data android:scheme="alles" android:host="admin" />
+                <data android:scheme="alles" android:host="settings" />
+                <data android:scheme="alles" android:host="location" />
+                <data android:scheme="alles" android:host="update" />
             </intent-filter>
         </activity>
 

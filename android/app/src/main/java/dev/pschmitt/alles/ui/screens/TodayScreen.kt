@@ -32,9 +32,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AcUnit
-import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckBox
@@ -98,6 +96,8 @@ import dev.pschmitt.alles.net.Snapshot
 import dev.pschmitt.alles.net.Tile
 import dev.pschmitt.alles.net.TileSize
 import dev.pschmitt.alles.net.TodaySection
+import dev.pschmitt.alles.net.TvItem
+import dev.pschmitt.alles.net.TvOverview
 import dev.pschmitt.alles.net.WeatherDetail
 import dev.pschmitt.alles.net.canWrite
 import dev.pschmitt.alles.net.dashboardItemOrder
@@ -110,12 +110,14 @@ import dev.pschmitt.alles.ui.components.CloseButton
 import dev.pschmitt.alles.ui.components.FoldChevron
 import dev.pschmitt.alles.ui.components.ItemMenu
 import dev.pschmitt.alles.ui.components.MenuEntry
+import dev.pschmitt.alles.ui.components.ResumeTile
 import dev.pschmitt.alles.ui.components.SectionFolds
 import dev.pschmitt.alles.ui.components.SectionLabel
 import dev.pschmitt.alles.ui.components.SyncPill
 import dev.pschmitt.alles.ui.components.TileEditorSheet
 import dev.pschmitt.alles.ui.components.iconFor
 import dev.pschmitt.alles.ui.components.pressable
+import dev.pschmitt.alles.ui.player.PlayerActivity
 import dev.pschmitt.alles.ui.theme.Alles
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -133,6 +135,9 @@ fun TodayScreen(
     pendingHome: List<HomeLayoutSection>? = null,
     onQueueHomeLayout: (List<HomeLayoutSection>) -> Unit = {},
     onHomeLayoutSaved: () -> Unit = {},
+    /** The TV overview (what Jellyfin would resume), and fetching it anew. */
+    tv: TvOverview? = null,
+    onRefreshTv: suspend () -> Boolean = { false },
     onShortcut: (String) -> Unit,
     onTileControl: (String, String, String, Int?) -> Unit,
     onEntityControl: (String, String, Int?) -> Unit,
@@ -140,6 +145,7 @@ fun TodayScreen(
     onSignOut: () -> Unit,
     impersonating: Boolean = false,
     onOpenTasks: () -> Unit,
+    onOpenTv: () -> Unit = {},
     onSettings: () -> Unit,
     onSearch: () -> Unit,
     onMessage: (String) -> Unit,
@@ -155,6 +161,16 @@ fun TodayScreen(
     var showingWeather by remember { mutableStateOf(false) }
     if (showingWeather) {
         WeatherSheet(api, snapshot?.briefing?.weather, state.online) { showingWeather = false }
+    }
+    // The Resume watching tile: fetch what Jellyfin would resume when it is on Home.
+    val resumePlaced =
+        snapshot?.homeLayout.orEmpty().any { section ->
+            section.cards.any {
+                it.visible && it.kind == HomeCardKind.Overview && it.id == OverviewCard.Resume.id
+            }
+        }
+    LaunchedEffect(resumePlaced, state.online) {
+        if (resumePlaced && state.online) onRefreshTv()
     }
     var showingAnnouncements by remember(username) { mutableStateOf(false) }
     // Dismissed here, before the server's next snapshot says so.
@@ -355,6 +371,7 @@ fun TodayScreen(
                     OverviewCard.Groceries -> snap.groceries != null
                     OverviewCard.HaSearch -> hasTiles
                     OverviewCard.Announcements -> snap.announcements.isNotEmpty()
+                    OverviewCard.Resume -> snap.tabInfo("tv") != null
                     null -> false
                 }
             HomeCardKind.Person -> snap.briefing.people.any { it.entityId == card.id }
@@ -383,7 +400,7 @@ fun TodayScreen(
                 app =
                     snap.bookmarks
                         .find { it.id == card.id && it.kind == BookmarkKind.AndroidApp }
-                        ?.takeIf { card.kind == HomeCardKind.Bookmark }
+                        ?.takeIf { card.kind == HomeCardKind.Bookmark && card.icon == null }
                         ?.target,
                 slot = if (shortcut?.isOn == true) "lime" else cardSlot,
                 filled = card.kind == HomeCardKind.Shortcut || card.kind == HomeCardKind.Bookmark,
@@ -434,6 +451,23 @@ fun TodayScreen(
                                 onOpenHomeSearch = { if (live) searchingHome = true },
                                 announcements = announcements,
                                 onOpenAnnouncements = { if (live) showingAnnouncements = true },
+                                resume = tv?.watching?.resume?.firstOrNull(),
+                                onResume = { item ->
+                                    if (live) {
+                                        if (!state.online) onMessage("Playing needs a connection.")
+                                        else
+                                            context.startActivity(
+                                                PlayerActivity.intent(
+                                                    context,
+                                                    item.id,
+                                                    item.title,
+                                                    item.subtitle,
+                                                    item.url,
+                                                )
+                                            )
+                                    }
+                                },
+                                onOpenTv = if (live) onOpenTv else ({}),
                                 onEditCard =
                                     if (live && canManageHome && state.online) ({ customize(card) })
                                     else null,
@@ -469,23 +503,28 @@ fun TodayScreen(
                     snap.bookmarks
                         .find { it.id == card.id }
                         ?.let { bookmark ->
-                            val glyph =
-                                if (bookmark.kind == BookmarkKind.AndroidApp) Icons.Rounded.Apps
-                                else Icons.AutoMirrored.Rounded.OpenInNew
+                            // The user's own label, icon and color, where set.
+                            val look = card.look
+                            val glyph = look?.icon?.let(::iconFor) ?: bookmarkGlyph(bookmark)
                             DashboardTile(
-                                title = bookmark.title,
+                                title = look?.title ?: bookmark.title,
                                 subtitle = null,
                                 glyph = glyph,
-                                slot = "sky",
+                                slot = look?.color ?: "sky",
                                 wide = false,
                                 menu = emptyList(),
                                 onClick = {
                                     if (live) openBookmark(context, bookmark, onMessage)
                                 },
                                 compact = compact,
-                                // An app bookmark shows the app's own icon.
+                                // An app bookmark shows the app's own icon, unless the user
+                                // picked one.
                                 leading =
-                                    if (bookmark.kind != BookmarkKind.AndroidApp) null
+                                    if (
+                                        bookmark.kind != BookmarkKind.AndroidApp ||
+                                            look?.icon != null
+                                    )
+                                        null
                                     else {
                                         {
                                             val size = if (compact) 28.dp else 36.dp
@@ -690,6 +729,7 @@ fun TodayScreen(
                     OverviewCard.HaSearch -> false
                     // Shown at the top instead.
                     OverviewCard.Announcements -> false
+                    OverviewCard.Resume -> false
                 }
             val cards =
                 layout.cards
@@ -1068,12 +1108,33 @@ private fun NextUpTile(
     /** Nothing due: a calm "All caught up", the check is a mark and a tap opens Tasks. */
     caughtUp: Boolean = false,
 ) {
-    val fill = if (caughtUp) Alles.Surface else Alles.Lime
-    val ink = if (caughtUp) Alles.Text else Alles.Ink
+    // The user's own color, label and icon, where set.
+    val look = LocalCardLook.current
+    val color = look?.color?.takeIf { !caughtUp }
+    val fill = color?.let(Alles::slot) ?: if (caughtUp) Alles.Surface else Alles.Lime
+    val ink = color?.let(Alles::onSlot) ?: if (caughtUp) Alles.Text else Alles.Ink
+    val word = look?.title ?: "Next up"
+    val mark = look?.icon?.let(::iconFor)
     val shape = RoundedCornerShape(if (compact) 22.dp else 32.dp)
     // A tap opens the task's details, as in Tasks; the check completes it.
     val open = Modifier.pressable(onClick = onOpen, label = "Open $content")
-    val label = if (time != null) "Next up at $time" else "Next up"
+    val label = if (time != null) "$word at $time" else word
+    // The label, with the user's icon before it where set.
+    val labelRow: @Composable (Modifier) -> Unit = { rowModifier ->
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = rowModifier) {
+            mark?.let {
+                Icon(it, null, tint = ink.copy(alpha = 0.8f), modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+            }
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium,
+                color = ink.copy(alpha = 0.7f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
     val check: @Composable (androidx.compose.ui.unit.Dp) -> Unit = { size ->
         Box(
             contentAlignment = Alignment.Center,
@@ -1114,7 +1175,7 @@ private fun NextUpTile(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        if (wide) label else time ?: "Next up",
+                        if (wide) label else time ?: word,
                         style = MaterialTheme.typography.labelSmall,
                         color = ink.copy(alpha = 0.7f),
                         maxLines = 1,
@@ -1125,14 +1186,7 @@ private fun NextUpTile(
             }
         !wide ->
             Box(modifier.fillMaxHeight().clip(shape).then(open).background(fill).padding(14.dp)) {
-                Text(
-                    label,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = ink.copy(alpha = 0.7f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.align(Alignment.TopStart).padding(end = 44.dp),
-                )
+                labelRow(Modifier.align(Alignment.TopStart).padding(end = 44.dp))
                 Box(Modifier.align(Alignment.TopEnd)) { check(40.dp) }
                 Text(
                     content,
@@ -1155,11 +1209,7 @@ private fun NextUpTile(
                         .padding(start = 18.dp, end = 12.dp, top = 12.dp, bottom = 14.dp),
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text(
-                        label,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = ink.copy(alpha = 0.7f),
-                    )
+                    labelRow(Modifier)
                     Text(
                         content,
                         style = MaterialTheme.typography.titleLarge,
@@ -1188,6 +1238,9 @@ private fun Tiles(
     onOpenTask: (String) -> Unit = {},
     announcements: List<Announcement> = emptyList(),
     onOpenAnnouncements: () -> Unit = {},
+    resume: TvItem? = null,
+    onResume: (TvItem) -> Unit = {},
+    onOpenTv: () -> Unit = {},
     /** The tile menu's Edit (into edit mode on this tile); null hides it. */
     onEditCard: (() -> Unit)? = null,
 ) {
@@ -1286,6 +1339,14 @@ private fun Tiles(
                                 .pressable(onClick = onOpenTasks, label = "Open tasks"),
                     )
                 }
+                OverviewCard.Resume ->
+                    ResumeTile(
+                        resume,
+                        compact = compact,
+                        modifier = Modifier.weight(1f),
+                        onPlay = onResume,
+                        onOpenTv = onOpenTv,
+                    )
                 OverviewCard.Announcements ->
                     AnnouncementTile(
                         announcements,

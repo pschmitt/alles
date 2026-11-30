@@ -29,7 +29,9 @@ when the network returns.
   for supported [light and cover controls](docs/web.md#home-assistant-tile-controls).
 - **Bookmarks**: open websites and Android apps from Home, with the same
   bookmarks and order across devices; app tiles show the app's own icon, and
-  the app picker searches installed apps. [Web and admin](docs/web.md#bookmarks)
+  the app picker searches installed apps. Page tiles open any page or dialog
+  of Alles, Resume watching plays on the last Jellyfin movie or episode, and
+  every tile takes its own icon and color. [Web and admin](docs/web.md#bookmarks)
 - **Tasks**: today's and overdue Todoist tasks, plus a shared Groceries
   checklist with sortable Todoist sections, suggestions from grocery history, and optional grocery-only access. The Tasks view lets you reorder and hide its sections. [Server](docs/server.md#shared-groceries)
 - **Chat with Hermes**: share, preview, and download original files up to 100 MiB.
