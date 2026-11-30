@@ -4,4 +4,6 @@
     <string name="tile_label">alles</string>
     <string name="channel_notifications">Notifications</string>
     <string name="channel_notifications_description">Messages from Hermes and your home</string>
+    <string name="channel_downloads">Downloads</string>
+    <string name="channel_downloads_description">Progress of movies and scenes saved for offline playback</string>
 </resources>

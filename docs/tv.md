@@ -36,9 +36,14 @@ A show lists its episodes with thumbnails, individual play buttons, and links
 to episode details. The poster on the TV tab starts playback.
 
 **Download** on a movie or episode saves the original Jellyfin file when the
-user's Jellyfin policy permits it. The browser handles the file on web, and
-Android saves it to the system Downloads folder. Alles issues an expiring
-link for that file and checks that the issuing session is still valid.
+user's Jellyfin policy permits it. Alles issues an expiring link for that file
+and checks that the issuing session is still valid. The browser handles the
+file on web. Android downloads it in the background with a progress
+notification (size, speed and **Cancel**), keeps going when the app is closed,
+and shows the same progress on the info page. A dropped connection resumes
+where it stopped, a few times on its own; if it still fails, the notification
+and the info page say why and offer **Retry**. Stash scenes download the same
+way.
 
 Select a Transmission download for transfer rates, progress, errors, and
 its file list. TV write access enables Pause or Resume and removal, with

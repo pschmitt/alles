@@ -63,7 +63,8 @@ when the network returns.
 - **TV**: play and download Jellyfin movies and episodes, browse episode
   thumbnails in show details, manage Transmission downloads, remove eligible
   Seerr requests from their details, and see what Sonarr and Radarr expect next.
-  Android keeps originals in app storage for offline playback.
+  Android downloads originals in the background, with a progress notification
+  and resume, and keeps them in app storage for offline playback.
   [TV](docs/tv.md)
 - **Private Stash library**. Search, preview, play, and download scenes in a separate tab.
   Android can require biometrics for Stash and Admin. [Stash](docs/stash.md)

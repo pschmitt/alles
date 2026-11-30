@@ -46,7 +46,9 @@ import dev.pschmitt.alles.net.StashResults
 import dev.pschmitt.alles.net.StashScene
 import dev.pschmitt.alles.ui.components.Artwork
 import dev.pschmitt.alles.ui.components.CloseButton
+import dev.pschmitt.alles.ui.components.DownloadProgress
 import dev.pschmitt.alles.ui.components.SectionLabel
+import dev.pschmitt.alles.ui.components.downloadLabel
 import dev.pschmitt.alles.ui.player.PlayerActivity
 import kotlinx.coroutines.CancellationException
 
@@ -255,16 +257,13 @@ fun StashScreen(
                                     repository.api.stashDownload(scene.id)
                                 }
                             },
-                            enabled = online && state != MediaDownloads.Status.Downloading,
+                            enabled = online && state !is MediaDownloads.Status.Downloading,
                         ) {
-                            Text(
-                                if (state == MediaDownloads.Status.Downloading) "Downloading…"
-                                else "Download"
-                            )
+                            Text(downloadLabel(state))
                         }
                     }
                     if (deletionFailed) Text("Couldn't delete the download.")
-                    if (state is MediaDownloads.Status.Failed) Text(state.message)
+                    DownloadProgress(state, onCancel = { downloads.cancel(key) })
                 }
             },
             confirmButton = {

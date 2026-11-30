@@ -75,6 +75,7 @@ import dev.pschmitt.alles.AllesApplication
 import dev.pschmitt.alles.data.AppState
 import dev.pschmitt.alles.data.MediaDownloads
 import dev.pschmitt.alles.data.Repository
+import dev.pschmitt.alles.data.formatBytes
 import dev.pschmitt.alles.net.ApiException
 import dev.pschmitt.alles.net.ProfileUpdate
 import dev.pschmitt.alles.net.TvDownload
@@ -90,8 +91,10 @@ import dev.pschmitt.alles.net.readOnlyText
 import dev.pschmitt.alles.ui.components.Artwork
 import dev.pschmitt.alles.ui.components.CloseButton
 import dev.pschmitt.alles.ui.components.Divider
+import dev.pschmitt.alles.ui.components.DownloadProgress
 import dev.pschmitt.alles.ui.components.ItemMenu
 import dev.pschmitt.alles.ui.components.MenuEntry
+import dev.pschmitt.alles.ui.components.downloadLabel
 import dev.pschmitt.alles.ui.components.pressable
 import dev.pschmitt.alles.ui.player.PlayerActivity
 import dev.pschmitt.alles.ui.theme.Alles
@@ -139,17 +142,7 @@ private val downloadLabels =
         "seeding" to "Seeding",
     )
 
-private fun bytes(value: Long): String {
-    val units = listOf("B", "KB", "MB", "GB", "TB")
-    var size = value.toDouble()
-    var unit = 0
-    while (size >= 1000 && unit < units.lastIndex) {
-        size /= 1000
-        unit += 1
-    }
-    val text = if (size >= 100 || unit == 0) Math.round(size).toString() else "%.1f".format(size)
-    return "$text ${units[unit]}"
-}
+private fun bytes(value: Long): String = formatBytes(value)
 
 private fun duration(seconds: Long): String {
     if (seconds < 60) return "under a minute"
@@ -864,13 +857,9 @@ private fun TvDetailsScreen(
                                     }
                                 },
                                 enabled =
-                                    online && downloadStatus != MediaDownloads.Status.Downloading,
+                                    online && downloadStatus !is MediaDownloads.Status.Downloading,
                             ) {
-                                Text(
-                                    if (downloadStatus == MediaDownloads.Status.Downloading)
-                                        "Downloading…"
-                                    else "Download"
-                                )
+                                Text(downloadLabel(downloadStatus))
                             }
                         }
                         OutlinedButton(onClick = { openUrl(context, item.url) }) {
@@ -879,8 +868,12 @@ private fun TvDetailsScreen(
                     }
                 }
                 item {
-                    if (downloadStatus is MediaDownloads.Status.Failed)
-                        Muted(downloadStatus.message)
+                    if (key != null)
+                        DownloadProgress(
+                            downloadStatus,
+                            onCancel = { downloads.cancel(key) },
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
                     TvFacts(
                         (if (item.kind == "episode") "Episode" else "Year") to item.subtitle,
                         "Runtime" to data.runtimeMinutes?.takeIf { it > 0 }?.let { "$it min" },

@@ -71,6 +71,14 @@ class AllesApplication : Application() {
                 )
                 .apply { description = getString(R.string.channel_notifications_description) }
         )
+        manager.createNotificationChannel(
+            NotificationChannel(
+                    dev.pschmitt.alles.data.DownloadNotifications.CHANNEL,
+                    getString(R.string.channel_downloads),
+                    NotificationManager.IMPORTANCE_LOW,
+                )
+                .apply { description = getString(R.string.channel_downloads_description) }
+        )
     }
 
     companion object {
