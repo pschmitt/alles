@@ -115,9 +115,10 @@ function icon(name) {
 /* Material Design Icons by name (`mdi:lightbulb`), as Home Assistant uses them:
    loaded in batches and kept for the session and the next ones. */
 const mdiPaths = new Map((() => {
-  try { return Object.entries(JSON.parse(localStorage.getItem("alles.mdi") ?? "{}")); } catch { return []; }
+  try { return Object.entries(JSON.parse(localStorage.getItem("alles.mdi2") ?? "{}")); } catch { return []; }
 })());
 const mdiWanted = new Set();
+const mdiVersion = "7.4.47-2";
 let mdiTimer;
 function loadMdi(name) {
   mdiWanted.add(name);
@@ -126,9 +127,10 @@ function loadMdi(name) {
     const names = [...mdiWanted].slice(0, 200);
     names.forEach(n => mdiWanted.delete(n));
     try {
-      const found = await (await fetch(`/api/v1/icons/mdi?names=${encodeURIComponent(names.join(","))}`)).json();
+      // `v` names the icon set: a new one must not hit week-old cached answers.
+      const found = await (await fetch(`/api/v1/icons/mdi?v=${mdiVersion}&names=${encodeURIComponent(names.join(","))}`)).json();
       for (const [key, d] of Object.entries(found)) mdiPaths.set(key, d);
-      try { localStorage.setItem("alles.mdi", JSON.stringify(Object.fromEntries([...mdiPaths].slice(-400)))); } catch { /* full or blocked */ }
+      try { localStorage.removeItem("alles.mdi"); localStorage.setItem("alles.mdi2", JSON.stringify(Object.fromEntries([...mdiPaths].slice(-400)))); } catch { /* full or blocked */ }
       for (const svg of document.querySelectorAll("svg[data-mdi]")) {
         const d = mdiPaths.get(svg.dataset.mdi);
         if (d) svg.querySelector("path")?.setAttribute("d", d);
