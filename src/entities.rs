@@ -204,9 +204,11 @@ async fn history(
     let ha = home_assistant(&state, &user).await?;
     let entity = ha.state(&id).await.ok_or(ApiError::NotFound)?;
     let hours = query.hours.unwrap_or(24).clamp(1, 24 * 7);
-    let since = jiff::Timestamp::now() - jiff::SignedDuration::from_hours(hours.into());
-    let start = since.to_string();
-    let (changes, logbook) = tokio::join!(ha.history(&id, &start), ha.logbook(&id, &start));
+    let now = jiff::Timestamp::now();
+    let since = now - jiff::SignedDuration::from_hours(hours.into());
+    let (start, end) = (since.to_string(), now.to_string());
+    let (changes, logbook) =
+        tokio::join!(ha.history(&id, &start, &end), ha.logbook(&id, &start, &end));
     let changes = changes.map_err(|e| ApiError::Upstream("home_assistant", e))?;
     let changes: Vec<StateChange> = changes.iter().filter_map(state_change).collect();
     let numeric = changes

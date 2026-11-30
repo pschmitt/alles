@@ -29,6 +29,10 @@ pub struct EntityState {
     /// The handful of attributes the app uses (temperature, brightness, ...).
     #[serde(default)]
     pub attributes: serde_json::Map<String, Value>,
+    /// Its icon as Home Assistant shows it (`mdi:lightbulb`): the one set
+    /// on the entity, else the default for its domain, device class and state.
+    #[serde(default)]
+    pub icon: Option<String>,
 }
 
 /// Attributes worth carrying to the app; the rest stays on the server.
@@ -48,6 +52,7 @@ const KEPT_ATTRIBUTES: &[&str] = &[
     "hvac_action",
     "forecast",
     "device_class",
+    "icon",
 ];
 
 impl EntityState {
@@ -69,14 +74,87 @@ impl EntityState {
                 }
             }
         }
+        let icon = text("icon")
+            .filter(|icon| crate::icons::path(icon).is_some())
+            .or_else(|| {
+                default_icon(&entity_id, text("device_class").as_deref(), &state)
+                    .map(|name| format!("mdi:{name}"))
+            });
         Some(Self {
             entity_id,
             state,
             friendly_name: text("friendly_name"),
             unit: text("unit_of_measurement"),
             attributes,
+            icon,
         })
     }
+}
+
+/// Home Assistant's default icon for an entity without one of its own,
+/// close to what its frontend shows.
+fn default_icon(entity_id: &str, device_class: Option<&str>, state: &str) -> Option<&'static str> {
+    let domain = entity_id.split_once('.')?.0;
+    let on = !matches!(
+        state,
+        "off" | "closed" | "locked" | "idle" | "standby" | "unavailable" | "unknown"
+    );
+    let pick = |yes, no| if on { yes } else { no };
+    Some(match (domain, device_class) {
+        ("light", _) => pick("lightbulb", "lightbulb-outline"),
+        ("switch", Some("outlet")) => pick("power-plug", "power-plug-off"),
+        ("switch", _) => pick("toggle-switch-variant", "toggle-switch-variant-off"),
+        ("input_boolean", _) => pick("toggle-switch", "toggle-switch-off"),
+        ("fan", _) => pick("fan", "fan-off"),
+        ("cover", Some("garage")) => pick("garage-open", "garage"),
+        ("cover", Some("blind" | "shade" | "shutter")) => pick("blinds-open", "blinds"),
+        ("cover", Some("curtain")) => pick("curtains", "curtains-closed"),
+        ("cover", Some("door")) => pick("door-open", "door-closed"),
+        ("cover", _) => pick("window-shutter-open", "window-shutter"),
+        ("lock", _) => pick("lock-open-variant", "lock"),
+        ("scene", _) => "palette",
+        ("script", _) => "script-text",
+        ("automation", _) => pick("robot", "robot-off"),
+        ("button" | "input_button", _) => "gesture-tap-button",
+        ("media_player", Some("tv")) => pick("television", "television-off"),
+        ("media_player", Some("speaker")) => pick("speaker", "speaker-off"),
+        ("media_player", _) => pick("cast-connected", "cast"),
+        ("vacuum", _) => "robot-vacuum",
+        ("climate", _) => "thermostat",
+        ("humidifier", _) => pick("air-humidifier", "air-humidifier-off"),
+        ("siren", _) => "bullhorn",
+        ("person", _) => "account",
+        ("weather", _) => "weather-partly-cloudy",
+        ("counter", _) => "counter",
+        ("input_number", _) => "ray-vertex",
+        ("binary_sensor", Some("door" | "garage_door" | "opening")) => {
+            pick("door-open", "door-closed")
+        }
+        ("binary_sensor", Some("window")) => pick("window-open", "window-closed"),
+        ("binary_sensor", Some("motion")) => pick("motion-sensor", "motion-sensor-off"),
+        ("binary_sensor", Some("occupancy" | "presence")) => pick("home", "home-outline"),
+        ("binary_sensor", Some("moisture")) => pick("water", "water-off"),
+        ("binary_sensor", Some("smoke")) => pick("smoke-detector-alert", "smoke-detector"),
+        ("binary_sensor", Some("connectivity")) => pick("check-network", "close-network"),
+        ("binary_sensor", Some("battery")) => pick("battery-alert", "battery"),
+        ("binary_sensor", Some("lock")) => pick("lock-open-variant", "lock"),
+        ("binary_sensor", _) => pick("checkbox-marked-circle", "radiobox-blank"),
+        ("sensor", Some("temperature")) => "thermometer",
+        ("sensor", Some("humidity")) => "water-percent",
+        ("sensor", Some("power")) => "flash",
+        ("sensor", Some("energy")) => "lightning-bolt",
+        ("sensor", Some("battery")) => "battery",
+        ("sensor", Some("illuminance")) => "brightness-5",
+        ("sensor", Some("pressure" | "atmospheric_pressure")) => "gauge",
+        ("sensor", Some("timestamp" | "date")) => "clock-outline",
+        ("sensor", Some("duration")) => "timer-outline",
+        ("sensor", Some("carbon_dioxide")) => "molecule-co2",
+        ("sensor", Some("voltage")) => "sine-wave",
+        ("sensor", Some("current")) => "current-ac",
+        ("sensor", Some("signal_strength")) => "wifi",
+        ("sensor", _) => "eye",
+        _ => return None,
+    })
 }
 
 #[derive(Serialize)]
@@ -484,15 +562,22 @@ impl HomeAssistant {
             .unwrap_or_default())
     }
 
-    /// An entity's state changes since `start` (`api/history/period`),
-    /// oldest first, without attributes.
-    pub async fn history(&self, entity_id: &str, start: &str) -> anyhow::Result<Vec<Value>> {
+    /// An entity's state changes between `start` and `end`
+    /// (`api/history/period`), oldest first, without attributes. Without an
+    /// end Home Assistant stops one day after the start.
+    pub async fn history(
+        &self,
+        entity_id: &str,
+        start: &str,
+        end: &str,
+    ) -> anyhow::Result<Vec<Value>> {
         if !valid_entity_id(entity_id) {
             bail!("invalid entity {entity_id}");
         }
         let mut url = self.base.join(&format!("api/history/period/{start}"))?;
         url.query_pairs_mut()
             .append_pair("filter_entity_id", entity_id)
+            .append_pair("end_time", end)
             .append_pair("minimal_response", "")
             .append_pair("no_attributes", "");
         let response: Vec<Vec<Value>> = self
@@ -508,13 +593,21 @@ impl HomeAssistant {
         Ok(response.into_iter().next().unwrap_or_default())
     }
 
-    /// What happened to an entity since `start` (`api/logbook`), oldest first.
-    pub async fn logbook(&self, entity_id: &str, start: &str) -> anyhow::Result<Vec<Value>> {
+    /// What happened to an entity between `start` and `end` (`api/logbook`),
+    /// oldest first; like the history it defaults to one day.
+    pub async fn logbook(
+        &self,
+        entity_id: &str,
+        start: &str,
+        end: &str,
+    ) -> anyhow::Result<Vec<Value>> {
         if !valid_entity_id(entity_id) {
             bail!("invalid entity {entity_id}");
         }
         let mut url = self.base.join(&format!("api/logbook/{start}"))?;
-        url.query_pairs_mut().append_pair("entity", entity_id);
+        url.query_pairs_mut()
+            .append_pair("entity", entity_id)
+            .append_pair("end_time", end);
         Ok(self
             .http
             .get(url)

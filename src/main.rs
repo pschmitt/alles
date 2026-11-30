@@ -21,6 +21,7 @@ mod diagnostics;
 mod entities;
 mod error;
 mod events;
+mod icons;
 mod profile;
 mod push;
 mod snapshot;
