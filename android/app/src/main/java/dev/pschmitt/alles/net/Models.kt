@@ -3,6 +3,8 @@ package dev.pschmitt.alles.net
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 // Wire models of alles-server's /api/v1. Unknown fields are ignored, so the
 // server can add fields without breaking installed apps.
@@ -57,6 +59,8 @@ data class Snapshot(
     val overviewCards: List<DashboardSection<OverviewCard>>? = null,
     val dashboardItems: List<DashboardItem>? = null,
     val homeLayout: List<HomeLayoutSection>? = null,
+    /** Live state of the sensor tiles' entities. */
+    val sensors: List<EntityState> = emptyList(),
     /** The tabs the user has; null from servers that predate access levels. */
     val tabs: List<TabInfo>? = null,
     val bookmarks: List<Bookmark> = emptyList(),
@@ -204,6 +208,7 @@ enum class OverviewCard(val id: String, val label: String) {
     @SerialName("peopleAtHome") PeopleAtHome("peopleAtHome", "People at home"),
     @SerialName("overdue") Overdue("overdue", "Overdue tasks"),
     @SerialName("groceries") Groceries("groceries", "Groceries"),
+    @SerialName("haSearch") HaSearch("haSearch", "Search Home Assistant"),
 }
 
 fun defaultOverviewCards() =
@@ -246,6 +251,8 @@ enum class HomeCardKind {
     @SerialName("overview") Overview,
     @SerialName("person") Person,
     @SerialName("highlight") Highlight,
+    /** Any Home Assistant sensor; it opens its history. */
+    @SerialName("sensor") Sensor,
 }
 
 @Serializable
@@ -450,7 +457,40 @@ data class EntityState(
     val state: String,
     val friendlyName: String? = null,
     val unit: String? = null,
+    val attributes: JsonObject? = null,
+) {
+    val deviceClass: String?
+        get() = (attributes?.get("device_class") as? JsonPrimitive)?.contentOrNull
+}
+
+/** An entity from the Home Assistant search, with what its dialog can do. */
+@Serializable
+data class EntityView(
+    val entityId: String,
+    val name: String,
+    val domain: String,
+    val state: String,
+    val unit: String? = null,
+    val deviceClass: String? = null,
+    val toggle: Boolean = false,
+    val on: Boolean = false,
+    val controls: List<TileControl> = emptyList(),
 )
+
+/** A sensor's graph and what happened to it. */
+@Serializable
+data class EntityHistory(
+    val entity: EntityView,
+    val since: Long,
+    /** `[ms, value]` for numeric states. */
+    val points: List<List<Double>> = emptyList(),
+    val states: List<StateChange> = emptyList(),
+    val activity: List<EntityActivity> = emptyList(),
+)
+
+@Serializable data class StateChange(val at: Long, val state: String)
+
+@Serializable data class EntityActivity(val at: Long, val message: String)
 
 @Serializable
 data class Task(

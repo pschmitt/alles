@@ -587,6 +587,11 @@ private fun Main(
                                 }
                             }
                         },
+                        onEntityControl = { entityId, control, value ->
+                            if (!denied("home")) {
+                                scope.launch { repository.controlEntity(entityId, control, value) }
+                            }
+                        },
                         onCompleteTask = closeTask,
                         onSignOut = onEndSession,
                         impersonating = repository.impersonating,

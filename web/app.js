@@ -331,7 +331,7 @@ window.addEventListener("storage", event => {
 });
 enableCrashReports();
 
-const actionTabs = {tile_control: "home",run_shortcut: "home", home_toggle: "home", task_close: "tasks", task_reopen: "tasks", task_add: "tasks", grocery_place: "tasks"};
+const actionTabs = {tile_control: "home", entity_control: "home", run_shortcut: "home", home_toggle: "home", task_close: "tasks", task_reopen: "tasks", task_add: "tasks", grocery_place: "tasks"};
 const conversationPath = /^\/chat\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i;
 const managePath = /^\/manage\/([^/]+)$/;
 const taskPath = /^\/tasks\/([A-Za-z0-9]{1,64})$/;
@@ -1063,6 +1063,17 @@ function overviewTile(section, queued) {
     });
     return result;
   }
+  if (section === "haSearch" && user.connectors.homeAssistant && tabInfo("home")) {
+    const result = node("button", null, "tile ha-search-tile");
+    result.type = "button";
+    result.dataset.slot = "sky";
+    const text = node("div");
+    text.append(node("div", "Search", "tile-value"), node("div", "Home Assistant", "tile-label"));
+    result.append(icon("search"), text);
+    result.setAttribute("aria-label", "Search Home Assistant");
+    result.onclick = () => haSearchDialog();
+    return result;
+  }
   if (section === "tasks" && user.connectors.todoist) {
     const open = tasks.filter(task => !queued.has(task.id));
     const overdue = open.filter(isOverdue).length;
@@ -1118,6 +1129,276 @@ function weatherIcon(condition = "") {
   if (/snow|hail/i.test(condition)) return "snow";
   if (/lightning|thunder/i.test(condition)) return "bolt";
   return "cloud";
+}
+
+/* ---------- Home Assistant: search, entity dialog, sensors ---------- */
+
+const homeSensor = id => snapshot.sensors?.find(entity => entity.entityId === id);
+const sensorName = entity => entity?.friendlyName || entity?.name;
+
+/** An entity's glyph from its domain and device class. */
+function sensorIcon(entity) {
+  const kind = entity?.attributes?.device_class ?? entity?.deviceClass;
+  const domain = (entity?.entityId ?? "").split(".")[0];
+  return {temperature: "thermometer", humidity: "cloud", power: "bolt", energy: "bolt", battery: "bolt",
+    illuminance: "sun", door: "lock", window: "home", lock: "lock", motion: "users", occupancy: "users",
+    presence: "users", moisture: "cloud", timestamp: "clock", duration: "clock"}[kind]
+    ?? {light: "bulb", switch: "bolt", fan: "repeat", cover: "expand", lock: "lock", scene: "sparkle", script: "play",
+      button: "play", input_button: "play", input_boolean: "bolt", automation: "repeat", media_player: "music",
+      vacuum: "home", climate: "thermometer", humidifier: "cloud", siren: "bell", binary_sensor: "eye",
+      counter: "bolt", input_number: "bolt"}[domain] ?? "bolt";
+}
+
+/** On and off as a binary sensor of that device class says it. */
+const binaryWords = {door: ["Open", "Closed"], garage_door: ["Open", "Closed"], window: ["Open", "Closed"], opening: ["Open", "Closed"],
+  motion: ["Detected", "Clear"], occupancy: ["Detected", "Clear"], presence: ["Home", "Away"], moisture: ["Wet", "Dry"],
+  lock: ["Unlocked", "Locked"], battery: ["Low", "Normal"], problem: ["Problem", "OK"], smoke: ["Smoke", "Clear"],
+  connectivity: ["Connected", "Disconnected"], plug: ["Plugged in", "Unplugged"], running: ["Running", "Not running"]};
+
+/** A reading as people say it: numbers rounded, units attached. */
+function sensorValue(state, unit, entity) {
+  if (state == null || state === "unavailable" || state === "unknown") return "—";
+  if ((entity?.entityId ?? "").startsWith("binary_sensor.") && (state === "on" || state === "off")) {
+    const words = binaryWords[entity.attributes?.device_class ?? entity.deviceClass] ?? ["On", "Off"];
+    return words[state === "on" ? 0 : 1];
+  }
+  const number = Number(state);
+  const text = state !== "" && Number.isFinite(number)
+    ? number.toLocaleString(undefined, {maximumFractionDigits: Math.abs(number) >= 100 ? 0 : 1})
+    : state.replaceAll("_", " ");
+  return unit ? `${text}${unit === "%" || unit.startsWith("°") ? "" : " "}${unit}` : text;
+}
+
+function sensorTile(entity) {
+  const element = node("button", null, "shortcut highlight-tile sensor-tile");
+  element.type = "button";
+  element.dataset.slot = "sun";
+  const glyph = node("span", null, "glyph");
+  glyph.append(icon(sensorIcon(entity)));
+  const value = sensorValue(entity.state, entity.unit, entity);
+  const text = node("span");
+  text.append(node("span", value, "title"), node("span", sensorName(entity) ?? entity.entityId, "subtitle"));
+  element.append(glyph, text);
+  element.setAttribute("aria-label", `${sensorName(entity) ?? entity.entityId}: ${value}. Open its history`);
+  element.onclick = () => sensorDialog(entity.entityId);
+  return element;
+}
+
+/** A dialog with a search field over `/ha/entities`; `pick` gets the entity. */
+function entitySearchDialog({title, placeholder, kind, exclude = new Set(), pick, className}) {
+  const dialog = node("dialog", null, `sheet entity-search ${className ?? ""}`);
+  dialog.setAttribute("aria-label", title);
+  const body = node("div", null, "sheet-body");
+  const head = node("div", null, "sheet-head");
+  head.append(node("h2", title), closeButton(() => dialog.close()));
+  const field = node("label", null, "composer-line search-line");
+  const input = node("input");
+  input.type = "search";
+  input.placeholder = placeholder;
+  input.setAttribute("aria-label", placeholder);
+  input.autocomplete = "off";
+  input.enterKeyHint = "search";
+  field.append(icon("search"), input);
+  const list = node("div", null, "home-add-list entity-search-list");
+  list.setAttribute("aria-live", "polite");
+  body.append(head, field, list);
+  let generation = 0, timer;
+  const load = async () => {
+    const mine = ++generation;
+    if (!online()) { list.replaceChildren(node("p", "Search needs a connection.", "muted")); return; }
+    try {
+      const hits = (await json(`/ha/entities?kind=${kind}&q=${encodeURIComponent(input.value)}`))
+        .filter(entity => !exclude.has(entity.entityId));
+      if (mine !== generation || !dialog.open) return;
+      list.replaceChildren(...hits.map(entity => {
+        const row = node("button", null, "home-add-row");
+        row.type = "button";
+        const glyph = node("span", null, "glyph");
+        glyph.dataset.slot = entity.on && entity.toggle ? "lime" : "sky";
+        glyph.append(icon(sensorIcon(entity)));
+        const text = node("span");
+        text.append(node("strong", entity.name), node("small", `${sensorValue(entity.state, entity.unit, entity)} · ${entity.entityId}`));
+        row.append(glyph, text);
+        row.onclick = () => pick(entity, dialog);
+        return row;
+      }));
+      if (!hits.length) list.append(node("p", input.value.trim() ? `Nothing matches “${input.value.trim()}”.` : "Nothing to show.", "muted"));
+    } catch (error) {
+      if (mine === generation) list.replaceChildren(node("p", error.message || "Couldn't search Home Assistant.", "muted"));
+    }
+  };
+  input.oninput = () => { clearTimeout(timer); timer = setTimeout(load, 180); };
+  dialog.append(body);
+  dialog.addEventListener("close", () => dialog.remove(), {once: true});
+  dialog.addEventListener("click", event => { if (event.target === dialog) dialog.close(); });
+  document.body.append(dialog);
+  dialog.showModal();
+  input.focus();
+  list.append(loading());
+  void load();
+  return dialog;
+}
+
+function haSearchDialog() {
+  if (document.querySelector("dialog.ha-search")) return;
+  entitySearchDialog({
+    title: "Home Assistant", placeholder: "Search lights, switches, scenes…", kind: "actionable", className: "ha-search",
+    pick: entity => entityDialog(entity),
+  });
+}
+
+/** An entity's controls, as a tile's, and what happened to it lately. */
+function entityDialog(entity) {
+  const send = (control, value) => enqueue("entity_control", {entityId: entity.entityId, control, value});
+  showTileControls({
+    id: entity.entityId, title: entity.name, icon: sensorIcon(entity), color: entity.on ? "lime" : "sky",
+    subtitle: entity.entityId, state: {state: entity.state}, controls: entity.controls,
+  }, document.activeElement, {
+    toggle: entity.toggle,
+    onToggle: () => send("toggle"),
+    send: (control, value) => send(control.id, value),
+    after: () => {
+      const section = node("div", null, "entity-activity");
+      section.append(node("h3", "Recent activity"));
+      const list = node("div", null, "entity-activity-list");
+      list.append(loading());
+      section.append(list);
+      void entityHistory(entity.entityId, 24).then(history => list.replaceChildren(...activityRows(history.activity)))
+        .catch(error => list.replaceChildren(node("p", error.message || "Couldn't load the activity.", "muted")));
+      return section;
+    },
+  });
+}
+
+async function entityHistory(id, hours) {
+  if (!online()) throw new Error("History needs a connection.");
+  return json(`/ha/entities/${encodeURIComponent(id)}/history?hours=${hours}`);
+}
+
+function activityRows(activity) {
+  if (!activity?.length) return [node("p", "Nothing happened in this period.", "muted")];
+  return activity.slice(0, 20).map(item => {
+    const row = node("div", null, "entity-activity-row");
+    const at = new Date(item.at);
+    const sameDay = at.toDateString() === new Date().toDateString();
+    row.append(node("time", at.toLocaleString(undefined, sameDay ? {hour: "2-digit", minute: "2-digit"} : {weekday: "short", hour: "2-digit", minute: "2-digit"}), "muted"),
+      node("span", item.message));
+    return row;
+  });
+}
+
+function sensorPicker(placed, pick) {
+  const exclude = new Set([...placed].filter(key => key.startsWith("sensor:")).map(key => key.slice(7)));
+  entitySearchDialog({
+    title: "New sensor tile", placeholder: "Search temperature, power, doors…", kind: "sensor", exclude,
+    pick: (entity, dialog) => { dialog.close(); pick(entity.entityId); },
+  });
+}
+
+/** A sensor's reading, its graph for a day or a week and what happened. */
+function sensorDialog(id) {
+  if (document.querySelector("dialog.sensor-dialog")) return;
+  const cached = homeSensor(id);
+  const dialog = node("dialog", null, "sheet sensor-dialog");
+  dialog.setAttribute("aria-label", sensorName(cached) ?? id);
+  const body = node("div", null, "sheet-body");
+  const head = node("div", null, "sheet-head");
+  const title = node("h2", sensorName(cached) ?? id);
+  head.append(title, closeButton(() => dialog.close()));
+  const now = node("div", null, "sensor-now");
+  const glyph = node("span", null, "glyph");
+  glyph.dataset.slot = "sun";
+  glyph.append(icon(sensorIcon(cached ?? {entityId: id})));
+  const reading = node("strong", sensorValue(cached?.state, cached?.unit, cached));
+  now.append(glyph, reading);
+  let hours = 24;
+  const ranges = node("div", null, "segmented sensor-ranges");
+  ranges.setAttribute("role", "radiogroup");
+  ranges.setAttribute("aria-label", "Period");
+  const graph = node("div", null, "sensor-graph");
+  const activity = node("div", null, "entity-activity-list");
+  const draw = async () => {
+    for (const choice of ranges.children) choice.setAttribute("aria-checked", String(Number(choice.dataset.hours) === hours));
+    graph.replaceChildren(loading());
+    try {
+      const history = await entityHistory(id, hours);
+      if (!dialog.open) return;
+      title.textContent = history.entity.name;
+      reading.textContent = sensorValue(history.entity.state, history.entity.unit, history.entity);
+      graph.replaceChildren(sensorChart(history, hours));
+      activity.replaceChildren(...activityRows(history.activity));
+    } catch (error) {
+      graph.replaceChildren(node("p", error.message || "Couldn't load the history.", "muted"));
+    }
+  };
+  for (const [label, value] of [["24 hours", 24], ["7 days", 168]]) {
+    const choice = node("button", label);
+    choice.type = "button";
+    choice.dataset.hours = value;
+    choice.setAttribute("role", "radio");
+    choice.onclick = () => { hours = value; void draw(); };
+    ranges.append(choice);
+  }
+  const activitySection = node("div", null, "entity-activity");
+  activitySection.append(node("h3", "Activity"), activity);
+  body.append(head, now, ranges, graph, activitySection);
+  dialog.append(body);
+  dialog.addEventListener("close", () => dialog.remove(), {once: true});
+  dialog.addEventListener("click", event => { if (event.target === dialog) dialog.close(); });
+  document.body.append(dialog);
+  dialog.showModal();
+  void draw();
+}
+
+/** A line for numbers, a band of states for the rest, as inline SVG. */
+function sensorChart(history, hours) {
+  const width = 600, height = 180, padTop = 12, padBottom = 22;
+  const svg = document.createElementNS(svgNs, "svg");
+  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  svg.setAttribute("class", "sensor-chart");
+  svg.setAttribute("role", "img");
+  const start = history.since, end = Date.now();
+  const x = at => ((Math.max(at, start) - start) / (end - start)) * width;
+  const add = (tag, attributes, text) => {
+    const element = document.createElementNS(svgNs, tag);
+    for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, value);
+    if (text != null) element.textContent = text;
+    svg.append(element);
+    return element;
+  };
+  const axisLabel = at => new Date(at).toLocaleString(undefined, hours > 24 ? {weekday: "short"} : {hour: "2-digit", minute: "2-digit"});
+  for (const [at, anchor] of [[start, "start"], [start + (end - start) / 2, "middle"], [end, "end"]]) {
+    add("text", {x: x(at), y: height - 4, "text-anchor": anchor, class: "sensor-axis"}, axisLabel(at));
+  }
+  const unit = history.entity.unit;
+  if (history.points.length) {
+    // Carry the last value to now, so the line ends at the present.
+    const points = [...history.points, [end, history.points.at(-1)[1]]];
+    const values = points.map(point => point[1]);
+    let min = Math.min(...values), max = Math.max(...values);
+    if (max - min < 1e-9) { min -= 1; max += 1; }
+    const y = value => padTop + (1 - (value - min) / (max - min)) * (height - padTop - padBottom);
+    const line = points.map(([at, value], index) => `${index ? "L" : "M"}${x(at).toFixed(1)},${y(value).toFixed(1)}`).join("");
+    add("path", {d: `${line}L${width},${height - padBottom}L${x(points[0][0]).toFixed(1)},${height - padBottom}Z`, class: "sensor-area"});
+    add("path", {d: line, class: "sensor-line"});
+    add("text", {x: 4, y: padTop + 4, class: "sensor-axis"}, sensorValue(String(max), unit));
+    add("text", {x: 4, y: height - padBottom - 4, class: "sensor-axis"}, sensorValue(String(min), unit));
+    svg.setAttribute("aria-label", `Between ${sensorValue(String(min), unit)} and ${sensorValue(String(max), unit)}`);
+  } else if (history.states.length) {
+    const changes = history.states;
+    const top = padTop + 30, band = height - padBottom - top - 30;
+    changes.forEach((change, index) => {
+      const from = x(change.at), to = x(changes[index + 1]?.at ?? end);
+      if (to - from < 0.2) return;
+      add("rect", {x: from, y: top, width: to - from, height: band, rx: 4,
+        class: `sensor-band ${onStates.has(change.state) ? "is-on" : change.state === "unavailable" ? "is-gone" : ""}`},
+      ).append(Object.assign(document.createElementNS(svgNs, "title"), {textContent: sensorValue(change.state, null, history.entity)}));
+    });
+    svg.setAttribute("aria-label", `State changes: ${changes.length}`);
+  } else {
+    return node("p", "No history in this period.", "muted");
+  }
+  return svg;
 }
 
 /** The weather tile's details: now, the next hours and the coming days. */
@@ -1208,6 +1489,11 @@ function homeLayoutTile(card, queued, queuedShortcuts) {
   if (card.kind === "highlight") {
     const item = homeHighlight(card.id);
     return item ? highlightTile(item) : null;
+  }
+  if (card.kind === "sensor") {
+    // Until the server sends its state (just placed, or gone from Home Assistant): "—".
+    const entity = homeSensor(card.id) ?? {entityId: card.id, state: null};
+    return tabInfo("home") && snapshot.user.connectors.homeAssistant ? sensorTile(entity) : null;
   }
   const item = dashboardItemData(card);
   if (!item) return null;
@@ -1362,7 +1648,7 @@ const dashboardLabels = {
   shortcuts: "Home Assistant tiles",
 };
 
-const overviewLabels = {briefing: "Greeting", nextUp: "Next up", weather: "Weather", tasks: "Tasks", peopleAtHome: "People at home", overdue: "Overdue tasks", groceries: "Groceries"};
+const overviewLabels = {briefing: "Greeting", nextUp: "Next up", weather: "Weather", tasks: "Tasks", peopleAtHome: "People at home", overdue: "Overdue tasks", groceries: "Groceries", haSearch: "Search Home Assistant"};
 
 function overviewCards() {
   return snapshot.overviewCards ?? ["weather", "tasks", "peopleAtHome"].map(section => ({section, visible: true}));
@@ -1497,6 +1783,7 @@ function homeCardTitle(card) {
   if (card.kind === "overview") return overviewLabels[card.id];
   if (card.kind === "person") return homePerson(card.id)?.name;
   if (card.kind === "highlight") return homeHighlight(card.id)?.label;
+  if (card.kind === "sensor") return sensorName(homeSensor(card.id)) ?? card.id;
   return dashboardItemData(card)?.title;
 }
 
@@ -2059,33 +2346,27 @@ function homeAddSheet(section) {
     scheduleHomeSave();
     render();
   };
-  const kindLabel = {overview: "Overview", bookmark: "Bookmark", shortcut: "Home Assistant", person: "Person", highlight: "Highlight"};
-  const kindIcon = card => card.kind === "overview" ? {briefing: "sun", nextUp: "check", weather: "sun", tasks: "tasks", peopleAtHome: "home", overdue: "alert", groceries: "cart"}[card.id]
+  const kindLabel = {overview: "Overview", bookmark: "Bookmark", shortcut: "Home Assistant", person: "Person", highlight: "Highlight", sensor: "Sensor"};
+  const kindIcon = card => card.kind === "overview" ? {briefing: "sun", nextUp: "check", weather: "sun", tasks: "tasks", peopleAtHome: "home", overdue: "alert", groceries: "cart", haSearch: "search"}[card.id]
     : card.kind === "bookmark" ? "external" : card.kind === "person" ? "users"
-    : card.kind === "highlight" ? homeHighlight(card.id)?.icon || "bolt" : dashboardItemData(card)?.icon ?? "bulb";
-  if (available.length) {
-    const list = node("div", null, "home-add-list");
-    for (const card of available) {
-      const row = node("button", null, "home-add-row");
-      row.type = "button";
-      const glyph = node("span", null, "glyph");
-      glyph.dataset.slot = card.kind === "shortcut" ? dashboardItemData(card)?.color ?? "lime"
-        : card.kind === "bookmark" ? "sky" : card.kind === "person" ? "lime" : "sun";
-      glyph.append(icon(kindIcon(card)));
-      const text = node("span");
-      text.append(node("strong", homeCardTitle(card)), node("small", kindLabel[card.kind]));
-      row.append(glyph, text, icon("plus"));
-      row.onclick = () => place(card);
-      list.append(row);
-    }
-    body.append(list);
-  } else {
-    body.append(node("p", "Everything is on Home already.", "muted"));
-  }
-
-  const create = node("div", null, "home-add-create");
+    : card.kind === "highlight" ? homeHighlight(card.id)?.icon || "bolt"
+    : card.kind === "sensor" ? sensorIcon(homeSensor(card.id)) : dashboardItemData(card)?.icon ?? "bulb";
+  // One row style for everything: new tiles first, then the ones not on Home yet.
+  const addRow = (glyphIcon, slot, title, note, onClick) => {
+    const row = node("button", null, "home-add-row");
+    row.type = "button";
+    const glyph = node("span", null, "glyph");
+    glyph.dataset.slot = slot;
+    glyph.append(icon(glyphIcon));
+    const text = node("span");
+    text.append(node("strong", title), node("small", note));
+    row.append(glyph, text, icon("plus"));
+    row.onclick = onClick;
+    return row;
+  };
+  const create = node("div", null, "home-add-list home-add-create");
   if (canWrite("home")) {
-    const bookmark = button("New bookmark", () => {
+    const bookmark = addRow("external", "sky", "New bookmark", "A link to any web page", () => {
       dialog.close();
       editBookmark(null, {onSave: next => {
         section.cards.push({kind: "bookmark", id: next.id, visible: true});
@@ -2094,11 +2375,11 @@ function homeAddSheet(section) {
           throw error;
         });
       }});
-    }, "button", "external");
+    });
     bookmark.disabled = (snapshot.bookmarks?.length ?? 0) >= 100;
     create.append(bookmark);
     if (snapshot.user.connectors.homeAssistant) {
-      const tile = button("New Home Assistant tile", () => {
+      const tile = addRow("bulb", "lime", "New Home Assistant tile", "A light, switch, scene or script", () => {
         dialog.close();
         editTile({user: edit.user, admin: snapshot.user.admin, onSave: next => {
           section.cards.push({kind: "shortcut", id: next.id, visible: true});
@@ -2107,12 +2388,27 @@ function homeAddSheet(section) {
             throw error;
           });
         }});
-      }, "button", "bulb");
+      });
       tile.disabled = snapshot.shortcuts.length >= 100;
       create.append(tile);
+      create.append(addRow("thermometer", "sun", "New sensor tile", "A reading with its history", () => {
+        dialog.close();
+        sensorPicker(placed, id => place({kind: "sensor", id}));
+      }));
     }
   }
   if (create.children.length) body.append(create);
+  if (available.length) {
+    const list = node("div", null, "home-add-list");
+    for (const card of available) {
+      const slot = card.kind === "shortcut" ? dashboardItemData(card)?.color ?? "lime"
+        : card.kind === "bookmark" || card.id === "haSearch" ? "sky" : card.kind === "person" ? "lime" : "sun";
+      list.append(addRow(kindIcon(card), slot, homeCardTitle(card), kindLabel[card.kind], () => place(card)));
+    }
+    body.append(list);
+  } else {
+    body.append(node("p", "Everything is on Home already.", "muted"));
+  }
   dialog.append(body);
   dialog.addEventListener("close", () => dialog.remove(), {once: true});
   dialog.addEventListener("click", event => { if (event.target === dialog) dialog.close(); });
@@ -2374,7 +2670,10 @@ function attachTileControls(tile, shortcut) {
   }, true);
 }
 
-function showTileControls(shortcut, trigger) {
+/** A tile's controls; `options` turns it into an entity's dialog (the
+    Home Assistant search): its own `send` and `onToggle`, no Edit, and an
+    `after` section such as recent activity. */
+function showTileControls(shortcut, trigger, options = {}) {
   if (document.querySelector(".tile-controls[open]")) return;
   const controlUser = username;
   const dialog = node("dialog", null, "sheet tile-controls");
@@ -2382,7 +2681,8 @@ function showTileControls(shortcut, trigger) {
   const body = node("div", null, "sheet-body");
   const send = (control, value) => {
     if (username !== controlUser) { dialog.close(); return; }
-    enqueue("tile_control", {shortcutId: shortcut.id, entityId: shortcut.controlEntity, control: control.id, value});
+    if (options.send) options.send(control, value);
+    else enqueue("tile_control", {shortcutId: shortcut.id, entityId: shortcut.controlEntity, control: control.id, value});
   };
 
   // Head: the tile itself, its state and, for toggles, a power switch.
@@ -2404,7 +2704,7 @@ function showTileControls(shortcut, trigger) {
     state.textContent = parts.filter(Boolean).join(" · ");
     dialog.classList.toggle("is-on", on);
   };
-  if (shortcut.action?.kind === "toggle") {
+  if (shortcut.action?.kind === "toggle" || (options.toggle && canWrite("home"))) {
     const power = node("input", null, "switch tile-controls-power");
     power.type = "checkbox";
     power.checked = on;
@@ -2414,7 +2714,8 @@ function showTileControls(shortcut, trigger) {
       on = power.checked;
       describe();
       navigator.vibrate?.(10);
-      enqueue("run_shortcut", {shortcutId: shortcut.id});
+      if (options.onToggle) options.onToggle();
+      else enqueue("run_shortcut", {shortcutId: shortcut.id});
     };
     head.append(power);
   }
@@ -2441,7 +2742,7 @@ function showTileControls(shortcut, trigger) {
   const commands = writable ? shortcut.controls.filter(control => control.min == null) : [];
   if (commands.length) {
     const row = node("div", null, "tile-controls-commands");
-    const commandIcon = {open: "up", close: "down", stop: "stop"};
+    const commandIcon = {open: "up", close: "down", stop: "stop", run: "play", lock: "lock", unlock: "lock", play_pause: "play", start: "play", return: "home"};
     for (const control of commands) {
       const choice = button(control.label, () => { navigator.vibrate?.(10); send(control); }, "tile-controls-command", commandIcon[control.id] ?? "play");
       row.append(choice);
@@ -2489,7 +2790,8 @@ function showTileControls(shortcut, trigger) {
     body.append(wrap);
   }
 
-  if (canWrite("home") && online() && shortcut.action?.kind !== "todoist_quick_add") {
+  if (options.after) body.append(options.after());
+  if (!options.send && canWrite("home") && online() && shortcut.action?.kind !== "todoist_quick_add") {
     const foot = node("div", null, "tile-controls-foot");
     foot.append(button("Edit", () => {
       dialog.close();

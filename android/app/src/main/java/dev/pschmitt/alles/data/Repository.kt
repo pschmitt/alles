@@ -62,6 +62,7 @@ object Kinds {
     const val GROCERY_PLACE = "grocery_place"
     const val TILE_CONTROL = "tile_control"
     const val HOME_TOGGLE = "home_toggle"
+    const val ENTITY_CONTROL = "entity_control"
 }
 
 class Repository(
@@ -299,6 +300,17 @@ class Repository(
             shortcutId,
         )
 
+    suspend fun controlEntity(entityId: String, control: String, value: Int?) =
+        enqueue(
+            Kinds.ENTITY_CONTROL,
+            buildJsonObject {
+                put("entityId", entityId)
+                put("control", control)
+                if (value != null) put("value", value)
+            },
+            entityId,
+        )
+
     suspend fun closeTask(id: String) =
         enqueue(Kinds.TASK_CLOSE, buildJsonObject { put("taskId", id) }, id)
 
@@ -367,6 +379,7 @@ class Repository(
     private fun describe(action: PendingAction): String =
         when (action.kind) {
             Kinds.TILE_CONTROL -> "apply the tile control"
+            Kinds.ENTITY_CONTROL -> "control ${action.targetId}"
             Kinds.RUN_SHORTCUT -> "run ${action.targetId}"
             Kinds.TASK_CLOSE -> "complete the task"
             Kinds.TASK_REOPEN -> "reopen the task"

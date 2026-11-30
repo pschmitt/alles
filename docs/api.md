@@ -16,6 +16,9 @@ All `/api/v1` routes except `/auth/token` need `Authorization: Bearer
 | `PATCH` | `/api/v1/tasks/{id}` | Edit it: `{content?, description?, dueString?, priority?, labels?}`; `dueString` takes natural language, `"no date"` clears it |
 | `POST` | `/api/v1/tasks/{id}/comments` | `{content}`: comment on the task |
 | `GET` | `/api/v1/tasks/{id}/comments/{commentId}/file` | A comment's file, fetched with the caller's Todoist token; `?thumbnail=true` gives Todoist's thumbnail of an image. Raster images and PDFs show inline, anything else downloads. A comment's `attachment` has `image: true` for images |
+| `GET` | `/api/v1/ha/entities?q=&kind=` | Home Assistant entities matching every word of `q` (by name or ID, names starting with it first, at most 60): `kind=actionable` (the default: lights, switches, fans, covers, locks, scenes, scripts, buttons, media players, ...) or `sensor` (sensors, binary sensors, counters, number helpers). Each is `{entityId, name, domain, state, unit, deviceClass, toggle, on, controls}`; `controls` are commands (no `min`/`max`) and sliders as on tiles |
+| `GET` | `/api/v1/ha/entities/{id}` | One entity, as above |
+| `GET` | `/api/v1/ha/entities/{id}/history?hours=` | The entity and its last `hours` (24 by default, at most 168): `points` (`[ms, value]`, averaged to at most 240) for numeric states, else every `states` change (`{at, state}`), and `activity` from the logbook (`{at, message}`, newest first, at most 50) |
 | `GET` | `/api/v1/weather` | The user's weather entity now (`condition`, `temperature`, `apparentTemperature`, `humidity`, `windSpeed`, `pressure` with their units) and Home Assistant's `hourly` (12) and `daily` (7) forecasts |
 | `POST` | `/api/v1/auth/impersonate` | Admin only, `{username}` issues a one-hour session for a configured non-admin account. Use `/auth/logout` with the temporary token to revoke it. |
 | `GET` | `/api/v1/users/{username}/profile` | That user or an admin: `{username, version, updatedAt, updatedBy, shortcuts, bookmarks, dashboard, todayDashboard, mergedDashboard?, overviewCards, dashboardItems, homeLayout?, settings, tabs, availableTabs}` |
@@ -78,11 +81,14 @@ An explicitly saved `homeLayout` is an ordered list of
 overrides the section's size for that tile (`mini` is a square half of a
 compact tile, showing only the icon), and `wide: true` makes it span two
 columns. Card kinds are `bookmark`, `shortcut`,
-`overview`, `person`, and `highlight`. For an overview card, the ID is
+`overview`, `person`, `highlight`, and `sensor`. For an overview card, the ID is
 `briefing` (the greeting), `nextUp`, `weather`, `tasks`, `peopleAtHome`,
-`overdue`, or `groceries`; for a person, a `person.*` entity; for
-a highlight, the entity of one of the user's highlights (the briefing's
-`people[].entityId` and `highlights[].entityId`). Person and highlight cards
+`overdue`, `groceries`, or `haSearch` (the Home Assistant search); for a
+person, a `person.*` entity; for a highlight, the entity of one of the user's
+highlights (the briefing's `people[].entityId` and `highlights[].entityId`);
+for a sensor, any entity. The server keeps sensor entities live and sends their
+state in the snapshot's `sensors` (`[{entityId, state, friendlyName, unit,
+attributes}]`). Person and highlight cards
 whose entity is no longer configured stay in the layout and are not shown.
 Section IDs are unique, and a card can be placed once. The snapshot includes
 the layout after the first save. Clients use the previous dashboard

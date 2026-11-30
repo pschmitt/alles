@@ -80,8 +80,16 @@ choose **Done** when you are finished.
 - **Change**: tap a bookmark or Home Assistant tile to edit or delete it.
 - **Add**: **Add tile** at the end of a section places an available card
   (bookmarks, Home Assistant tiles, people, highlights such as the power
-  draw, and the Weather, Tasks, Overdue tasks, Groceries, or People at home
-  tiles) or creates a new bookmark or Home Assistant tile there. **Add
+  draw, and the Weather, Tasks, Overdue tasks, Groceries, People at home, or
+  Search Home Assistant tiles) or creates a new bookmark, Home Assistant tile
+  or sensor tile there. New ones come first, in the same rows as the rest.
+- **Search Home Assistant**: the tile opens a search over the lights,
+  switches, scenes, scripts, locks, covers and other things you can control.
+  Pick one for its controls, as on a Home Assistant tile (on/off, sliders,
+  colors, commands), and what happened to it today.
+- **Sensor tiles** show one reading (temperature, power, a door, ...). Tap one
+  for its graph over 24 hours or 7 days (a band of states for on/off sensors)
+  and its recent activity. **Add
   section** adds a section at the end, or brings back Briefing or Next up
   after you deleted them.
 

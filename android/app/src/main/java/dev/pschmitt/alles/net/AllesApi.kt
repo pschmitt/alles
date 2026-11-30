@@ -459,6 +459,13 @@ class AllesApi(private val session: SessionStore) {
 
     suspend fun weather(): WeatherDetail = get("/api/v1/weather")
 
+    /** Actionable entities (the search tile) or sensors (the sensor picker). */
+    suspend fun haEntities(query: String, kind: String = "actionable"): List<EntityView> =
+        get("/api/v1/ha/entities?kind=$kind&q=${java.net.URLEncoder.encode(query, "UTF-8")}")
+
+    suspend fun haHistory(entityId: String, hours: Int): EntityHistory =
+        get("/api/v1/ha/entities/$entityId/history?hours=$hours")
+
     suspend fun vapid(): Vapid = get("/api/v1/push/vapid")
 
     suspend fun subscribePush(subscription: PushSubscription) {

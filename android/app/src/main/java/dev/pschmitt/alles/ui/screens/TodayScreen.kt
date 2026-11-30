@@ -76,6 +76,7 @@ import dev.pschmitt.alles.data.AppState
 import dev.pschmitt.alles.net.AllesApi
 import dev.pschmitt.alles.net.BookmarkKind
 import dev.pschmitt.alles.net.DashboardItemKind
+import dev.pschmitt.alles.net.EntityState
 import dev.pschmitt.alles.net.HomeCardKind
 import dev.pschmitt.alles.net.HomeLayoutCard
 import dev.pschmitt.alles.net.HomeLayoutSection
@@ -116,6 +117,7 @@ fun TodayScreen(
     onRefresh: suspend () -> Boolean,
     onShortcut: (String) -> Unit,
     onTileControl: (String, String, String, Int?) -> Unit,
+    onEntityControl: (String, String, Int?) -> Unit,
     onCompleteTask: (String) -> Unit,
     onSignOut: () -> Unit,
     impersonating: Boolean = false,
@@ -135,6 +137,22 @@ fun TodayScreen(
     var showingWeather by remember { mutableStateOf(false) }
     if (showingWeather) {
         WeatherSheet(api, snapshot?.briefing?.weather, state.online) { showingWeather = false }
+    }
+    var searchingHome by remember(username) { mutableStateOf(false) }
+    if (searchingHome) {
+        HomeAssistantSearch(
+            api,
+            state.online,
+            writable = canManageHome,
+            onDismiss = { searchingHome = false },
+            onControl = onEntityControl,
+        )
+    }
+    var sensorTarget by remember(username) { mutableStateOf<String?>(null) }
+    sensorTarget?.let { id ->
+        SensorSheet(id, snapshot?.sensors?.find { it.entityId == id }, api, state.online) {
+            sensorTarget = null
+        }
     }
     var tileEditing by remember(username) { mutableStateOf<Pair<Profile, Tile>?>(null) }
     val controlTile = snapshot?.shortcuts?.firstOrNull { it.id == controlTarget }
@@ -275,10 +293,13 @@ fun TodayScreen(
                     OverviewCard.PeopleAtHome -> snap.briefing.people.isNotEmpty()
                     OverviewCard.Overdue -> snap.user.connectors.todoist
                     OverviewCard.Groceries -> snap.groceries != null
+                    OverviewCard.HaSearch -> hasTiles
                     null -> false
                 }
             HomeCardKind.Person -> snap.briefing.people.any { it.entityId == card.id }
             HomeCardKind.Highlight -> snap.briefing.highlights.any { it.entityId == card.id }
+            // Until the server sends its state (just placed, or gone): "—".
+            HomeCardKind.Sensor -> hasTiles
         }
     }
     // A Home tile; [live] tiles act on taps, the editor's are only pictures.
@@ -305,11 +326,13 @@ fun TodayScreen(
                             HomeCardKind.Overview ->
                                 when (card.id) {
                                     "weather" -> ({ showingWeather = true })
+                                    "haSearch" -> ({ searchingHome = true })
                                     "tasks",
                                     "overdue",
                                     "groceries" -> onOpenTasks
                                     else -> ({})
                                 }
+                            HomeCardKind.Sensor -> ({ sensorTarget = card.id })
                             else -> ({})
                         },
                 onLongClick =
@@ -330,6 +353,7 @@ fun TodayScreen(
                             if (live) onOpenTasks else ({}),
                             compact,
                             onOpenWeather = { if (live) showingWeather = true },
+                            onOpenHomeSearch = { if (live) searchingHome = true },
                             onCompleteTask = { id -> if (live) onCompleteTask(id) },
                             wide = card.wide,
                         )
@@ -384,6 +408,36 @@ fun TodayScreen(
                 snap.briefing.highlights
                     .find { it.entityId == card.id }
                     ?.let { HighlightTile(it, compact) }
+            HomeCardKind.Sensor ->
+                (snap.sensors.find { it.entityId == card.id } ?: EntityState(card.id, "unknown"))
+                    .let { entity ->
+                        Row {
+                            StatTile(
+                                compact = compact,
+                                icon = {
+                                    Icon(
+                                        entityGlyph(entity.entityId, entity.deviceClass),
+                                        null,
+                                        tint = Alles.Sun,
+                                    )
+                                },
+                                big =
+                                    sensorValue(
+                                        entity.state,
+                                        entity.unit,
+                                        entity.entityId,
+                                        entity.deviceClass,
+                                    ),
+                                small = entity.name,
+                                modifier =
+                                    Modifier.weight(1f)
+                                        .pressable(
+                                            onClick = { if (live) sensorTarget = entity.entityId },
+                                            label = "Open the history of ${entity.name}",
+                                        ),
+                            )
+                        }
+                    }
         }
     }
     if (editing && snapshot != null) {
@@ -487,6 +541,7 @@ fun TodayScreen(
                     OverviewCard.PeopleAtHome -> snapshot.briefing.people.isNotEmpty()
                     OverviewCard.Overdue -> snapshot.user.connectors.todoist
                     OverviewCard.Groceries -> snapshot.groceries != null
+                    OverviewCard.HaSearch -> false
                 }
             val cards =
                 layout.cards
@@ -989,6 +1044,7 @@ private fun Tiles(
     onOpenWeather: () -> Unit = {},
     onCompleteTask: (String) -> Unit = {},
     wide: Boolean = false,
+    onOpenHomeSearch: () -> Unit = {},
 ) {
     val briefing = snapshot.briefing
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1070,6 +1126,19 @@ private fun Tiles(
                                 .pressable(onClick = onOpenTasks, label = "Open tasks"),
                     )
                 }
+                OverviewCard.HaSearch ->
+                    StatTile(
+                        compact = compact,
+                        icon = { Icon(Icons.Rounded.Search, null, tint = Alles.Sky) },
+                        big = "Search",
+                        small = "Home Assistant",
+                        modifier =
+                            Modifier.weight(1f)
+                                .pressable(
+                                    onClick = onOpenHomeSearch,
+                                    label = "Search Home Assistant",
+                                ),
+                    )
                 OverviewCard.Groceries -> {
                     val open = snapshot.groceries.orEmpty().count { it.id !in state.pendingTaskIds }
                     StatTile(

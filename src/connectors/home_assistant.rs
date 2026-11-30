@@ -47,6 +47,7 @@ const KEPT_ATTRIBUTES: &[&str] = &[
     "current_temperature",
     "hvac_action",
     "forecast",
+    "device_class",
 ];
 
 impl EntityState {
@@ -217,6 +218,142 @@ impl EntityState {
     }
 }
 
+/// Domains the Home Assistant search offers: things a tap can change.
+pub const ACTIONABLE_DOMAINS: &[&str] = &[
+    "light",
+    "switch",
+    "fan",
+    "cover",
+    "lock",
+    "scene",
+    "script",
+    "button",
+    "input_button",
+    "input_boolean",
+    "automation",
+    "media_player",
+    "vacuum",
+    "climate",
+    "humidifier",
+    "siren",
+];
+
+/// Domains a sensor tile shows: things that only report.
+pub const SENSOR_DOMAINS: &[&str] = &["sensor", "binary_sensor", "counter", "input_number"];
+
+/// Domains `homeassistant.toggle` turns on and off.
+const TOGGLE_DOMAINS: &[&str] = &[
+    "light",
+    "switch",
+    "fan",
+    "input_boolean",
+    "automation",
+    "media_player",
+    "climate",
+    "humidifier",
+    "siren",
+];
+
+impl EntityState {
+    pub fn domain(&self) -> &str {
+        self.entity_id
+            .split_once('.')
+            .map_or("", |(domain, _)| domain)
+    }
+
+    fn available(&self) -> bool {
+        !matches!(self.state.as_str(), "unavailable" | "unknown")
+    }
+
+    /// Whether the entity's on/off switch applies.
+    pub fn toggleable(&self) -> bool {
+        self.available() && TOGGLE_DOMAINS.contains(&self.domain())
+    }
+
+    /// Whether the entity is on, for the on/off switch.
+    pub fn is_on(&self) -> bool {
+        !matches!(
+            self.state.as_str(),
+            "off" | "idle" | "standby" | "paused" | "unavailable" | "unknown"
+        )
+    }
+
+    /// Everything the entity dialog can do besides on/off: one-tap commands
+    /// (no range) and the tile sliders.
+    pub fn entity_controls(&self) -> Vec<TileControl> {
+        let command = |id, label| TileControl {
+            id,
+            label,
+            min: None,
+            max: None,
+            value: None,
+        };
+        let mut controls = Vec::new();
+        if self.available() {
+            match self.domain() {
+                "scene" => controls.push(command("run", "Activate")),
+                "script" | "automation" => controls.push(command("run", "Run")),
+                "button" | "input_button" => controls.push(command("run", "Press")),
+                "lock" => {
+                    controls.push(command("lock", "Lock"));
+                    controls.push(command("unlock", "Unlock"));
+                }
+                "media_player" if self.state != "off" => {
+                    controls.push(command("play_pause", "Play/Pause"))
+                }
+                "vacuum" => {
+                    controls.push(command("start", "Start"));
+                    controls.push(command("return", "Dock"));
+                }
+                _ => {}
+            }
+        }
+        controls.extend(self.tile_controls());
+        controls
+    }
+
+    /// The service call for an entity dialog control: `toggle`, a command
+    /// from [`Self::entity_controls`], or a tile slider with its value.
+    pub fn entity_control_call(
+        &self,
+        id: &str,
+        value: Option<u64>,
+    ) -> Option<(&'static str, &'static str, Value)> {
+        let data = json!({ "entity_id": self.entity_id });
+        if id == "toggle" {
+            return (self.toggleable() && value.is_none()).then_some((
+                "homeassistant",
+                "toggle",
+                data,
+            ));
+        }
+        let control = self
+            .entity_controls()
+            .into_iter()
+            .find(|control| control.id == id)?;
+        if control.min.is_some() {
+            return self.tile_control_call(id, value);
+        }
+        if value.is_some() {
+            return None;
+        }
+        let call = match (self.domain(), id) {
+            ("scene", "run") => ("scene", "turn_on"),
+            ("script", "run") => ("script", "turn_on"),
+            ("automation", "run") => ("automation", "trigger"),
+            ("button", "run") => ("button", "press"),
+            ("input_button", "run") => ("input_button", "press"),
+            ("lock", "lock") => ("lock", "lock"),
+            ("lock", "unlock") => ("lock", "unlock"),
+            ("media_player", "play_pause") => ("media_player", "media_play_pause"),
+            ("vacuum", "start") => ("vacuum", "start"),
+            ("vacuum", "return") => ("vacuum", "return_to_base"),
+            _ => return self.tile_control_call(id, None),
+        };
+        Some((call.0, call.1, data))
+    }
+}
+
 pub fn tile_control_entity(tile: &crate::profile::Tile) -> Option<&str> {
     match &tile.action {
         crate::config::ShortcutAction::Toggle { entity_id } => Some(entity_id.as_str()),
@@ -345,6 +482,49 @@ impl HomeAssistant {
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default())
+    }
+
+    /// An entity's state changes since `start` (`api/history/period`),
+    /// oldest first, without attributes.
+    pub async fn history(&self, entity_id: &str, start: &str) -> anyhow::Result<Vec<Value>> {
+        if !valid_entity_id(entity_id) {
+            bail!("invalid entity {entity_id}");
+        }
+        let mut url = self.base.join(&format!("api/history/period/{start}"))?;
+        url.query_pairs_mut()
+            .append_pair("filter_entity_id", entity_id)
+            .append_pair("minimal_response", "")
+            .append_pair("no_attributes", "");
+        let response: Vec<Vec<Value>> = self
+            .http
+            .get(url)
+            .bearer_auth(&self.token)
+            .send()
+            .await
+            .context("Home Assistant unreachable")?
+            .error_for_status()?
+            .json()
+            .await?;
+        Ok(response.into_iter().next().unwrap_or_default())
+    }
+
+    /// What happened to an entity since `start` (`api/logbook`), oldest first.
+    pub async fn logbook(&self, entity_id: &str, start: &str) -> anyhow::Result<Vec<Value>> {
+        if !valid_entity_id(entity_id) {
+            bail!("invalid entity {entity_id}");
+        }
+        let mut url = self.base.join(&format!("api/logbook/{start}"))?;
+        url.query_pairs_mut().append_pair("entity", entity_id);
+        Ok(self
+            .http
+            .get(url)
+            .bearer_auth(&self.token)
+            .send()
+            .await
+            .context("Home Assistant unreachable")?
+            .error_for_status()?
+            .json()
+            .await?)
     }
 
     pub async fn set_watched(&self, watched: HashSet<String>) {

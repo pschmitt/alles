@@ -91,7 +91,10 @@ their own and can be undone and redone step by step with the arrows next to
 grocery item shows a snackbar with **Undo**, and the undo button in the Tasks
 header steps back further. Press and hold any Home Assistant tile for
 its sheet: what it does, a **Run** button for scripts and scenes, an on/off
-switch, sliders, color presets and cover buttons. Holding never runs it. Admins get an
+switch, sliders, color presets and cover buttons. Holding never runs it. The
+**Search Home Assistant** tile and sensor tiles work as on the web: search
+anything you can control and open its controls, or tap a sensor for its graph
+and activity. Admins get an
 **Admin** tab (`alles://admin`) to send notifications, request locations and
 see them on an OpenStreetMap map, and manage anyone's Home tiles and phone
 settings.

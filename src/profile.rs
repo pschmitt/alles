@@ -234,6 +234,8 @@ enum HomeCardKind {
     Person,
     /// A highlight entity from the briefing, such as the power draw.
     Highlight,
+    /// Any Home Assistant sensor the user picked; it opens its history.
+    Sensor,
 }
 
 impl HomeLayoutCard {
@@ -251,12 +253,13 @@ impl HomeLayoutCard {
                         | "peopleAtHome"
                         | "overdue"
                         | "groceries"
+                        | "haSearch"
                 )
             }
             // People and highlights come from the server config, which can
             // change: keep any well-formed entity, clients skip missing ones.
             HomeCardKind::Person => self.id.starts_with("person.") && is_entity_id(&self.id),
-            HomeCardKind::Highlight => is_entity_id(&self.id),
+            HomeCardKind::Highlight | HomeCardKind::Sensor => is_entity_id(&self.id),
         }
     }
 }
@@ -276,6 +279,15 @@ fn is_entity_id(id: &str) -> bool {
 }
 
 impl HomeLayout {
+    /// The entities of the sensor tiles, which Home Assistant must keep live.
+    pub fn sensor_entities(&self) -> impl Iterator<Item = &str> {
+        self.0
+            .iter()
+            .flat_map(|section| &section.cards)
+            .filter(|card| card.kind == HomeCardKind::Sensor)
+            .map(|card| card.id.as_str())
+    }
+
     fn validate(&mut self, bookmarks: &[Bookmark], shortcuts: &[Tile]) -> ApiResult<()> {
         let mut ids = HashSet::new();
         let mut panels = HashSet::new();

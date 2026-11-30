@@ -69,6 +69,14 @@ pub enum Action {
         #[serde(rename = "entityId")]
         entity_id: String,
     },
+    /// A control from an entity dialog (the Home Assistant search):
+    /// `toggle`, a command or a slider of any actionable entity.
+    EntityControl {
+        #[serde(rename = "entityId")]
+        entity_id: String,
+        control: String,
+        value: Option<u64>,
+    },
 }
 
 impl Action {
@@ -81,6 +89,7 @@ impl Action {
             Self::GroceryPlace { .. } => "grocery_place",
             Self::TileControl { .. } => "tile_control",
             Self::HomeToggle { .. } => "home_toggle",
+            Self::EntityControl { .. } => "entity_control",
         }
     }
 }
@@ -172,9 +181,10 @@ async fn run(
 ) -> Result<(), ApiError> {
     use crate::access::{Access, Tab};
     let tab = match action {
-        Action::RunShortcut { .. } | Action::HomeToggle { .. } | Action::TileControl { .. } => {
-            Tab::Home
-        }
+        Action::RunShortcut { .. }
+        | Action::HomeToggle { .. }
+        | Action::TileControl { .. }
+        | Action::EntityControl { .. } => Tab::Home,
         Action::TaskClose { .. }
         | Action::TaskReopen { .. }
         | Action::TaskAdd { .. }
@@ -261,6 +271,36 @@ async fn run(
                 )
                 .await
                 .map_err(|e| ApiError::Upstream("home_assistant", e))
+        }
+        Action::EntityControl {
+            entity_id,
+            control,
+            value,
+        } => {
+            // The search offers actionable domains only; anything a user may
+            // already put on a toggle tile, nothing beyond.
+            let ha = home_assistant(state, username)?;
+            let entity = ha
+                .state(entity_id)
+                .await
+                .filter(|entity| {
+                    crate::connectors::home_assistant::ACTIONABLE_DOMAINS.contains(&entity.domain())
+                })
+                .ok_or(ApiError::NotFound)?;
+            let (domain, service, data) =
+                entity.entity_control_call(control, *value).ok_or_else(|| {
+                    ApiError::BadRequest(
+                        "This control is unavailable or its value is invalid".into(),
+                    )
+                })?;
+            ha.call_service(
+                domain,
+                service,
+                &data,
+                state.home_assistant_token_for(username),
+            )
+            .await
+            .map_err(|e| ApiError::Upstream("home_assistant", e))
         }
         Action::TaskClose { task_id } | Action::TaskReopen { task_id } => {
             let client = todoist(state, username)?;

@@ -47,9 +47,12 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -63,7 +66,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -239,6 +241,7 @@ internal fun Snapshot.cardTitle(card: HomeLayoutCard, profile: Profile? = null):
         HomeCardKind.Overview -> OverviewCard.entries.find { it.id == card.id }?.label
         HomeCardKind.Person -> briefing.people.find { it.entityId == card.id }?.name
         HomeCardKind.Highlight -> briefing.highlights.find { it.entityId == card.id }?.label
+        HomeCardKind.Sensor -> sensors.find { it.entityId == card.id }?.name ?: card.id
     }
 
 /**
@@ -318,7 +321,7 @@ internal fun Snapshot.cardGlyph(
     when (card.kind) {
         HomeCardKind.Overview ->
             (OverviewCard.entries.firstOrNull { it.id == card.id }?.glyph ?: iconFor("bolt")) to
-                "sun"
+                (if (card.id == OverviewCard.HaSearch.id) "sky" else "sun")
         HomeCardKind.Bookmark -> {
             val kind =
                 profile?.bookmarks?.find { it.id == card.id }?.kind
@@ -338,6 +341,8 @@ internal fun Snapshot.cardGlyph(
         HomeCardKind.Person -> Icons.Rounded.People to "lime"
         HomeCardKind.Highlight ->
             iconFor(briefing.highlights.find { it.entityId == card.id }?.icon ?: "bolt") to "sun"
+        HomeCardKind.Sensor ->
+            entityGlyph(card.id, sensors.find { it.entityId == card.id }?.deviceClass) to "sun"
     }
 
 /** A tile's own size, else its section's. */
@@ -505,6 +510,7 @@ internal fun HomeEditMode(
     var dirty by remember(username) { mutableStateOf(false) }
     var editing by remember(username) { mutableStateOf<Editing?>(null) }
     var adding by remember(username) { mutableStateOf<String?>(null) }
+    var pickingSensor by remember(username) { mutableStateOf<String?>(null) }
     var focusSection by remember(username) { mutableStateOf<String?>(null) }
     val mutex = remember(username) { Mutex() }
     // Undo history: states before each change, and undone states for redo. Bookmarks and tiles
@@ -659,7 +665,8 @@ internal fun HomeEditMode(
                         ?.let { editing = Editing.EditTile(it) }
             HomeCardKind.Overview,
             HomeCardKind.Person,
-            HomeCardKind.Highlight -> Unit
+            HomeCardKind.Highlight,
+            HomeCardKind.Sensor -> Unit
         }
     }
 
@@ -1156,7 +1163,32 @@ internal fun HomeEditMode(
                 adding = null
                 editing = Editing.NewTile(section.id)
             },
+            onNewSensor = {
+                adding = null
+                pickingSensor = section.id
+            },
         )
+    }
+    pickingSensor?.let { target ->
+        val placedSensors =
+            draft
+                .flatMap { it.cards }
+                .filter { it.kind == HomeCardKind.Sensor }
+                .mapTo(mutableSetOf()) { it.id }
+        EntitySearchSheet(
+            api,
+            online,
+            title = "New sensor tile",
+            placeholder = "Search temperature, power, doors…",
+            kind = "sensor",
+            onDismiss = { pickingSensor = null },
+            exclude = placedSensors,
+        ) { entity ->
+            pickingSensor = null
+            updateSection(target) {
+                it.copy(cards = it.cards + HomeLayoutCard(HomeCardKind.Sensor, entity.entityId))
+            }
+        }
     }
 
     var busy by remember { mutableStateOf(false) }
@@ -1302,6 +1334,7 @@ private val OverviewCard.glyph
             OverviewCard.PeopleAtHome -> iconFor("home")
             OverviewCard.Overdue -> iconFor("alert")
             OverviewCard.Groceries -> iconFor("cart")
+            OverviewCard.HaSearch -> Icons.Rounded.Search
         }
 
 @Composable
@@ -1780,6 +1813,7 @@ private fun AddTileSheet(
     onPick: (HomeLayoutCard) -> Unit,
     onNewBookmark: () -> Unit,
     onNewTile: () -> Unit,
+    onNewSensor: () -> Unit,
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -1801,6 +1835,35 @@ private fun AddTileSheet(
                 CloseButton(onDismiss)
             }
             Spacer(Modifier.height(12.dp))
+            // One row style for everything: new tiles first, then the ones not on Home yet.
+            if (canCreate) {
+                AddTileRow(
+                    Icons.AutoMirrored.Rounded.OpenInNew,
+                    Alles.Sky,
+                    "New bookmark",
+                    "A link to any web page",
+                    onNewBookmark,
+                )
+                if (hasTiles)
+                    AddTileRow(
+                        Icons.Rounded.Lightbulb,
+                        Alles.Lime,
+                        "New Home Assistant tile",
+                        "A light, switch, scene or script",
+                        onNewTile,
+                    )
+                if (hasTiles)
+                    AddTileRow(
+                        Icons.Rounded.Thermostat,
+                        Alles.Sun,
+                        "New sensor tile",
+                        "A reading with its history",
+                        onNewSensor,
+                    )
+                Spacer(Modifier.height(10.dp))
+                Box(Modifier.fillMaxWidth().height(1.dp).background(Alles.Outline))
+                Spacer(Modifier.height(10.dp))
+            }
             if (available.isEmpty()) {
                 Text("Everything is on Home already.", color = Alles.Muted)
             }
@@ -1810,68 +1873,59 @@ private fun AddTileSheet(
             ) {
                 for (card in available) {
                     val (icon, slot) = glyph(card)
-                    val accent = if (slot == "surface") Alles.TextSoft else Alles.slot(slot)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier =
-                            Modifier.fillMaxWidth()
-                                .clip(RoundedCornerShape(18.dp))
-                                .pressable(onClick = { onPick(card) }, label = "Add ${title(card)}")
-                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                    AddTileRow(
+                        icon,
+                        if (slot == "surface") Alles.TextSoft else Alles.slot(slot),
+                        title(card),
+                        when (card.kind) {
+                            HomeCardKind.Overview -> "Overview"
+                            HomeCardKind.Bookmark -> "Bookmark"
+                            HomeCardKind.Shortcut -> "Home Assistant"
+                            HomeCardKind.Person -> "Person"
+                            HomeCardKind.Highlight -> "Highlight"
+                            HomeCardKind.Sensor -> "Sensor"
+                        },
                     ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier =
-                                Modifier.size(42.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(accent.copy(alpha = .16f)),
-                        ) {
-                            Icon(icon, null, tint = accent)
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                title(card),
-                                color = Alles.Text,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                when (card.kind) {
-                                    HomeCardKind.Overview -> "Overview"
-                                    HomeCardKind.Bookmark -> "Bookmark"
-                                    HomeCardKind.Shortcut -> "Home Assistant"
-                                    HomeCardKind.Person -> "Person"
-                                    HomeCardKind.Highlight -> "Highlight"
-                                },
-                                color = Alles.Muted,
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                        Icon(Icons.Rounded.Add, null, tint = Alles.Lime)
-                    }
-                }
-            }
-            if (canCreate) {
-                Spacer(Modifier.height(14.dp))
-                Box(Modifier.fillMaxWidth().height(1.dp).background(Alles.Outline))
-                Spacer(Modifier.height(14.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton(onClick = onNewBookmark, modifier = Modifier.weight(1f)) {
-                        Text("New bookmark", maxLines = 1)
-                    }
-                    if (hasTiles) {
-                        OutlinedButton(onClick = onNewTile, modifier = Modifier.weight(1f)) {
-                            Text(
-                                "New Home Assistant tile",
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+                        onPick(card)
                     }
                 }
             }
         }
+    }
+}
+
+/** A row of the Add tile sheet: glyph, name and what it is, and a +. */
+@Composable
+private fun AddTileRow(
+    icon: ImageVector,
+    accent: Color,
+    title: String,
+    note: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier =
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .pressable(onClick = onClick, label = "Add $title")
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier =
+                Modifier.size(42.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(accent.copy(alpha = .16f)),
+        ) {
+            Icon(icon, null, tint = accent)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Alles.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(note, color = Alles.Muted, style = MaterialTheme.typography.bodySmall)
+        }
+        Icon(Icons.Rounded.Add, null, tint = Alles.Lime)
     }
 }
 

@@ -153,7 +153,7 @@ object DownloadNotifications {
                         total != null -> "${formatBytes(received)} of ${formatBytes(total)}"
                         else -> formatBytes(received)
                     },
-                    speed.takeIf { it > 0 }?.let { "${formatBytes(it)}/s" },
+                    speed.takeIf { it > 0 }?.let { "${formatBytes(it)}\u2060/\u2060s" },
                 )
                 .joinToString(" · ")
         return NotificationCompat.Builder(context, CHANNEL)
@@ -236,5 +236,6 @@ fun formatBytes(value: Long): String {
         unit += 1
     }
     val text = if (size >= 100 || unit == 0) Math.round(size).toString() else "%.1f".format(size)
-    return "$text ${units[unit]}"
+    // No line break inside a size.
+    return "$text\u00A0${units[unit]}"
 }

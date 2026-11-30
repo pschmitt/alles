@@ -78,7 +78,7 @@ fun downloadSummary(status: MediaDownloads.Status.Downloading): String =
                     "${formatBytes(status.received)} of ${formatBytes(status.total)}"
                 else -> formatBytes(status.received)
             },
-            status.bytesPerSecond.takeIf { it > 0 }?.let { "${formatBytes(it)}/s" },
+            status.bytesPerSecond.takeIf { it > 0 }?.let { "${formatBytes(it)}\u2060/\u2060s" },
         )
         .joinToString(" · ")
 

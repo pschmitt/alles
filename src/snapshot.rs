@@ -36,6 +36,8 @@ pub struct Snapshot {
     pub dashboard_items: Vec<DashboardItem>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub home_layout: Option<HomeLayout>,
+    /// Live state of the sensor tiles' entities.
+    pub sensors: Vec<EntityState>,
     pub tasks: Vec<Task>,
     pub groceries: Option<Vec<Task>>,
     pub grocery_sections: Vec<Section>,
@@ -84,12 +86,12 @@ pub async fn watched_entities(
         entities.extend(user.person.iter().cloned());
         entities.extend(user.people.iter().cloned());
         entities.extend(user.highlights.iter().map(|h| h.entity_id.clone()));
-        for tile in crate::profile::load(state, username)
-            .await?
-            .profile
-            .shortcuts
-        {
-            entities.extend(tile_entities(&tile));
+        let profile = crate::profile::load(state, username).await?.profile;
+        for tile in &profile.shortcuts {
+            entities.extend(tile_entities(tile));
+        }
+        if let Some(layout) = &profile.home_layout {
+            entities.extend(layout.sensor_entities().map(str::to_owned));
         }
     }
     Ok(entities)
@@ -194,6 +196,13 @@ pub async fn build(state: &AppState, username: &str) -> ApiResult<Snapshot> {
             control_entity,
         });
     }
+    let mut sensors = Vec::new();
+    if let (Some(ha), Some(layout), true) = (home_assistant, &profile.profile.home_layout, home_on)
+    {
+        for entity in layout.sensor_entities() {
+            sensors.extend(ha.state(entity).await);
+        }
+    }
     let health = HealthView {
         home_assistant: match home_assistant {
             Some(ha) => Some(ha.health().await),
@@ -229,6 +238,7 @@ pub async fn build(state: &AppState, username: &str) -> ApiResult<Snapshot> {
             Vec::new()
         },
         home_layout: profile.profile.home_layout,
+        sensors,
         health,
         settings: profile.profile.settings,
         tabs: visible_tabs,

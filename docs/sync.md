@@ -46,6 +46,14 @@ requested control and value. Brightness and position use percentages, color
 temperature uses kelvin, and color uses a packed RGB integer. Cover movement
 buttons omit `value`.
 
+An `entity_control` action takes `entityId`, `control` and an optional
+`value`, from an entity found with the Home Assistant search. `control` is
+`toggle`, a command (`run` for scenes, scripts, automations and buttons;
+`lock` and `unlock`; `play_pause`; `start` and `return` for vacuums; `open`,
+`stop` and `close` for covers) or a slider as for `tile_control`. The server
+requires Home write access and an actionable domain, the same entities a user
+may already put on a toggle tile.
+
 ## When the app refreshes
 
 - On start and whenever it comes to the foreground.

@@ -18,6 +18,7 @@ mod config;
 mod connectors;
 mod db;
 mod diagnostics;
+mod entities;
 mod error;
 mod events;
 mod profile;

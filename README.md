@@ -55,7 +55,8 @@ when the network returns.
 - **Editable dashboard**. Edit Home in place: drag tiles and sections, rename
   sections inline, add, change, hide or remove tiles, and mix small, large and
   wide tiles in one section. Your layout syncs
-  between web and Android.
+  between web and Android. A search tile finds and controls any Home
+  Assistant entity; sensor tiles open a graph and recent activity.
   [Dashboards](docs/web.md#home-dashboard)
 - **Accent color**: pick one of seven accents in Settings; it follows you
   between web and Android. On Android 12+ a phone can follow its Material You

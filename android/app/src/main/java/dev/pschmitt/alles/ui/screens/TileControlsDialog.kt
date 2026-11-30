@@ -29,8 +29,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Thermostat
@@ -95,6 +97,8 @@ internal fun TileControlsDialog(
     onRun: (() -> Unit)? = null,
     onToggle: (() -> Unit)? = null,
     onEdit: (() -> Unit)? = null,
+    /** More below the controls, such as an entity's recent activity. */
+    extra: (@Composable () -> Unit)? = null,
     send: (String, Int?) -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
@@ -262,6 +266,9 @@ internal fun TileControlsDialog(
                                     "open" -> Icons.Rounded.KeyboardArrowUp
                                     "close" -> Icons.Rounded.KeyboardArrowDown
                                     "stop" -> Icons.Rounded.Stop
+                                    "lock",
+                                    "unlock" -> Icons.Rounded.Lock
+                                    "return" -> Icons.Rounded.Home
                                     else -> Icons.Rounded.PlayArrow
                                 },
                                 null,
@@ -319,6 +326,8 @@ internal fun TileControlsDialog(
                     }
                 }
             }
+
+            extra?.invoke()
 
             if (onEdit != null) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
