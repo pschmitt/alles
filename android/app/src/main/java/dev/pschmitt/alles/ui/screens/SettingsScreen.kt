@@ -17,10 +17,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -253,6 +254,8 @@ fun SettingsScreen(
         }
 
         profile?.let { current ->
+            // Labelled above the card, like the other groups.
+            item { Label("Tabs") }
             item {
                 TabsCard(
                     current,
@@ -602,14 +605,15 @@ private fun AccentSettings(current: String?, enabled: Boolean, onPick: (String) 
                 color = Alles.Muted,
             )
         }
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.alpha(if (Alles.deviceColors) .45f else 1f),
+        // All seven in one row, sharing the width, as on the web.
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.widthIn(max = 340.dp).alpha(if (Alles.deviceColors) .45f else 1f),
         ) {
             Alles.accents.forEach { (name, color) ->
                 Box(
-                    Modifier.size(42.dp)
+                    Modifier.weight(1f)
+                        .aspectRatio(1f)
                         .then(
                             if (name == chosen)
                                 Modifier.border(2.dp, color, CircleShape).padding(5.dp)

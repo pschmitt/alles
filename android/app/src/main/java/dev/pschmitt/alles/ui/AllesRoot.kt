@@ -16,8 +16,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -51,6 +53,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.pschmitt.alles.AllesApplication
@@ -520,8 +523,14 @@ private fun Main(
                 }
             }
         }
+    // The keyboard needs the room: the bar steps aside while it is open.
+    val imeOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val navAway by
-        animateFloatAsState(if (navHidden.value) 1f else 0f, tween(260), label = "Tab bar")
+        animateFloatAsState(
+            if (navHidden.value || imeOpen) 1f else 0f,
+            tween(260),
+            label = "Tab bar",
+        )
 
     val topBar: @Composable () -> Unit = {
         AppTopBar(
@@ -534,8 +543,13 @@ private fun Main(
     }
 
     Box(Modifier.fillMaxSize().nestedScroll(navScroll)) {
-        AnimatedContent(tab, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "tab") {
-            current ->
+        // Screens end above the keyboard, so a focused field scrolls into view.
+        AnimatedContent(
+            tab,
+            modifier = Modifier.fillMaxSize().imePadding(),
+            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            label = "tab",
+        ) { current ->
             // A tab the user doesn't have still opens from links and the palette.
             if (snapshot != null && current.isUserTab && snapshot.tabInfo(current.route) == null) {
                 NotAvailable(current.label)
@@ -710,7 +724,6 @@ private fun Main(
             modifier =
                 Modifier.align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .imePadding()
                     .padding(start = 20.dp, end = 20.dp, bottom = 16.dp)
                     .graphicsLayer {
                         translationY = navAway * (size.height + 80.dp.toPx())

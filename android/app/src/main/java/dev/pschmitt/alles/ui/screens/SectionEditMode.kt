@@ -33,6 +33,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -153,133 +154,137 @@ internal fun SectionEditMode(
         )
         Column(verticalArrangement = Arrangement.spacedBy(gap)) {
             draft.forEach { entry ->
-                val key = entry.section
-                val name = labels[key] ?: key
-                val lifted = dragging == key
-                Column(
-                    Modifier.fillMaxWidth()
-                        .onSizeChanged { heights[key] = it.height }
-                        .zIndex(if (lifted) 1f else 0f)
-                        .graphicsLayer {
-                            if (lifted) {
-                                translationY = dragOffset
-                                scaleX = 1.02f
-                                scaleY = 1.02f
-                                shadowElevation = 16.dp.toPx()
-                                shape = RoundedCornerShape(26.dp)
-                                clip = true
-                            }
-                        }
-                        .clip(RoundedCornerShape(26.dp))
-                        .background(if (lifted) Alles.SurfaceHigh else Alles.Ink)
-                        .dashed(Alles.Outline, 26.dp)
-                        .padding(horizontal = 6.dp, vertical = 4.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier =
-                                Modifier.size(44.dp).pointerInput(key) {
-                                    val spacing = with(density) { gap.toPx() }
-                                    detectDragGestures(
-                                        onDragStart = {
-                                            dragging = key
-                                            dragOffset = 0f
-                                        },
-                                        onDragEnd = {
-                                            dragging = null
-                                            dragOffset = 0f
-                                            changed()
-                                        },
-                                        onDragCancel = {
-                                            dragging = null
-                                            dragOffset = 0f
-                                        },
-                                    ) { change, amount ->
-                                        change.consume()
-                                        dragOffset += amount.y
-                                        // Swap with a neighbour once past half of it.
-                                        val list = draft.toMutableList()
-                                        val at = list.indexOfFirst { it.section == key }
-                                        val below = list.getOrNull(at + 1)
-                                        val above = list.getOrNull(at - 1)
-                                        val down = below?.let { heights[it.section] } ?: 0
-                                        val up = above?.let { heights[it.section] } ?: 0
-                                        if (below != null && dragOffset > down / 2f) {
-                                            list.add(at + 1, list.removeAt(at))
-                                            draft = list
-                                            dragOffset -= down + spacing
-                                        } else if (above != null && dragOffset < -up / 2f) {
-                                            list.add(at - 1, list.removeAt(at))
-                                            draft = list
-                                            dragOffset += up + spacing
-                                        }
-                                    }
-                                },
-                        ) {
-                            Icon(Icons.Rounded.DragIndicator, "Drag $name", tint = Alles.Muted)
-                        }
-                        Text(
-                            name,
-                            style = MaterialTheme.typography.titleLarge,
-                            color = if (entry.visible) Alles.Text else Alles.Muted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f).padding(start = 4.dp),
-                        )
-                        if (!entry.visible) HiddenBadge()
-                        IconButton(
-                            onClick = {
-                                draft = draft.map {
-                                    if (it.section == key) it.copy(visible = !it.visible) else it
+                // Keyed by section, so a row keeps its drag gesture while it moves.
+                key(entry.section) {
+                    val key = entry.section
+                    val name = labels[key] ?: key
+                    val lifted = dragging == key
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .onSizeChanged { heights[key] = it.height }
+                            .zIndex(if (lifted) 1f else 0f)
+                            .graphicsLayer {
+                                if (lifted) {
+                                    translationY = dragOffset
+                                    scaleX = 1.02f
+                                    scaleY = 1.02f
+                                    shadowElevation = 16.dp.toPx()
+                                    shape = RoundedCornerShape(26.dp)
+                                    clip = true
                                 }
-                                changed()
                             }
-                        ) {
-                            Icon(
-                                if (entry.visible) Icons.Rounded.Visibility
-                                else Icons.Rounded.VisibilityOff,
-                                if (entry.visible) "Hide $name" else "Show $name",
-                                tint = Alles.TextSoft,
-                            )
-                        }
-                    }
-                    if (key == storesIn && stores.isNotEmpty()) {
-                        Column(
-                            Modifier.fillMaxWidth()
-                                .padding(start = 48.dp, end = 0.dp, bottom = 4.dp)
-                                .alpha(if (entry.visible) 1f else 0.5f)
-                        ) {
-                            Box(Modifier.fillMaxWidth().height(1.dp).background(Alles.Outline))
-                            Text(
-                                "Store sections",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Alles.Muted,
-                                modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
-                            )
-                            stores.forEach { (id, label) ->
-                                val off = id in hidden
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        label,
-                                        color = if (off) Alles.Muted else Alles.Text,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    if (off) HiddenBadge()
-                                    IconButton(
-                                        onClick = {
-                                            hidden = if (off) hidden - id else hidden + id
-                                            changed()
+                            .clip(RoundedCornerShape(26.dp))
+                            .background(if (lifted) Alles.SurfaceHigh else Alles.Ink)
+                            .dashed(Alles.Outline, 26.dp)
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier =
+                                    Modifier.size(44.dp).pointerInput(key) {
+                                        val spacing = with(density) { gap.toPx() }
+                                        detectDragGestures(
+                                            onDragStart = {
+                                                dragging = key
+                                                dragOffset = 0f
+                                            },
+                                            onDragEnd = {
+                                                dragging = null
+                                                dragOffset = 0f
+                                                changed()
+                                            },
+                                            onDragCancel = {
+                                                dragging = null
+                                                dragOffset = 0f
+                                            },
+                                        ) { change, amount ->
+                                            change.consume()
+                                            dragOffset += amount.y
+                                            // Swap with a neighbour once past half of it.
+                                            val list = draft.toMutableList()
+                                            val at = list.indexOfFirst { it.section == key }
+                                            val below = list.getOrNull(at + 1)
+                                            val above = list.getOrNull(at - 1)
+                                            val down = below?.let { heights[it.section] } ?: 0
+                                            val up = above?.let { heights[it.section] } ?: 0
+                                            if (below != null && dragOffset > down / 2f) {
+                                                list.add(at + 1, list.removeAt(at))
+                                                draft = list
+                                                dragOffset -= down + spacing
+                                            } else if (above != null && dragOffset < -up / 2f) {
+                                                list.add(at - 1, list.removeAt(at))
+                                                draft = list
+                                                dragOffset += up + spacing
+                                            }
                                         }
-                                    ) {
-                                        Icon(
-                                            if (off) Icons.Rounded.VisibilityOff
-                                            else Icons.Rounded.Visibility,
-                                            if (off) "Show $label" else "Hide $label",
-                                            tint = Alles.TextSoft,
+                                    },
+                            ) {
+                                Icon(Icons.Rounded.DragIndicator, "Drag $name", tint = Alles.Muted)
+                            }
+                            Text(
+                                name,
+                                style = MaterialTheme.typography.titleLarge,
+                                color = if (entry.visible) Alles.Text else Alles.Muted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).padding(start = 4.dp),
+                            )
+                            if (!entry.visible) HiddenBadge()
+                            IconButton(
+                                onClick = {
+                                    draft = draft.map {
+                                        if (it.section == key) it.copy(visible = !it.visible)
+                                        else it
+                                    }
+                                    changed()
+                                }
+                            ) {
+                                Icon(
+                                    if (entry.visible) Icons.Rounded.Visibility
+                                    else Icons.Rounded.VisibilityOff,
+                                    if (entry.visible) "Hide $name" else "Show $name",
+                                    tint = Alles.TextSoft,
+                                )
+                            }
+                        }
+                        if (key == storesIn && stores.isNotEmpty()) {
+                            Column(
+                                Modifier.fillMaxWidth()
+                                    .padding(start = 48.dp, end = 0.dp, bottom = 4.dp)
+                                    .alpha(if (entry.visible) 1f else 0.5f)
+                            ) {
+                                Box(Modifier.fillMaxWidth().height(1.dp).background(Alles.Outline))
+                                Text(
+                                    "Store sections",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Alles.Muted,
+                                    modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
+                                )
+                                stores.forEach { (id, label) ->
+                                    val off = id in hidden
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            label,
+                                            color = if (off) Alles.Muted else Alles.Text,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
                                         )
+                                        if (off) HiddenBadge()
+                                        IconButton(
+                                            onClick = {
+                                                hidden = if (off) hidden - id else hidden + id
+                                                changed()
+                                            }
+                                        ) {
+                                            Icon(
+                                                if (off) Icons.Rounded.VisibilityOff
+                                                else Icons.Rounded.Visibility,
+                                                if (off) "Show $label" else "Hide $label",
+                                                tint = Alles.TextSoft,
+                                            )
+                                        }
                                     }
                                 }
                             }

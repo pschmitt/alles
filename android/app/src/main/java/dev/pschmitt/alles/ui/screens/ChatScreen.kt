@@ -29,10 +29,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -151,6 +153,7 @@ fun ChatScreen(
     sharedFiles: List<Uri> = emptyList(),
     onSharedFilesHandled: () -> Unit = {},
 ) {
+    val imeOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val conversations by
         repository.conversations().collectAsStateWithLifecycle(initialValue = emptyList())
     // No conversation picked: continue the latest, or start a fresh one.
@@ -376,10 +379,16 @@ fun ChatScreen(
                     repository.send(id, text, messageId, attachments)
                 },
                 onMessage = onMessage,
+                // Room for the tab bar, which steps aside while the keyboard is open.
                 modifier =
                     Modifier.navigationBarsPadding()
                         .imePadding()
-                        .padding(start = 20.dp, end = 20.dp, bottom = 96.dp, top = 8.dp),
+                        .padding(
+                            start = 20.dp,
+                            end = 20.dp,
+                            bottom = if (imeOpen) 8.dp else 96.dp,
+                            top = 8.dp,
+                        ),
             )
         }
     }
@@ -805,7 +814,10 @@ private fun ConversationsSheet(
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Alles.Surface) {
         Column(
-            Modifier.padding(horizontal = 12.dp).padding(bottom = 16.dp).navigationBarsPadding()
+            Modifier.padding(horizontal = 12.dp)
+                .padding(bottom = 16.dp)
+                .navigationBarsPadding()
+                .imePadding()
         ) {
             Text(
                 "Chats",
@@ -1541,7 +1553,10 @@ private fun ArchivedSheet(
         containerColor = Alles.Surface,
     ) {
         Column(
-            Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp).navigationBarsPadding()
+            Modifier.padding(horizontal = 20.dp)
+                .padding(bottom = 32.dp)
+                .navigationBarsPadding()
+                .imePadding()
         ) {
             Text("Archived", style = MaterialTheme.typography.headlineSmall, color = Alles.Text)
             Spacer(Modifier.height(12.dp))

@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
@@ -62,6 +63,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.pschmitt.alles.data.SessionStore
@@ -242,6 +245,11 @@ fun AdminScreen(
                         title,
                         { title = it.take(200) },
                         label = { Text("Title") },
+                        keyboardOptions =
+                            KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Sentences,
+                                imeAction = ImeAction.Next,
+                            ),
                         singleLine = true,
                         colors = allesFieldColors(),
                         modifier = Modifier.fillMaxWidth(),
@@ -250,6 +258,8 @@ fun AdminScreen(
                         body,
                         { body = it.take(2000) },
                         label = { Text("Message (optional)") },
+                        keyboardOptions =
+                            KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                         minLines = 2,
                         colors = allesFieldColors(),
                         modifier = Modifier.fillMaxWidth(),

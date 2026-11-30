@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -53,6 +55,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.pschmitt.alles.net.AllesApi
@@ -408,7 +413,8 @@ internal fun TileEditorSheet(
         Column(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier =
-                Modifier.verticalScroll(rememberScrollState())
+                Modifier.imePadding()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 22.dp)
                     .padding(bottom = 24.dp)
                     .navigationBarsPadding(),
@@ -422,6 +428,11 @@ internal fun TileEditorSheet(
                 title,
                 { title = it.take(80) },
                 label = { Text("Title") },
+                keyboardOptions =
+                    KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Sentences,
+                        imeAction = ImeAction.Next,
+                    ),
                 singleLine = true,
                 colors = allesFieldColors(),
                 modifier = Modifier.fillMaxWidth(),
@@ -430,6 +441,11 @@ internal fun TileEditorSheet(
                 subtitle,
                 { subtitle = it.take(120) },
                 label = { Text("Subtitle (optional)") },
+                keyboardOptions =
+                    KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Sentences,
+                        imeAction = ImeAction.Next,
+                    ),
                 singleLine = true,
                 colors = allesFieldColors(),
                 modifier = Modifier.fillMaxWidth(),
@@ -461,6 +477,13 @@ internal fun TileEditorSheet(
                             domain,
                             { domain = it.trim() },
                             label = { Text("Domain") },
+                            keyboardOptions =
+                                KeyboardOptions(
+                                    capitalization = KeyboardCapitalization.None,
+                                    autoCorrectEnabled = false,
+                                    keyboardType = KeyboardType.Ascii,
+                                    imeAction = ImeAction.Next,
+                                ),
                             singleLine = true,
                             colors = allesFieldColors(),
                             modifier = Modifier.weight(1f),
@@ -469,6 +492,13 @@ internal fun TileEditorSheet(
                             service,
                             { service = it.trim() },
                             label = { Text("Service") },
+                            keyboardOptions =
+                                KeyboardOptions(
+                                    capitalization = KeyboardCapitalization.None,
+                                    autoCorrectEnabled = false,
+                                    keyboardType = KeyboardType.Ascii,
+                                    imeAction = ImeAction.Next,
+                                ),
                             singleLine = true,
                             colors = allesFieldColors(),
                             modifier = Modifier.weight(1f),
@@ -497,6 +527,7 @@ internal fun TileEditorSheet(
                         query,
                         { query = it },
                         label = { Text("Search") },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         singleLine = true,
                         colors = allesFieldColors(),
                         modifier =

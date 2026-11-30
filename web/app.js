@@ -2778,6 +2778,9 @@ function renderTasks(content) {
   if (openTaskId && !document.querySelector("dialog.task-sheet")) void taskSheet(openTaskId);
 }
 
+/** Todoist writes "every Monday,Wednesday"; a space after each comma reads better. */
+const dueText = text => text?.replace(/,(?=\S)/g, ", ");
+
 function taskSection(id, heading, tasks, headingTag, grocery) {
   const section = node("section", null, "task-group");
   section.dataset.group = id;
@@ -3030,7 +3033,7 @@ function taskRow(task, grocery) {
     }
     if (due.isRecurring) {
       const recurring = node("span");
-      recurring.append(icon("repeat"), document.createTextNode(due.string || "Repeats"));
+      recurring.append(icon("repeat"), document.createTextNode(dueText(due.string) || "Repeats"));
       meta.append(recurring);
     }
   }
@@ -3069,7 +3072,7 @@ function linkified(text, className) {
 const priorityLabels = [[4, "P1"], [3, "P2"], [2, "P3"], [1, "P4"]];
 const dueLabel = due => {
   if (!due?.date) return "";
-  if (due.string) return due.string;
+  if (due.string) return dueText(due.string);
   const date = new Date(due.date.length > 10 ? due.date : `${due.date}T00:00`);
   return due.date.length > 10
     ? date.toLocaleString([], {weekday: "short", day: "numeric", month: "short", ...clock})

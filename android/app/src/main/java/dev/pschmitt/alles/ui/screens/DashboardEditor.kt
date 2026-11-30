@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -1785,7 +1786,10 @@ private fun AddTileSheet(
         containerColor = Alles.Surface,
     ) {
         Column(
-            Modifier.padding(horizontal = 20.dp).padding(bottom = 20.dp).navigationBarsPadding()
+            Modifier.padding(horizontal = 20.dp)
+                .padding(bottom = 20.dp)
+                .navigationBarsPadding()
+                .imePadding()
         ) {
             Text("Add to $sectionName", style = MaterialTheme.typography.headlineSmall)
             Spacer(Modifier.height(12.dp))

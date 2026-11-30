@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -63,6 +64,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import com.mikepenz.markdown.m3.Markdown
 import dev.pschmitt.alles.net.AllesApi
@@ -148,7 +150,8 @@ fun TaskDetailSheet(
         Column(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier =
-                Modifier.verticalScroll(rememberScrollState())
+                Modifier.imePadding()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 22.dp)
                     .padding(bottom = 24.dp)
                     .navigationBarsPadding(),
@@ -202,7 +205,11 @@ fun TaskDetailSheet(
                             { title = it.take(500) },
                             readOnly = locked,
                             textStyle = MaterialTheme.typography.headlineSmall,
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardOptions =
+                                KeyboardOptions(
+                                    capitalization = KeyboardCapitalization.Sentences,
+                                    imeAction = ImeAction.Done,
+                                ),
                             keyboardActions =
                                 KeyboardActions(
                                     onDone = {
@@ -236,7 +243,11 @@ fun TaskDetailSheet(
                         label = { Text("Due") },
                         placeholder = { Text("e.g. tomorrow 9am") },
                         singleLine = true,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardOptions =
+                            KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Sentences,
+                                imeAction = ImeAction.Done,
+                            ),
                         keyboardActions =
                             KeyboardActions(
                                 onDone = {

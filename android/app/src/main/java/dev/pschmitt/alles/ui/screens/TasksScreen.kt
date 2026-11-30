@@ -74,6 +74,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -881,7 +882,12 @@ private fun TaskRow(
                     .takeIf { it > 0 }
                     ?.let { if (it == 1) "1 comment" else "$it comments" }
             val meta =
-                listOfNotNull(task.due?.string, task.labels.firstOrNull(), comments)
+                // Todoist writes "every Monday,Wednesday": a space after each comma.
+                listOfNotNull(
+                        task.due?.string?.replace(Regex(",(?=\\S)"), ", "),
+                        task.labels.firstOrNull(),
+                        comments,
+                    )
                     .joinToString(" · ")
             if (meta.isNotEmpty() && !done) {
                 Text(
@@ -938,7 +944,11 @@ private fun QuickAdd(
             },
             singleLine = true,
             shape = RoundedCornerShape(28.dp),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardOptions =
+                KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Sentences,
+                    imeAction = ImeAction.Done,
+                ),
             keyboardActions = KeyboardActions(onDone = { submit() }),
             colors =
                 OutlinedTextFieldDefaults.colors(

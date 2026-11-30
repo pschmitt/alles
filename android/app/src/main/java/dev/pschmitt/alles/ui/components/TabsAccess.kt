@@ -67,7 +67,6 @@ fun TabsCard(
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text("Tabs", style = MaterialTheme.typography.titleLarge, color = Alles.Text)
         Text(
             "Hide tabs you don't use. They still open from links and the palette.",
             color = Alles.Muted,
@@ -86,8 +85,7 @@ fun TabsCard(
             val readOnly = profile.tabs.access[id] == "read"
             SwitchRow(
                 title = "Show ${TAB_LABELS[id] ?: id}",
-                subtitle =
-                    if (readOnly) "Read only, set by an admin." else "In the bar at the bottom.",
+                subtitle = if (readOnly) "Read only, set by an admin." else null,
                 checked = id !in profile.tabs.hidden,
                 enabled = true,
                 onChange = { visible ->
