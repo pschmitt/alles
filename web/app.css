@@ -688,7 +688,9 @@ dialog::-webkit-scrollbar { display: none; }
 .entity { display: flex; align-items: center; gap: .75rem; width: 100%; padding: .55rem .7rem; border: 0; border-radius: .6rem; background: transparent; text-align: left; }
 .entity:hover { background: var(--surface-high); }
 .entity[aria-selected="true"] { background: color-mix(in srgb, var(--lime) 14%, transparent); }
-.entity > span:first-child { flex: 1; min-width: 0; }
+.entity > span:first-child:not(.entity-glyph), .entity > .entity-glyph + span { flex: 1; min-width: 0; }
+.entity-glyph { display: grid; place-items: center; flex: none; width: 2rem; height: 2rem; border-radius: .6rem; background: var(--surface-high); color: var(--text-soft, var(--muted)); }
+.entity-glyph svg.icon { width: 1.15rem; height: 1.15rem; }
 .entity strong, .entity small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .entity small { color: var(--muted); font-size: .78rem; }
 .entity .badge { text-transform: none; }
@@ -1515,8 +1517,21 @@ button.sensor-tile { border: 0; text-align: left; font: inherit; cursor: pointer
 .entity-activity { display: grid; gap: .5rem; margin-top: 1rem; }
 .entity-activity h3 { margin: 0; font-size: 1rem; }
 .entity-activity-list { display: grid; gap: .1rem; max-height: 16rem; overflow-y: auto; }
-.entity-activity-row { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: .75rem; padding: .35rem 0; border-bottom: 1px solid var(--outline); font-size: .92rem; }
-.entity-activity-row:last-child { border-bottom: 0; }
+/* A timeline: time, a dot on a line, then the change. */
+.entity-activity-row { position: relative; display: grid; grid-template-columns: 5.5rem 1rem minmax(0, 1fr); align-items: center; gap: .6rem; padding: .3rem 0; font-size: .92rem; }
+.entity-activity-row time { font-variant-numeric: tabular-nums; font-size: .85rem; }
+.entity-activity-row::before { content: ""; position: absolute; left: calc(5.5rem + .6rem + .5rem - 1px); top: 0; bottom: 0; width: 2px; background: var(--outline); }
+.entity-activity-row:first-child::before { top: 50%; }
+.entity-activity-row:last-child::before { bottom: 50%; }
+.activity-dot { position: relative; z-index: 1; justify-self: center; width: .7rem; height: .7rem; border-radius: 50%; background: var(--muted); box-shadow: 0 0 0 3px var(--surface); }
+.activity-dot[data-tone="on"] { background: var(--lime); }
+.activity-dot[data-tone="gone"] { background: var(--coral); }
+.activity-what { min-width: 0; }
+.state-pill { display: inline-block; padding: .12rem .6rem; border-radius: 999px; font-size: .82rem; font-weight: 600; background: var(--surface-high); color: var(--text-soft, var(--text)); }
+.state-pill[data-tone="on"] { background: color-mix(in srgb, var(--lime) 20%, transparent); color: var(--lime); }
+.state-pill[data-tone="gone"] { background: color-mix(in srgb, var(--coral) 16%, transparent); color: var(--coral); }
+.entity-timeline:empty { display: none; }
+.entity-timeline svg { width: 100%; }
 .sensor-dialog { width: min(100% - 1.5rem, 34rem); }
 .sensor-now { display: flex; align-items: center; gap: .85rem; margin: .25rem 0 1rem; }
 .sensor-now .glyph { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: .9rem; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
@@ -1632,3 +1647,10 @@ svg.icon.mdi { fill: currentColor; stroke: none; }
 .device-facts dt svg.icon { width: 1rem; height: 1rem; flex: none; }
 .device-facts dd { margin: 0; overflow-wrap: anywhere; }
 .property-mark svg.icon { width: 1.25rem; height: 1.25rem; color: var(--coral); }
+
+/* Next up with nothing due: calmer than a task, with a check that is not a button. */
+.next-up.is-caught-up { background: var(--surface); color: var(--text); cursor: pointer; }
+.next-up.is-caught-up .next-up-label { opacity: 1; color: var(--muted); }
+.caught-up-mark { display: grid; place-items: center; flex: none; width: 3.5rem; height: 3.5rem; border-radius: 1.1rem; background: color-mix(in srgb, var(--lime) 18%, transparent); color: var(--lime); }
+.next-up-tile:not(.is-wide):not(.is-compact) .caught-up-mark { position: absolute; top: .75rem; right: .75rem; width: 2.5rem; height: 2.5rem; border-radius: .85rem; }
+.next-up-tile.is-compact .caught-up-mark { width: 2.2rem; height: 2.2rem; border-radius: .75rem; }

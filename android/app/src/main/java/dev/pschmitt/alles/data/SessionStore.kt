@@ -104,6 +104,13 @@ class SessionStore(context: Context, private val temporary: Boolean = false) {
         get() = prefs.getBoolean(KEY_AUTO_LOCATION, false)
         set(value) = prefs.edit { putBoolean(KEY_AUTO_LOCATION, value) }
 
+    /** Home's layout edited offline, as JSON, until the server has it. */
+    var pendingHomeLayout: String?
+        get() = prefs.getString(KEY_PENDING_HOME, null)
+        set(value) = prefs.edit {
+            if (value == null) remove(KEY_PENDING_HOME) else putString(KEY_PENDING_HOME, value)
+        }
+
     var automaticDeviceSharing: Boolean
         get() = prefs.getBoolean(KEY_AUTO_DEVICE, false)
         set(value) = prefs.edit { putBoolean(KEY_AUTO_DEVICE, value) }
@@ -190,6 +197,7 @@ class SessionStore(context: Context, private val temporary: Boolean = false) {
         const val KEY_STATE = "pkce_state"
         const val KEY_AUTO_LOCATION = "automatic_location_sharing"
         const val KEY_AUTO_DEVICE = "automatic_device_sharing"
+        const val KEY_PENDING_HOME = "pending_home_layout"
         const val KEY_DEVICE_PROPERTY = "device_property"
         const val KEY_PUSH_ENDPOINT = "push_endpoint"
         const val KEY_SETTINGS_DIRTY = "settings_dirty"

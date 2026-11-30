@@ -455,7 +455,13 @@ data class DeviceAnswer(
 
 /** A Home Assistant entity for the tile editor's picker. */
 @Serializable
-data class HaEntity(val entityId: String, val name: String? = null, val state: String = "")
+data class HaEntity(
+    val entityId: String,
+    val name: String? = null,
+    val state: String = "",
+    /** Home Assistant's icon for it (its own, else the default for its kind). */
+    val icon: String? = null,
+)
 
 @Serializable
 data class Briefing(

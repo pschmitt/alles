@@ -10,6 +10,7 @@ import dev.pschmitt.alles.data.db.PendingAction
 import dev.pschmitt.alles.net.AllesApi
 import dev.pschmitt.alles.net.ApiException
 import dev.pschmitt.alles.net.ChatUpload
+import dev.pschmitt.alles.net.HomeLayoutSection
 import dev.pschmitt.alles.net.LiveEvent
 import dev.pschmitt.alles.net.Profile
 import dev.pschmitt.alles.net.ProfileSettings
@@ -113,6 +114,64 @@ class Repository(
             }
         )
 
+    private val _pendingHome =
+        MutableStateFlow(
+            session.pendingHomeLayout?.let {
+                runCatching { api.json.decodeFromString<List<HomeLayoutSection>>(it) }.getOrNull()
+            }
+        )
+
+    /**
+     * Home's layout as edited on this phone and not on the server yet (edited offline). Home shows
+     * it instead of the server's until [flushHome] saves it.
+     */
+    val pendingHome: StateFlow<List<HomeLayoutSection>?> = _pendingHome.asStateFlow()
+
+    /** Keep an edited Home layout on this phone and send it once online. */
+    fun queueHomeLayout(layout: List<HomeLayoutSection>) {
+        session.pendingHomeLayout = api.json.encodeToString(layout)
+        _pendingHome.value = layout
+        SyncWorker.kick(context)
+    }
+
+    /** The editor saved the layout on the server itself: nothing is pending any more. */
+    fun homeLayoutSaved() {
+        session.pendingHomeLayout = null
+        _pendingHome.value = null
+    }
+
+    /**
+     * Send the Home layout edited offline. The latest edit wins over the server's layout. False to
+     * try again later (offline).
+     */
+    suspend fun flushHome(): Boolean {
+        val layout = _pendingHome.value ?: return true
+        if (session.token.value == null) return true
+        val user =
+            decode(db.snapshots().get()?.json ?: return false)?.user?.username ?: return false
+        repeat(2) {
+            try {
+                val current = api.profile(user)
+                api.saveProfile(user, ProfileUpdate(current.version, homeLayout = layout))
+                // Edited again meanwhile: that one goes next time.
+                if (_pendingHome.value == layout) homeLayoutSaved()
+                _messages.tryEmit("Saved your offline changes to Home")
+                return true
+            } catch (e: ApiException) {
+                if (e.serverDown || e.code == 429) return false
+                // 409: the profile moved on between reading and writing; read again.
+                if (e.code != 409) {
+                    homeLayoutSaved()
+                    _messages.tryEmit("Couldn't save your offline changes to Home: ${e.message}")
+                    return true
+                }
+            } catch (_: java.io.IOException) {
+                return false
+            }
+        }
+        return false
+    }
+
     /** The last TV overview, kept for offline use; the TV screen and the palette read it. */
     val tv: StateFlow<TvOverview?> = _tv.asStateFlow()
 
@@ -138,7 +197,15 @@ class Repository(
             ),
         )
 
-    val state: Flow<AppState> =
+    val state: Flow<AppState>
+        get() =
+            combine(baseState, _pendingHome) { state, pending ->
+                // A layout edited offline shows until the server has it.
+                if (pending == null) state
+                else state.copy(snapshot = state.snapshot?.copy(homeLayout = pending))
+            }
+
+    private val baseState: Flow<AppState> =
         combine(db.snapshots().observe(), db.outbox().observe(), online, serverDown, live.states) {
             cached,
             pending,
@@ -439,6 +506,7 @@ class Repository(
      * worker retries with backoff).
      */
     suspend fun flush(): Boolean = flushLock.withLock {
+        val homeSent = flushHome()
         var changed = false
         var sentDirectly = false
         // Home Assistant tiles' actions, for sending them to Home Assistant directly.
@@ -503,7 +571,7 @@ class Repository(
             if (sentDirectly) kotlinx.coroutines.delay(1_500)
             refresh()
         }
-        true
+        homeSent
     }
 
     private fun describe(action: PendingAction): String =

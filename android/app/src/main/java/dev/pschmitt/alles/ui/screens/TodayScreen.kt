@@ -126,6 +126,10 @@ fun TodayScreen(
     editTileRequest: Int,
     onEditTileRequestHandled: () -> Unit,
     onRefresh: suspend () -> Boolean,
+    /** Home's layout edited offline, not on the server yet. */
+    pendingHome: List<HomeLayoutSection>? = null,
+    onQueueHomeLayout: (List<HomeLayoutSection>) -> Unit = {},
+    onHomeLayoutSaved: () -> Unit = {},
     onShortcut: (String) -> Unit,
     onTileControl: (String, String, String, Int?) -> Unit,
     onEntityControl: (String, String, Int?) -> Unit,
@@ -289,14 +293,14 @@ fun TodayScreen(
     // A tile menu's Edit: into edit mode, straight to that tile's Customize sheet.
     var styleOnEdit by remember(username) { mutableStateOf<String?>(null) }
     fun customize(card: HomeLayoutCard) {
-        if (!canManageHome || !state.online) return
+        if (!canManageHome) return
         styleOnEdit = card.key
         editing = true
     }
     var saved by remember(username) { mutableStateOf<Profile?>(null) }
     LaunchedEffect(editTileRequest) {
         if (editTileRequest > 0) {
-            if (state.online) editing = true
+            editing = true
             onEditTileRequestHandled()
         }
     }
@@ -311,8 +315,10 @@ fun TodayScreen(
             HomeCardKind.Overview ->
                 when (OverviewCard.entries.firstOrNull { it.id == card.id }) {
                     OverviewCard.Briefing -> false
+                    // A task, or "All caught up" when nothing is due.
                     OverviewCard.NextUp ->
-                        snap.briefing.nextTask?.let { it.id !in state.pendingTaskIds } == true
+                        snap.briefing.nextTask?.let { it.id !in state.pendingTaskIds }
+                            ?: snap.user.connectors.todoist
                     OverviewCard.Weather -> snap.briefing.weather != null
                     OverviewCard.Tasks -> snap.user.connectors.todoist
                     OverviewCard.PeopleAtHome -> snap.briefing.people.isNotEmpty()
@@ -534,6 +540,9 @@ fun TodayScreen(
             snapshot = snapshot,
             api = api,
             online = state.online,
+            pendingLayout = pendingHome,
+            onQueueLayout = onQueueHomeLayout,
+            onLayoutSaved = onHomeLayoutSaved,
             startStyling = styleOnEdit,
             onDone = { profile ->
                 editing = false
@@ -595,12 +604,11 @@ fun TodayScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.weight(1f),
                     )
-                    if (state.online) {
-                        TextButton(onClick = { editing = true }) {
-                            Icon(Icons.Rounded.Edit, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Edit")
-                        }
+                    // Offline too: layout changes wait on this phone until it is back online.
+                    TextButton(onClick = { editing = true }) {
+                        Icon(Icons.Rounded.Edit, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Edit")
                     }
                 }
             }
@@ -1008,7 +1016,11 @@ private fun NextUpTile(
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
     onOpen: () -> Unit = {},
+    /** Nothing due: a calm "All caught up", the check is a mark and a tap opens Tasks. */
+    caughtUp: Boolean = false,
 ) {
+    val fill = if (caughtUp) Alles.Surface else Alles.Lime
+    val ink = if (caughtUp) Alles.Text else Alles.Ink
     val shape = RoundedCornerShape(if (compact) 22.dp else 32.dp)
     // A tap opens the task's details, as in Tasks; the check completes it.
     val open = Modifier.pressable(onClick = onOpen, label = "Open $content")
@@ -1019,10 +1031,17 @@ private fun NextUpTile(
             modifier =
                 Modifier.size(size)
                     .clip(RoundedCornerShape(if (size < 44.dp) 12.dp else 16.dp))
-                    .background(Alles.Ink)
-                    .pressable(onClick = onDone, label = "Mark done"),
+                    .background(if (caughtUp) Alles.Lime.copy(alpha = 0.18f) else Alles.Ink)
+                    .then(
+                        if (caughtUp) Modifier
+                        else Modifier.pressable(onClick = onDone, label = "Mark done")
+                    ),
         ) {
-            Icon(Icons.Rounded.Check, contentDescription = "Mark done", tint = Alles.Lime)
+            Icon(
+                Icons.Rounded.Check,
+                contentDescription = if (caughtUp) null else "Mark done",
+                tint = Alles.Lime,
+            )
         }
     }
     when {
@@ -1034,21 +1053,21 @@ private fun NextUpTile(
                         .fillMaxHeight()
                         .clip(shape)
                         .then(open)
-                        .background(Alles.Lime)
+                        .background(fill)
                         .padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(
                         content,
                         style = MaterialTheme.typography.titleSmall,
-                        color = Alles.Ink,
+                        color = ink,
                         maxLines = if (wide) 1 else 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         if (wide) label else time ?: "Next up",
                         style = MaterialTheme.typography.labelSmall,
-                        color = Alles.Ink.copy(alpha = 0.7f),
+                        color = ink.copy(alpha = 0.7f),
                         maxLines = 1,
                     )
                 }
@@ -1056,18 +1075,11 @@ private fun NextUpTile(
                 check(36.dp)
             }
         !wide ->
-            Box(
-                modifier
-                    .fillMaxHeight()
-                    .clip(shape)
-                    .then(open)
-                    .background(Alles.Lime)
-                    .padding(14.dp)
-            ) {
+            Box(modifier.fillMaxHeight().clip(shape).then(open).background(fill).padding(14.dp)) {
                 Text(
                     label,
                     style = MaterialTheme.typography.labelMedium,
-                    color = Alles.Ink.copy(alpha = 0.7f),
+                    color = ink.copy(alpha = 0.7f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.align(Alignment.TopStart).padding(end = 44.dp),
@@ -1076,7 +1088,7 @@ private fun NextUpTile(
                 Text(
                     content,
                     style = MaterialTheme.typography.titleMedium,
-                    color = Alles.Ink,
+                    color = ink,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.align(Alignment.BottomStart),
@@ -1090,19 +1102,19 @@ private fun NextUpTile(
                         .fillMaxHeight()
                         .clip(shape)
                         .then(open)
-                        .background(Alles.Lime)
+                        .background(fill)
                         .padding(start = 18.dp, end = 12.dp, top = 12.dp, bottom = 14.dp),
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(
                         label,
                         style = MaterialTheme.typography.labelMedium,
-                        color = Alles.Ink.copy(alpha = 0.7f),
+                        color = ink.copy(alpha = 0.7f),
                     )
                     Text(
                         content,
                         style = MaterialTheme.typography.titleLarge,
-                        color = Alles.Ink,
+                        color = ink,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -1134,8 +1146,9 @@ private fun Tiles(
             when (card) {
                 // The greeting card is gone; old layouts may still name it.
                 OverviewCard.Briefing -> Unit
-                OverviewCard.NextUp ->
-                    briefing.nextTask?.let { next ->
+                OverviewCard.NextUp -> {
+                    val next = briefing.nextTask
+                    if (next != null)
                         NextUpTile(
                             time = next.time,
                             content = next.content,
@@ -1145,7 +1158,19 @@ private fun Tiles(
                             modifier = Modifier.weight(1f),
                             onOpen = { onOpenTask(next.id) },
                         )
-                    }
+                    // Nothing due: say so instead of leaving a gap.
+                    else if (snapshot.user.connectors.todoist)
+                        NextUpTile(
+                            time = null,
+                            content = "All caught up",
+                            compact = compact,
+                            wide = wide,
+                            onDone = {},
+                            modifier = Modifier.weight(1f),
+                            onOpen = onOpenTasks,
+                            caughtUp = true,
+                        )
+                }
                 OverviewCard.Weather ->
                     briefing.weather?.let { weather ->
                         StatTile(

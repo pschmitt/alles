@@ -603,6 +603,9 @@ private fun Main(
                         onEditTileRequestHandled = { editHomeRequest = 0 },
                         onMessage = { scope.launch { snackbar.showSnackbar(it) } },
                         onRefresh = { repository.refresh() },
+                        pendingHome = repository.pendingHome.collectAsStateWithLifecycle().value,
+                        onQueueHomeLayout = repository::queueHomeLayout,
+                        onHomeLayoutSaved = repository::homeLayoutSaved,
                         onShortcut = runShortcut,
                         onTileControl = { shortcutId, entityId, control, value ->
                             if (!denied("home")) {

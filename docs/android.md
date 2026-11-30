@@ -92,7 +92,10 @@ you tap it, here and with **Edit** on Tasks, TV and Admin (Admin's tools start
 collapsed, so the page is a list). Tapping a heading opens or closes it until the
 app restarts. Tapping a bookmark or Home Assistant tile edits it. Changes save on
 their own and can be undone and redone step by step with the arrows next to
-**Done**, which leaves edit mode. In Tasks, completing a task or moving a
+**Done**, which leaves edit mode. Offline, **Edit** still works for the layout
+(moving, resizing, hiding and styling tiles, sections): changes save on the
+phone (**Saved on this phone**) and are sent once it is back online; bookmarks
+and Home Assistant tiles need a connection. In Tasks, completing a task or moving a
 grocery item shows a snackbar with **Undo**, and the undo button in the Tasks
 header steps back further. Press and hold any Home Assistant tile for
 its sheet: what it does, a **Run** button for scripts and scenes, an on/off

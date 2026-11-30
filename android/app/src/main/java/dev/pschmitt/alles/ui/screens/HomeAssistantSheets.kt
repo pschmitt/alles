@@ -5,8 +5,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -400,9 +403,56 @@ private fun RecentActivity(api: AllesApi, online: Boolean, entityId: String) {
             value = loadHistory(api, online, entityId, 24)
         }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        // The last day as a band of states, then what happened, as a timeline.
+        history
+            ?.getOrNull()
+            ?.takeIf { it.states.isNotEmpty() }
+            ?.let {
+                Text(
+                    "Last 24 hours",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Alles.Text,
+                )
+                SensorChart(it, 24)
+            }
         Text("Recent activity", style = MaterialTheme.typography.titleSmall, color = Alles.Text)
         ActivityList(history)
     }
+}
+
+/** How a state reads at a glance: on (lime), gone (unavailable, unknown) or off. */
+private fun stateTone(state: String): Color =
+    when (state) {
+        "on",
+        "open",
+        "playing",
+        "home",
+        "unlocked",
+        "detected",
+        "heat",
+        "cool",
+        "auto" -> Alles.Lime
+        "unavailable",
+        "unknown",
+        "" -> Alles.Coral
+        else -> Alles.Muted
+    }
+
+/** A state as a small colored pill. */
+@Composable
+private fun StatePill(state: String) {
+    val tone = stateTone(state)
+    Text(
+        state.replace('_', ' ').replaceFirstChar { it.uppercase() },
+        color = if (tone == Alles.Muted) Alles.TextSoft else tone,
+        style = MaterialTheme.typography.labelMedium,
+        modifier =
+            Modifier.clip(RoundedCornerShape(50))
+                .background(
+                    if (tone == Alles.Muted) Alles.SurfaceHigh else tone.copy(alpha = 0.18f)
+                )
+                .padding(horizontal = 10.dp, vertical = 3.dp),
+    )
 }
 
 private suspend fun loadHistory(
@@ -441,14 +491,39 @@ private fun ActivityRow(item: EntityActivity) {
         if (day.format(at) == day.format(Date()))
             DateFormat.getTimeInstance(DateFormat.SHORT, locale).format(at)
         else java.text.SimpleDateFormat("EEE HH:mm", locale).format(at)
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+    // "changed to on" (Home Assistant's logbook): the state as a pill.
+    val state =
+        Regex("^changed to (.+)$").find(item.message)?.groupValues?.get(1)
+            ?: mapOf("turned on" to "on", "turned off" to "off")[item.message]
+    // A timeline: time, a dot on a line, then the change.
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+    ) {
         Text(
             time,
             color = Alles.Muted,
             style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.width(88.dp),
+            modifier = Modifier.width(80.dp),
         )
-        Text(item.message, color = Alles.TextSoft, style = MaterialTheme.typography.bodyMedium)
+        Box(Modifier.width(20.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
+            Box(Modifier.width(2.dp).fillMaxHeight().background(Alles.Outline))
+            Box(
+                Modifier.size(10.dp)
+                    .clip(CircleShape)
+                    .background(state?.let(::stateTone) ?: Alles.Muted)
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Box(Modifier.padding(vertical = 5.dp)) {
+            if (state != null) StatePill(state)
+            else
+                Text(
+                    item.message,
+                    color = Alles.TextSoft,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+        }
     }
 }
 

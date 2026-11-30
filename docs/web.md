@@ -67,7 +67,8 @@ choose **Done** when you are finished.
 - **Rename**: tap a section's name and type. An empty name keeps the default.
 - **Everything is a tile**: Next up too, so each can be
   moved, resized, removed and added back with **Add tile**. Tapping Next up
-  opens the task's details, as in Tasks; its check completes the task.
+  opens the task's details, as in Tasks; its check completes the task. With
+  nothing due it says **All caught up** and opens Tasks.
 - **Size**: the resize badge in a tile's corner opens a 4×4 grid: tap a cell
   to make the tile that many units wide and high (a phone row is four units
   across, a small tile one row high), from a 1×1 icon to 4×4; 2×1 is small,
@@ -95,7 +96,9 @@ choose **Done** when you are finished.
 - **Search Home Assistant**: the tile opens a search over the lights,
   switches, scenes, scripts, locks, covers and other things you can control.
   Pick one for its controls, as on a Home Assistant tile (on/off, sliders,
-  colors, commands), and what happened to it today.
+  colors, commands), and what happened to it today: the last 24 hours as a
+  band of states, then a timeline of changes with each state as a colored pill
+  (on, off, unavailable).
 - **Sensor tiles** show one reading (temperature, power, a door, ...). Tap one
   for its graph over 24 hours or 7 days (a band of states for on/off sensors)
   and its recent activity. **Add
@@ -151,7 +154,10 @@ Assistant logo.
 
 While editing Home, tap a bookmark to change or delete it and drag it to move
 it. Bookmarks and their places sync through your Alles profile. You can open saved
-shortcuts while offline and make changes when connected.
+shortcuts while offline. **Edit** works offline too: moving, resizing, hiding
+and styling tiles and editing sections save on this device (**Saved on this
+device**) and reach the server once it is back; the latest edit wins. New or
+changed bookmarks and Home Assistant tiles need a connection.
 
 ## Browser app
 

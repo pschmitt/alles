@@ -37,7 +37,8 @@ when the network returns.
   [Chat uploads](docs/web.md#chat-uploads)
 - **Offline first**: the app renders from its Room copy of the last snapshot
   and queues actions in an outbox with client-generated ids, so a retried
-  upload never runs twice. See [docs/sync.md](docs/sync.md).
+  upload never runs twice. Home can be rearranged offline; the layout syncs
+  when the connection is back. See [docs/sync.md](docs/sync.md).
 - **Server pushes**: live events over SSE while the app is open, encrypted
   Web Push through UnifiedPush or opt-in direct Android delivery in the
   background, plus `POST /api/v1/notify` for automations. [Push](docs/push.md)

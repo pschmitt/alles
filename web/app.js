@@ -648,6 +648,7 @@ async function refresh(redraw = true) {
   fetchedAt = Date.now();
   if (snapshot.profileVersion) profileVersions.set(username, snapshot.profileVersion);
   write("snapshot", snapshot);
+  overlayPendingHome();
   updateAccount();
   updateSync();
   markNav();
@@ -938,6 +939,7 @@ async function flush() {
   if (flushing || !token || !username) return;
   flushing = true;
   try {
+    await flushHomeLayout();
     while (token) {
       const [action] = outbox();
       if (!action) break;
@@ -1122,7 +1124,8 @@ function renderToday(content) {
     const end = node("div", null, "today-toolbar-end");
     end.append(homeEditStatus(), homeHistoryButtons(), button("Done", stopHomeEdit, "button primary", "check"));
     toolbar.append(end);
-  } else if (online()) {
+  } else {
+    // Offline too: layout changes wait on this device until it is back online.
     toolbar.append(button("Edit", () => { startHomeEdit(); render(); }, "button ghost", "edit"));
   }
   content.append(toolbar);
@@ -1278,7 +1281,9 @@ function overviewTile(section, queued) {
   const {briefing, tasks, user} = snapshot;
   if (section === "nextUp") {
     const next = briefing.nextTask;
-    return next && !queued.has(next.id) ? nextUpTile(next) : null;
+    if (next && !queued.has(next.id)) return nextUpTile(next);
+    // Nothing due: say so instead of leaving a gap.
+    return user.connectors.todoist ? caughtUpTile() : null;
   }
   if (section === "weather" && briefing.weather) {
     const {condition, temperature, unit} = briefing.weather;
@@ -1356,6 +1361,27 @@ function nextUpTile(next) {
   card.onclick = () => void taskSheet(next.id);
   card.addEventListener("keydown", event => {
     if (event.target === card && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); void taskSheet(next.id); }
+  });
+  return card;
+}
+
+/** Next up with nothing due: a calm "All caught up"; a tap opens Tasks. */
+function caughtUpTile() {
+  const card = node("article", null, "next-up next-up-tile is-caught-up");
+  const body = node("div", null, "body");
+  const label = node("p", null, "next-up-label");
+  label.append(node("span", overviewLabels.nextUp, "next-up-word"));
+  body.append(label, node("p", "All caught up", "next-up-content"));
+  const mark = node("span", null, "caught-up-mark");
+  mark.append(icon("check"));
+  card.append(body, mark);
+  card.tabIndex = 0;
+  card.setAttribute("role", "link");
+  card.setAttribute("aria-label", "Next up: all caught up. Open Tasks");
+  const open = () => { setRoute("/tasks"); void run(renderRoute); };
+  card.onclick = open;
+  card.addEventListener("keydown", event => {
+    if (event.target === card && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); open(); }
   });
   return card;
 }
@@ -1512,12 +1538,17 @@ function entityDialog(entity) {
     send: (control, value) => send(control.id, value),
     after: () => {
       const section = node("div", null, "entity-activity");
-      section.append(node("h3", "Recent activity"));
+      // The last day as a band of states, then what happened, as a timeline.
+      const timeline = node("div", null, "entity-timeline");
+      section.append(node("h3", "Last 24 hours"), timeline, node("h3", "Recent activity"));
       const list = node("div", null, "entity-activity-list");
       list.append(loading());
       section.append(list);
-      void entityHistory(entity.entityId, 24).then(history => list.replaceChildren(...activityRows(history.activity)))
-        .catch(error => list.replaceChildren(node("p", error.message || "Couldn't load the activity.", "muted")));
+      void entityHistory(entity.entityId, 24).then(history => {
+        if (history.states?.length) timeline.replaceChildren(sensorChart(history, 24));
+        else timeline.remove();
+        list.replaceChildren(...activityRows(history.activity, history.entity));
+      }).catch(error => { timeline.remove(); list.replaceChildren(node("p", error.message || "Couldn't load the activity.", "muted")); });
       return section;
     },
   });
@@ -1528,14 +1559,36 @@ async function entityHistory(id, hours) {
   return json(`/ha/entities/${encodeURIComponent(id)}/history?hours=${hours}`);
 }
 
-function activityRows(activity) {
+/** How a state reads at a glance: on (lime), gone (unavailable, unknown) or off. */
+function stateTone(state) {
+  if (onStates.has(state)) return "on";
+  if (["unavailable", "unknown", ""].includes(state)) return "gone";
+  return "off";
+}
+
+/** A state as a small colored pill. */
+function statePill(state, entity) {
+  const pill = node("span", sensorValue(state, null, entity), "state-pill");
+  pill.dataset.tone = stateTone(state);
+  return pill;
+}
+
+/** What happened, newest first, as a timeline: time, a dot, and the change with its state as a pill. */
+function activityRows(activity, entity) {
   if (!activity?.length) return [node("p", "Nothing happened in this period.", "muted")];
   return activity.slice(0, 20).map(item => {
     const row = node("div", null, "entity-activity-row");
     const at = new Date(item.at);
     const sameDay = at.toDateString() === new Date().toDateString();
-    row.append(node("time", at.toLocaleString(undefined, sameDay ? {hour: "2-digit", minute: "2-digit"} : {weekday: "short", hour: "2-digit", minute: "2-digit"}), "muted"),
-      node("span", item.message));
+    // "changed to on" (Home Assistant's logbook): the state as a pill.
+    const state = item.state ?? item.message.match(/^changed to (.+)$/)?.[1]
+      ?? {"turned on": "on", "turned off": "off"}[item.message];
+    const dot = node("span", null, "activity-dot");
+    if (state != null) dot.dataset.tone = stateTone(state);
+    const what = node("span", null, "activity-what");
+    if (state != null) what.append(statePill(state, entity));
+    else what.append(document.createTextNode(item.message));
+    row.append(node("time", at.toLocaleString(undefined, sameDay ? {hour: "2-digit", minute: "2-digit"} : {weekday: "short", hour: "2-digit", minute: "2-digit"}), "muted"), dot, what);
     return row;
   });
 }
@@ -1582,7 +1635,7 @@ function sensorDialog(id) {
       title.textContent = history.entity.name;
       reading.textContent = sensorValue(history.entity.state, history.entity.unit, history.entity);
       graph.replaceChildren(sensorChart(history, hours));
-      activity.replaceChildren(...activityRows(history.activity));
+      activity.replaceChildren(...activityRows(history.activity, history.entity));
     } catch (error) {
       graph.replaceChildren(node("p", error.message || "Couldn't load the history.", "muted"));
     }
@@ -1936,7 +1989,39 @@ function dashboardSections() {
   return [...today, {section: "shortcuts", visible: visible && !tabInfo("home")?.hidden}];
 }
 
+/** Home's layout as edited offline, until the server has it (see flushHomeLayout). */
+const pendingHomeLayout = () => read(key("pendingHomeLayout"), null);
+
+/** Home shows a layout edited offline until the server has it. */
+function overlayPendingHome() {
+  const pending = pendingHomeLayout();
+  if (pending && snapshot) snapshot = {...snapshot, homeLayout: pending};
+}
+
+/** Sends the Home layout edited offline. The latest edit wins over the server's layout. */
+async function flushHomeLayout() {
+  const pending = pendingHomeLayout();
+  if (!pending || !online() || !token || !username || homeEdit) return;
+  try {
+    const fresh = await loadProfile(username);
+    const stored = await saveProfile(username, {homeLayout: pending}, fresh.version);
+    // Edited again meanwhile: that one goes next time.
+    if (JSON.stringify(pendingHomeLayout()) === JSON.stringify(pending)) removeCached("pendingHomeLayout");
+    applyStoredProfile(username, stored);
+    toast("Saved your offline changes to Home", "info");
+    await refresh().catch(() => {});
+  } catch (error) {
+    // Offline again: next time. Refused for good: drop it and say so.
+    if (error.status && error.status !== 409 && error.status < 500) {
+      removeCached("pendingHomeLayout");
+      toast(`Couldn't save your offline changes to Home: ${error.message}`, "error");
+    }
+  }
+}
+
 function effectiveHomeLayout() {
+  const pending = pendingHomeLayout();
+  if (pending) return normalizeHomeLayout(structuredClone(pending));
   if (snapshot.homeLayout) return normalizeHomeLayout(structuredClone(snapshot.homeLayout));
   const itemOrder = dashboardItems();
   return normalizeHomeLayout(dashboardSections().map(({section, visible, title}) => {
@@ -2217,7 +2302,7 @@ const homeCardKey = card => `${card.kind}:${card.id}`;
 const homeSectionName = section => section.title || dashboardLabels[section.id] || "New section";
 
 function startHomeEdit() {
-  if (!snapshot || !online()) return;
+  if (!snapshot) return;
   const draft = effectiveHomeLayout();
   homeEdit = {user: username, draft, version: snapshot.profileVersion,
     status: "", queue: Promise.resolve(), timer: null, focus: null,
@@ -2317,6 +2402,7 @@ function paintHomeStatus(element, edit) {
   element.replaceChildren();
   if (state === "saving") element.append(node("span", null, "spinner"), document.createTextNode("Saving…"));
   else if (state === "saved") element.append(icon("check"), document.createTextNode("Saved"));
+  else if (state === "offline") element.append(icon("cloud"), document.createTextNode("Saved on this device"));
   else if (state === "error") {
     element.append(icon("alert"), document.createTextNode("Not saved"));
     const retry = button("Retry", () => persistHome(edit).catch(() => {}), "toast-action");
@@ -2354,15 +2440,29 @@ function persistHome(edit, changes = {}, {record = true} = {}) {
   // A bookmark or tile change is one undo step, with the content before it.
   const recorded = record && content;
   if (recorded) recordHome(edit, true);
+  // Offline the layout waits on this device; bookmarks and tiles need the server.
+  const keepOffline = () => {
+    if (content) {
+      setHomeStatus(edit, "error");
+      throw new Error("Bookmarks and tiles can only be changed online");
+    }
+    write("pendingHomeLayout", structuredClone(edit.draft));
+    overlayPendingHome();
+    setHomeStatus(edit, "offline");
+  };
   const task = edit.queue.then(async () => {
+    if (!online()) return keepOffline();
     setHomeStatus(edit, "saving");
     try {
       const stored = await saveProfile(edit.user, {homeLayout: structuredClone(edit.draft), ...changes}, edit.version);
       edit.version = stored.version;
       applyStoredProfile(edit.user, stored);
+      removeCached("pendingHomeLayout");
       setHomeStatus(edit, "saved");
       if (content && homeEdit === edit) renderHomeLater();
     } catch (error) {
+      // The connection dropped or the server is down: keep the layout here.
+      if (!error.status || serverDown) return keepOffline();
       setHomeStatus(edit, "error");
       if (error.status === 409) {
         const fresh = await loadProfile(edit.user).catch(() => null);
@@ -2733,6 +2833,10 @@ function openHomeCard(card, section) {
   }
   const item = dashboardItemData(card);
   if (!item || !canWrite("home")) return;
+  if (!online()) {
+    toast("Bookmarks and tiles can only be changed online", "info");
+    return;
+  }
   const dropCard = () => {
     for (const candidate of edit.draft) {
       candidate.cards = candidate.cards.filter(entry => homeCardKey(entry) !== homeCardKey(card));
@@ -2809,7 +2913,8 @@ function homeAddSheet(section) {
     return row;
   };
   const create = node("div", null, "home-add-list home-add-create");
-  if (canWrite("home")) {
+  // New bookmarks and tiles need the server; placing existing ones works offline.
+  if (canWrite("home") && online()) {
     const bookmark = addRow("external", "sky", "New bookmark", "A link to any web page", () => {
       dialog.close();
       editBookmark(null, {onSave: next => {
@@ -6792,6 +6897,8 @@ function editTile({user, tile, admin, onSave, onDelete}) {
   const head = node("div", null, "sheet-head");
   head.append(node("h2", tile ? "Edit tile" : "New tile"), closeButton(() => dialog.close()));
   const preview = node("div", null, "shortcut preview");
+  // The chosen entity's Home Assistant icon, for "auto" before the tile is saved.
+  let entityIcon = null;
   const field = (label, input, hint) => {
     const wrap = node("label", null, "field");
     wrap.append(node("span", label), input);
@@ -6905,10 +7012,14 @@ function editTile({user, tile, admin, onSave, onDelete}) {
         option.setAttribute("aria-selected", String(entity.entityId === draft.action.entity_id));
         const label = node("span");
         label.append(node("strong", entity.name || entity.entityId), node("small", entity.entityId));
-        option.append(label, node("span", entity.state, "badge"));
+        const glyph = node("span", null, "entity-glyph");
+        glyph.append(icon(entity.icon || "mdi:home-assistant"));
+        option.append(glyph, label, node("span", entity.state, "badge"));
         option.onclick = () => {
           // The action follows from the entity: scripts run, scenes activate, the rest toggle.
           draft.action = {kind: kindFor(entity.entityId), entity_id: entity.entityId};
+          entityIcon = entity.icon || null;
+          drawLook();
           drawKinds();
           if (!title.value.trim()) { title.value = entity.name || entity.entityId; title.dispatchEvent(new Event("input")); }
           showChosen();
@@ -6922,7 +7033,13 @@ function editTile({user, tile, admin, onSave, onDelete}) {
     search.oninput = drawList;
     target.append(chosen, search, list);
     drawList();
-    loadEntities(user).then(result => { entities = result; drawList(); })
+    loadEntities(user).then(result => {
+      entities = result;
+      // Editing a tile: its entity's icon, for "auto".
+      const current = entities.find(entity => entity.entityId === draft.action.entity_id);
+      if (current?.icon && !entityIcon) { entityIcon = current.icon; drawLook(); }
+      drawList();
+    })
       .catch(error => { list.replaceChildren(node("p", error.status === 501 ? "Home Assistant is not connected for this user." : error.message, "muted")); });
   }
   drawKinds();
@@ -6936,7 +7053,7 @@ function editTile({user, tile, admin, onSave, onDelete}) {
   colors.setAttribute("role", "radiogroup");
   colors.setAttribute("aria-label", "Color");
   // Home Assistant's own icon first, the app's icons, the one picked from the search.
-  const haIcon = () => snapshot?.shortcuts?.find(item => item.id === draft.id)?.state?.icon || "mdi:home-assistant";
+  const haIcon = () => entityIcon || snapshot?.shortcuts?.find(item => item.id === draft.id)?.state?.icon || "mdi:home-assistant";
   let found = [];
   const iconSearch = node("input", null, "icon-search");
   iconSearch.type = "search";
@@ -6984,7 +7101,7 @@ function editTile({user, tile, admin, onSave, onDelete}) {
   const drawPreview = () => {
     preview.dataset.slot = draft.color;
     const glyph = node("span", null, "glyph");
-    glyph.append(icon(draft.icon));
+    glyph.append(icon(draft.icon === "auto" ? haIcon() : draft.icon));
     const text = node("span");
     text.append(node("span", title.value.trim() || "New tile", "title"));
     if (subtitle.value.trim()) text.append(node("span", subtitle.value.trim(), "subtitle"));
@@ -8390,6 +8507,7 @@ void run(async () => {
   username = impersonation?.username ?? store.getItem("alles.user");
   if (!username) { forgetAccount(); return; }
   snapshot = read(key("snapshot"), undefined);
+  overlayPendingHome();
   // Live Home Assistant states from the saved snapshot's entities, even if alles is down.
   connectHaLive();
   setRoute(location.pathname);

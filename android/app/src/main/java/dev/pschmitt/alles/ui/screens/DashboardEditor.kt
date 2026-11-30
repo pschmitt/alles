@@ -43,6 +43,7 @@ import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -554,6 +555,8 @@ internal enum class SaveStatus {
     Idle,
     Saving,
     Saved,
+    /** Kept on this phone, sent once online. */
+    Offline,
     Failed,
 }
 
@@ -583,6 +586,12 @@ internal fun HomeEditMode(
     snapshot: Snapshot,
     api: AllesApi,
     online: Boolean,
+    /** A layout edited offline and not on the server yet: the editor starts from it. */
+    pendingLayout: List<HomeLayoutSection>? = null,
+    /** Keep the layout on this phone until it is back online. */
+    onQueueLayout: (List<HomeLayoutSection>) -> Unit = {},
+    /** The layout reached the server: nothing is pending any more. */
+    onLayoutSaved: () -> Unit = {},
     onDone: (Profile?) -> Unit,
     onMessage: (String) -> Unit,
     cardAvailable: (HomeLayoutCard) -> Boolean,
@@ -604,6 +613,8 @@ internal fun HomeEditMode(
     var status by remember(username) { mutableStateOf(SaveStatus.Idle) }
     var revision by remember(username) { mutableIntStateOf(0) }
     var dirty by remember(username) { mutableStateOf(false) }
+    // Set when the editor opens with offline changes, to send them right away.
+    var changedLater by remember(username) { mutableStateOf(false) }
     var editing by remember(username) { mutableStateOf<Editing?>(null) }
     var adding by remember(username) { mutableStateOf<String?>(null) }
     var pickingSensor by remember(username) { mutableStateOf<String?>(null) }
@@ -620,28 +631,65 @@ internal fun HomeEditMode(
         future.clear()
     }
 
+    // Offline (or a server that is down), the layout is edited from this phone's copy and kept
+    // here until it is back online; bookmarks and tiles need the server.
+    fun startOffline() {
+        draft =
+            snapshot.normalizeHomeLayout(
+                pendingLayout ?: snapshot.homeLayout ?: snapshot.legacyHomeLayout()
+            )
+        status = SaveStatus.Offline
+    }
     LaunchedEffect(username) {
+        if (!online) {
+            startOffline()
+            return@LaunchedEffect
+        }
         try {
             val loaded = api.profile(username)
             profile = loaded
-            draft = snapshot.normalizeHomeLayout(loaded.homeLayout ?: snapshot.legacyHomeLayout())
+            draft =
+                snapshot.normalizeHomeLayout(
+                    pendingLayout ?: loaded.homeLayout ?: snapshot.legacyHomeLayout()
+                )
+            // Changes made offline that have not been sent yet: send them now.
+            if (pendingLayout != null) changedLater = true
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            onMessage(e.message ?: "Couldn't load Home.")
-            onDone(null)
+        } catch (e: ApiException) {
+            if (e.serverDown) startOffline()
+            else {
+                onMessage(e.message ?: "Couldn't load Home.")
+                onDone(null)
+            }
+        } catch (_: java.io.IOException) {
+            startOffline()
         }
+    }
+
+    // Offline, a layout change waits on this phone; content (bookmarks, tiles) can't.
+    fun queue(content: Boolean): Boolean {
+        if (content) {
+            status = SaveStatus.Failed
+            onMessage("Bookmarks and tiles can only be changed online")
+            return false
+        }
+        onQueueLayout(draft)
+        status = SaveStatus.Offline
+        return true
     }
 
     // Saves run one after another, each with the version the last one returned.
     suspend fun persist(content: Boolean = false, update: (Profile) -> ProfileUpdate): Boolean =
         mutex.withLock {
-            val current = profile ?: return@withLock false
             dirty = false
+            val current = profile
+            if (current == null || !online) return@withLock queue(content)
             status = SaveStatus.Saving
             try {
                 profile = api.saveProfile(username, update(current))
                 status = SaveStatus.Saved
+                onLayoutSaved()
                 true
             } catch (e: CancellationException) {
                 throw e
@@ -659,9 +707,13 @@ internal fun HomeEditMode(
                             status = SaveStatus.Idle
                             onMessage("Home changed on another device. This is the latest version.")
                         }
-                } else if (!content) onMessage(e.message ?: "Couldn't save Home")
+                } else if (e.serverDown) return@withLock queue(content)
+                else if (!content) onMessage(e.message ?: "Couldn't save Home")
                 else onMessage(e.message ?: "Couldn't save")
                 false
+            } catch (_: java.io.IOException) {
+                // The connection dropped: keep the layout here.
+                queue(content)
             } catch (e: Exception) {
                 status = SaveStatus.Failed
                 if (content) onMessage(e.message ?: "Couldn't save")
@@ -675,6 +727,12 @@ internal fun HomeEditMode(
         dirty = true
         status = SaveStatus.Saving
         revision++
+    }
+    LaunchedEffect(changedLater) {
+        if (changedLater) {
+            changedLater = false
+            saveLayout()
+        }
     }
     LaunchedEffect(revision) {
         if (revision == 0) return@LaunchedEffect
@@ -701,14 +759,20 @@ internal fun HomeEditMode(
     }
 
     fun step(back: Boolean) {
-        val current = profile ?: return
-        val entry = (if (back) past else future).removeLastOrNull() ?: return
+        val current = profile
+        val entry = (if (back) past else future).lastOrNull() ?: return
         val content = entry.bookmarks != null
+        // Undoing a bookmark or tile change needs the server.
+        if (content && current == null) {
+            onMessage("Bookmarks and tiles can only be changed online")
+            return
+        }
+        (if (back) past else future).removeAt((if (back) past else future).lastIndex)
         (if (back) future else past) +=
             HistoryEntry(
                 draft,
-                current.bookmarks.takeIf { content },
-                current.shortcuts.takeIf { content },
+                current?.bookmarks.takeIf { content },
+                current?.shortcuts.takeIf { content },
             )
         draft = entry.layout
         status = SaveStatus.Saving
@@ -735,7 +799,6 @@ internal fun HomeEditMode(
         }
 
     fun open(card: HomeLayoutCard) {
-        val current = profile ?: return
         if (!card.visible) {
             update { sections ->
                 sections.map { section ->
@@ -749,7 +812,8 @@ internal fun HomeEditMode(
             }
             return
         }
-        if (!canWriteHome || !online) return
+        val current = profile
+        if (!canWriteHome || !online || current == null) return
         when (card.kind) {
             HomeCardKind.Bookmark ->
                 current.bookmarks
@@ -1011,7 +1075,8 @@ internal fun HomeEditMode(
                     modifier = Modifier.padding(top = 8.dp, bottom = 14.dp),
                 )
                 val current = profile
-                if (current == null) {
+                // Offline there is no profile: the layout comes from this phone's copy.
+                if (current == null && status != SaveStatus.Offline) {
                     Text("Loading…", color = Alles.Muted)
                     return@Column
                 }
@@ -1221,7 +1286,8 @@ internal fun HomeEditMode(
         }
     }
 
-    val current = profile ?: return
+    // Null offline: placing, hiding and styling tiles still work; bookmarks and tiles don't.
+    val current = profile
     adding?.let { target ->
         val section = draft.find { it.id == target }
         if (section == null) {
@@ -1236,8 +1302,12 @@ internal fun HomeEditMode(
                     snapshot.dashboardItemOrder(snapshot.dashboardItems.orEmpty()).map {
                         it.toLayoutCard()
                     } +
-                    current.bookmarks.map { HomeLayoutCard(HomeCardKind.Bookmark, it.id) } +
-                    current.shortcuts.map { HomeLayoutCard(HomeCardKind.Shortcut, it.id) } +
+                    (current?.bookmarks ?: snapshot.bookmarks).map {
+                        HomeLayoutCard(HomeCardKind.Bookmark, it.id)
+                    } +
+                    (current?.shortcuts?.map { it.id } ?: snapshot.shortcuts.map { it.id }).map {
+                        HomeLayoutCard(HomeCardKind.Shortcut, it)
+                    } +
                     snapshot.briefing.people.mapNotNull { person ->
                         person.entityId?.let { HomeLayoutCard(HomeCardKind.Person, it) }
                     } +
@@ -1333,7 +1403,7 @@ internal fun HomeEditMode(
         drop: HomeLayoutCard? = null,
         update: (Profile) -> ProfileUpdate,
     ) {
-        if (busy) return
+        if (busy || current == null) return
         busy = true
         val previous = draft
         val entry = HistoryEntry(previous, current.bookmarks, current.shortcuts)
@@ -1352,6 +1422,7 @@ internal fun HomeEditMode(
             }
         }
     }
+    if (current == null) return
     when (val target = editing) {
         null -> Unit
         is Editing.EditBookmark ->
@@ -1487,6 +1558,15 @@ internal fun SaveStatusLabel(status: SaveStatus, retry: () -> Unit) {
                 Icon(Icons.Rounded.Check, null, Modifier.size(16.dp), tint = Alles.Lime)
                 Spacer(Modifier.width(4.dp))
                 Text("Saved", color = Alles.Muted, style = MaterialTheme.typography.labelMedium)
+            }
+            SaveStatus.Offline -> {
+                Icon(Icons.Rounded.CloudOff, null, Modifier.size(16.dp), tint = Alles.Sun)
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    "Saved on this phone",
+                    color = Alles.Muted,
+                    style = MaterialTheme.typography.labelMedium,
+                )
             }
             SaveStatus.Failed -> {
                 Icon(Icons.Rounded.ErrorOutline, null, Modifier.size(16.dp), tint = Alles.Coral)

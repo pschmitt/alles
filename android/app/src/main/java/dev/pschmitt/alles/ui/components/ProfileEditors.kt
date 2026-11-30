@@ -646,7 +646,11 @@ internal fun TileEditorSheet(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 // Home Assistant's own icon first, the app's icons, then the search's.
-                val haIcon = tile?.id?.let { haIconOf(it) } ?: "mdi:home-assistant"
+                // The chosen entity's icon right away, before the tile is saved.
+                val haIcon =
+                    entities?.find { it.entityId == entity }?.icon
+                        ?: tile?.id?.let { haIconOf(it) }
+                        ?: "mdi:home-assistant"
                 val names =
                     (listOf("auto") +
                             tileIcons +
@@ -867,6 +871,19 @@ private fun EntityRow(entity: HaEntity, selected: Boolean, onClick: () -> Unit) 
                 .pressable(onClick = onClick, label = entity.name ?: entity.entityId)
                 .padding(horizontal = 12.dp, vertical = 9.dp),
     ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier =
+                Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(Alles.SurfaceHigh),
+        ) {
+            Icon(
+                iconFor(entity.icon ?: "mdi:home-assistant"),
+                null,
+                tint = Alles.TextSoft,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 entity.name ?: entity.entityId,
