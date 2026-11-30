@@ -506,6 +506,14 @@ a.tile:active { transform: scale(.98); }
 
 /* ---------- Admin ---------- */
 .panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: .75rem; align-items: start; }
+.panels.panels-masonry { display: block; container-type: inline-size; }
+.panels-flow { display: flex; flex-direction: column; gap: .75rem; }
+.panels-col { display: contents; }
+@container (min-width: 44.75rem) {
+  .panels-flow { flex-direction: row; align-items: flex-start; }
+  .panels-col { display: flex; flex: 1; flex-direction: column; gap: .75rem; min-width: 0; }
+  .panels-col > * { order: 0 !important; }
+}
 .panel { padding: 1.5rem; border-radius: var(--radius-l); background: var(--surface); }
 .panel h2 { display: flex; align-items: center; gap: .65rem; margin: 0 0 .35rem; font: 700 1.3rem/1.2 var(--display); letter-spacing: -.02em; }
 .panel h2 svg.icon { color: var(--accent, var(--lime)); }

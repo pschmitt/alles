@@ -6426,9 +6426,18 @@ function renderAdmin() {
   }
   // In the order the user chose; hidden ones are left out.
   const built = {services: adminServicesPanel(), notify, location: locate, manage, impersonate};
-  for (const {section, visible} of adminEditOptions().layout(snapshot?.settings)) {
-    if (visible && built[section]) panels.append(built[section]);
-  }
+  // Two columns that stack on their own (no gap under a short panel), filled
+  // left, right, left... in the chosen order; one column, in order, on phones.
+  const columns = [node("div", null, "panels-col"), node("div", null, "panels-col")];
+  const shown = adminEditOptions().layout(snapshot?.settings).filter(({section, visible}) => visible && built[section]);
+  shown.forEach(({section}, index) => {
+    built[section].style.order = String(index);
+    columns[index % 2].append(built[section]);
+  });
+  const flow = node("div", null, "panels-flow");
+  flow.append(...columns);
+  panels.classList.add("panels-masonry");
+  panels.append(flow);
   panel.append(panels);
   renderSent();
 }
