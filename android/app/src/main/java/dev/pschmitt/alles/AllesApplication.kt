@@ -51,12 +51,14 @@ class AllesApplication : Application() {
                 object : DefaultLifecycleObserver {
                     override fun onStart(owner: LifecycleOwner) {
                         live.start()
+                        repository.live.start()
                         SyncWorker.kick(this@AllesApplication)
                     }
 
                     override fun onStop(owner: LifecycleOwner) {
                         privateTabs.lockAll()
                         live.stop()
+                        repository.live.stop()
                     }
                 }
             )

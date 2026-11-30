@@ -120,6 +120,8 @@ data class ProfileSettings(
     val taskSections: List<TaskSectionPreference>? = null,
     /** The media page's sections in order, as on the web. */
     val tvSections: List<TaskSectionPreference>? = null,
+    /** The Admin page's panels in order, as on the web. */
+    val adminSections: List<TaskSectionPreference>? = null,
     /**
      * Grocery project sections left off the Tasks page; null keeps them, and is left out of saves.
      */

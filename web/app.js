@@ -513,6 +513,9 @@ function forgetAccount() {
   liveConnected = false;
   fetchedAt = 0;
   haDirect = null;
+  haSocket?.close();
+  haSocket = null;
+  liveStates.clear();
   try { localStorage.removeItem("alles.ha"); } catch { /* blocked */ }
   if (username) {
     for (const name of ["snapshot", "outbox", "conversations", "recipient"]) store.removeItem(key(name));
@@ -639,6 +642,7 @@ async function refresh(redraw = true) {
   const next = await json("/snapshot");
   if (seq !== refreshSeq) return;
   snapshot = next;
+  overlayLiveStates();
   if (snapshot.user.username !== username) throw new Error("The signed-in account changed.");
   fetchedAt = Date.now();
   if (snapshot.profileVersion) profileVersions.set(username, snapshot.profileVersion);
@@ -648,7 +652,8 @@ async function refresh(redraw = true) {
   markNav();
   if (redraw && !["chat", "admin", "settings", "manage"].includes(view) && !homeEdit) render();
   // Once per page load, so a new token (or a revoked one) reaches this device.
-  if (!haDirectChecked) { haDirectChecked = true; void loadHaDirect(); }
+  if (!haDirectChecked) { haDirectChecked = true; void loadHaDirect().then(connectHaLive); }
+  else connectHaLive();
 }
 
 /* ---------- Home Assistant, directly ---------- */
@@ -670,6 +675,84 @@ async function loadHaDirect() {
       haDirect = {user: username, url: null};
       try { localStorage.removeItem("alles.ha"); } catch { /* blocked */ }
     }
+  }
+}
+
+/* Live states straight from Home Assistant: the entities on Home come from its
+   websocket (`subscribe_entities`) and win over the snapshot's, so tiles are right
+   at once and stay right while alles is down. */
+const liveStates = new Map();
+let haSocket = null, haSocketKey = "", haSocketRetry;
+function homeEntities() {
+  const ids = new Set();
+  for (const shortcut of snapshot?.shortcuts ?? []) {
+    const id = shortcut.state?.entityId ?? shortcut.stateEntity ?? shortcut.action?.entity_id;
+    if (id) ids.add(id);
+  }
+  for (const sensor of snapshot?.sensors ?? []) ids.add(sensor.entityId);
+  return [...ids].sort();
+}
+function connectHaLive() {
+  if (!haDirect?.url || haDirect.user !== username || !snapshot) return;
+  const ids = homeEntities();
+  const key = `${haDirect.url}|${ids.join(",")}`;
+  if (haSocket && haSocketKey === key && haSocket.readyState <= WebSocket.OPEN) return;
+  clearTimeout(haSocketRetry);
+  const previous = haSocket;
+  haSocket = null;
+  previous?.close();
+  if (!ids.length) return;
+  haSocketKey = key;
+  let socket;
+  try { socket = new WebSocket(`${haDirect.url.replace(/^http/, "ws")}/api/websocket`); } catch { return; }
+  haSocket = socket;
+  socket.onmessage = event => {
+    let message;
+    try { message = JSON.parse(event.data); } catch { return; }
+    if (message.type === "auth_required") socket.send(JSON.stringify({type: "auth", access_token: haDirect.token}));
+    else if (message.type === "auth_ok") socket.send(JSON.stringify({id: 1, type: "subscribe_entities", entity_ids: ids}));
+    else if (message.type === "auth_invalid") socket.close();
+    else if (message.type === "event" && message.event) applyLiveStates(message.event);
+  };
+  socket.onclose = () => {
+    if (haSocket !== socket) return;
+    haSocket = null;
+    haSocketRetry = setTimeout(connectHaLive, 5000);
+  };
+}
+/** Applies a `subscribe_entities` event: `a` adds, `c` changes (`+` set, `-` removed), `r` removes. */
+function applyLiveStates(event) {
+  for (const [id, entity] of Object.entries(event.a ?? {})) liveStates.set(id, {state: entity.s, attributes: {...entity.a}});
+  for (const [id, change] of Object.entries(event.c ?? {})) {
+    const entity = liveStates.get(id) ?? {state: null, attributes: {}};
+    if (change["+"]) {
+      if ("s" in change["+"]) entity.state = change["+"].s;
+      if (change["+"].a) Object.assign(entity.attributes, change["+"].a);
+    }
+    for (const name of change["-"]?.a ?? []) delete entity.attributes[name];
+    liveStates.set(id, entity);
+  }
+  for (const id of event.r ?? []) liveStates.delete(id);
+  overlayLiveStates();
+  if (!["chat", "admin", "settings", "manage"].includes(view) && !homeEdit) {
+    cancelAnimationFrame(applyLiveStates.frame);
+    applyLiveStates.frame = requestAnimationFrame(() => render());
+  }
+}
+/** Puts the live states into the snapshot's tiles and sensors. */
+function overlayLiveStates() {
+  if (!liveStates.size || !snapshot) return;
+  for (const shortcut of snapshot.shortcuts ?? []) {
+    const live = shortcut.state && liveStates.get(shortcut.state.entityId);
+    if (!live?.state) continue;
+    shortcut.state = {...shortcut.state, state: live.state};
+    const brightness = shortcut.controls?.find(control => control.id === "brightness");
+    if (brightness) brightness.value = live.state === "on" && live.attributes.brightness != null
+      ? Math.round(Math.min(live.attributes.brightness, 255) * 100 / 255) : brightness.value;
+  }
+  for (const sensor of snapshot.sensors ?? []) {
+    const live = liveStates.get(sensor.entityId);
+    if (live?.state) sensor.state = live.state;
   }
 }
 
@@ -6162,13 +6245,15 @@ function advancedNotification(target) {
 /** Whether each service alles talks to is up right now (`/admin/services`): one status
     line ("All good", "2 services are down"), the services behind it on demand. */
 function serviceSummary(services) {
-  const down = services.filter(item => item.status === "down").length;
-  const unhappy = services.filter(item => item.status === "degraded").length;
-  const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
-  if (down) return {status: "down", icon: "mdi:close-circle",
-    text: `${count(down, "service")} ${down === 1 ? "is" : "are"} down${unhappy ? `, ${unhappy} not happy` : ""}`};
-  if (unhappy) return {status: "degraded", icon: "mdi:alert-circle",
-    text: `${count(unhappy, "service")} ${unhappy === 1 ? "isn't" : "aren't"} happy`};
+  // One or two services by name, more by count.
+  const say = list => list.length <= 2 ? list.map(item => item.name).join(" and ") : `${list.length} services`;
+  const down = services.filter(item => item.status === "down");
+  const unhappy = services.filter(item => item.status === "degraded");
+  const plural = list => list.length > 1;
+  if (down.length) return {status: "down", icon: "mdi:close-circle",
+    text: `${say(down)} ${plural(down) ? "are" : "is"} down${unhappy.length ? `; ${say(unhappy)} ${plural(unhappy) ? "aren't" : "isn't"} happy` : ""}`};
+  if (unhappy.length) return {status: "degraded", icon: "mdi:alert-circle",
+    text: `${say(unhappy)} ${plural(unhappy) ? "aren't" : "isn't"} happy`};
   return {status: "ok", icon: "mdi:check-circle", text: "All good"};
 }
 
@@ -6234,9 +6319,26 @@ function adminServicesPanel() {
   return section;
 }
 
+const adminSectionLabels = {
+  services: "Services", notify: "Send a notification", location: "Ask for a location",
+  manage: "Manage apps", impersonate: "Impersonate",
+};
+const adminEditOptions = () => ({
+  title: "Admin", labels: adminSectionLabels, setting: "adminSections",
+  layout: settings => sectionLayout(settings?.adminSections, adminSectionLabels),
+});
+
 function renderAdmin() {
   const panel = $("#view");
-  panel.append(node("h1", "Admin", "page-title"));
+  // Edit: reorder and hide the panels, as on Tasks and TV.
+  if (pageEdit?.page === "admin" && snapshot) {
+    pageEditView(panel, adminEditOptions());
+    return;
+  }
+  const head = node("div", null, "page-head");
+  head.append(node("h1", "Admin", "page-title"));
+  if (snapshot && online()) head.append(button("Edit", () => startPageEdit("admin"), "button ghost", "edit"));
+  panel.append(head);
   if (!recipientsLoaded) { panel.append(loading()); return; }
   if (!recipients.length) {
     panel.append(empty("users", "No recipients.", "Add users to the server's users file to message them."));
@@ -6322,7 +6424,11 @@ function renderAdmin() {
   for (const recipient of recipients.filter(person => person.username !== username && !person.admin)) {
     impersonate.append(button(`Impersonate ${recipient.displayName}`, () => startImpersonating(recipient), "button"));
   }
-  panels.append(adminServicesPanel(), notify, locate, manage, impersonate);
+  // In the order the user chose; hidden ones are left out.
+  const built = {services: adminServicesPanel(), notify, location: locate, manage, impersonate};
+  for (const {section, visible} of adminEditOptions().layout(snapshot?.settings)) {
+    if (visible && built[section]) panels.append(built[section]);
+  }
   panel.append(panels);
   renderSent();
 }
@@ -8056,6 +8162,8 @@ void run(async () => {
   username = impersonation?.username ?? store.getItem("alles.user");
   if (!username) { forgetAccount(); return; }
   snapshot = read(key("snapshot"), undefined);
+  // Live Home Assistant states from the saved snapshot's entities, even if alles is down.
+  connectHaLive();
   setRoute(location.pathname);
   showAccount(true);
   if (impersonation) {

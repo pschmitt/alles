@@ -636,6 +636,8 @@ private fun Main(
                         api = repository.api,
                         session = repository.session,
                         me = state.snapshot?.user?.username.orEmpty(),
+                        sections = state.snapshot?.settings?.adminSections,
+                        canEdit = state.online,
                         manageRequest = manageRequest,
                         onManageHandled = { manageRequest = null },
                         onChooseLink = { target ->

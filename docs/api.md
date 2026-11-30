@@ -118,8 +118,8 @@ A profile's `settings.accent` is the accent color: `lime` (the default),
 `mint`, `sky`, `lilac`, `pink`, `coral`, or `sun`. A settings update that
 leaves it out keeps the current value, so older clients don't reset it.
 
-`settings.taskSections` and `settings.tvSections` order the Tasks and media
-pages' sections, each `{section, visible}`. `settings.hiddenGrocerySections`
+`settings.taskSections`, `settings.tvSections` and `settings.adminSections` order the Tasks, media
+and Admin pages' sections, each `{section, visible}`. `settings.hiddenGrocerySections`
 lists Todoist section IDs of the grocery project that the Tasks page leaves
 out; like the accent, an update without it keeps it.
 

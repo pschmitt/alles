@@ -225,7 +225,10 @@ every admin API request. The Admin tab starts with **Services**: one status
 line ("All good", "2 services are down"); tap it for each service (Home
 Assistant, Todoist, Hermes, Jellyfin, Seerr, Sonarr, Radarr, Transmission,
 Stash) with its logo colored by state, the latency or why it fails, and
-**Check again** (or pull down on Android). It can also send notifications and request a
+**Check again** (or pull down on Android). **Edit** reorders and hides the
+Admin panels, as on Tasks and TV. Home Assistant tiles and sensors take their
+states live from Home Assistant's websocket while the app is open, so they stay
+right even while alles is down. It can also send notifications and request a
 location from an Alles user. It remembers the last recipient you picked.
 **Send to** lists the selected recipient’s devices. Platform options without
 a registered device are disabled.

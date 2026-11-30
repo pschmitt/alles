@@ -35,6 +35,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.GroupWork
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -79,8 +80,10 @@ import dev.pschmitt.alles.net.AllesApi
 import dev.pschmitt.alles.net.ApiException
 import dev.pschmitt.alles.net.NotificationDevice
 import dev.pschmitt.alles.net.Profile
+import dev.pschmitt.alles.net.ProfileUpdate
 import dev.pschmitt.alles.net.Recipient
 import dev.pschmitt.alles.net.SentLocation
+import dev.pschmitt.alles.net.TaskSectionPreference
 import dev.pschmitt.alles.ui.components.AccessCard
 import dev.pschmitt.alles.ui.components.Avatar
 import dev.pschmitt.alles.ui.components.AvatarEditor
@@ -112,6 +115,9 @@ fun AdminScreen(
     api: AllesApi,
     session: SessionStore,
     me: String,
+    /** The panels' order and visibility from the profile (Edit), as on the web. */
+    sections: List<TaskSectionPreference>? = null,
+    canEdit: Boolean = false,
     onMessage: (String) -> Unit,
     onOwnProfileChanged: () -> Unit,
     onImpersonate: suspend (String) -> Unit,
@@ -120,6 +126,28 @@ fun AdminScreen(
     onManageHandled: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
+    val sectionOrder = sectionLayout(sections, adminSectionLabels)
+    var editingSections by rememberSaveable { mutableStateOf(false) }
+    if (editingSections) {
+        SectionEditMode(
+            title = "Admin",
+            labels = adminSectionLabels,
+            sections = sectionOrder,
+            onDone = { editingSections = false },
+            onSave = { draft, _ ->
+                val current = api.profile(me)
+                api.saveProfile(
+                    me,
+                    ProfileUpdate(
+                        current.version,
+                        settings = current.settings.copy(adminSections = draft),
+                    ),
+                )
+                onOwnProfileChanged()
+            },
+        )
+        return
+    }
     var recipients by remember { mutableStateOf<List<Recipient>?>(null) }
     var notifyRecipient by rememberSaveable { mutableStateOf(session.lastRecipient) }
     var locateRecipient by rememberSaveable {
@@ -249,19 +277,33 @@ fun AdminScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp),
             modifier = Modifier.fillMaxSize().statusBarsPadding(),
         ) {
+            // The panels by key, then shown in the order the user chose (Edit).
+            val bodies = linkedMapOf<String, @Composable () -> Unit>()
+            fun section(key: String, body: @Composable () -> Unit) {
+                bodies[key] = body
+            }
             item { topBar() }
             item {
-                Text(
-                    "Admin",
-                    style = MaterialTheme.typography.displayMedium,
-                    color = Alles.Text,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
-                )
+                ) {
+                    Text(
+                        "Admin",
+                        style = MaterialTheme.typography.displayMedium,
+                        color = Alles.Text,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (canEdit)
+                        TextButton(onClick = { editingSections = true }) {
+                            Icon(Icons.Rounded.Edit, null, tint = Alles.Lime)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Edit", color = Alles.Lime)
+                        }
+                }
             }
-            item {
-                ServicesPanel(services) { reload++ }
-            }
-            item {
+            section("services") { ServicesPanel(services) { reload++ } }
+            section("notify") {
                 Panel(Icons.Rounded.Notifications, Alles.Sky, "Send a notification") {
                     Text(
                         "Sends to all of the recipient’s devices by default.",
@@ -332,7 +374,7 @@ fun AdminScreen(
                     }
                 }
             }
-            item {
+            section("location") {
                 Panel(Icons.Rounded.Place, Alles.Coral, "Ask for a location") {
                     Text(
                         "Alles for Android answers automatically when sharing is turned on. Requests expire after 15 minutes.",
@@ -366,7 +408,7 @@ fun AdminScreen(
                         .forEach { request -> LocationResult(request, nameOf(request.recipient)) }
                 }
             }
-            item {
+            section("manage") {
                 Panel(Icons.Rounded.GroupWork, Alles.Lime, "Manage apps") {
                     Text(
                         "Edit someone's Home tiles and phone settings. They see the changes right away.",
@@ -399,7 +441,7 @@ fun AdminScreen(
                     }
                 }
             }
-            item {
+            section("impersonate") {
                 Panel(Icons.Rounded.GroupWork, Alles.Coral, "Impersonate a user") {
                     Text("Open Alles as another user on this device.", color = Alles.Muted)
                     recipients
@@ -411,6 +453,11 @@ fun AdminScreen(
                             }
                         }
                 }
+            }
+            for (entry in sectionOrder) {
+                if (!entry.visible) continue
+                val body = bodies[entry.section] ?: continue
+                item(key = "admin-${entry.section}") { body() }
             }
         }
 
@@ -794,9 +841,11 @@ private fun ServicesPanel(
     var expanded by remember { mutableStateOf(false) }
     Panel(Icons.Rounded.Bolt, Alles.Lime, "Services") {
         val items = report?.getOrNull()?.services
-        val down = items?.count { it.status == "down" } ?: 0
-        val unhappy = items?.count { it.status == "degraded" } ?: 0
-        fun count(n: Int) = if (n == 1) "1 service" else "$n services"
+        val down = items?.filter { it.status == "down" }.orEmpty()
+        val unhappy = items?.filter { it.status == "degraded" }.orEmpty()
+        // One or two services by name, more by count (as on the web).
+        fun say(list: List<dev.pschmitt.alles.net.ServiceStatus>) =
+            if (list.size <= 2) list.joinToString(" and ") { it.name } else "${list.size} services"
         val (summary, tint, glyph) =
             when {
                 report == null -> Triple("Checking…", Alles.Muted, "mdi:progress-clock")
@@ -808,16 +857,18 @@ private fun ServicesPanel(
                     )
                 items.isNullOrEmpty() ->
                     Triple("No services are configured.", Alles.Muted, "mdi:server")
-                down > 0 ->
+                down.isNotEmpty() ->
                     Triple(
-                        "${count(down)} ${if (down == 1) "is" else "are"} down" +
-                            if (unhappy > 0) ", $unhappy not happy" else "",
+                        "${say(down)} ${if (down.size == 1) "is" else "are"} down" +
+                            if (unhappy.isNotEmpty())
+                                "; ${say(unhappy)} ${if (unhappy.size == 1) "isn't" else "aren't"} happy"
+                            else "",
                         Alles.Coral,
                         "mdi:close-circle",
                     )
-                unhappy > 0 ->
+                unhappy.isNotEmpty() ->
                     Triple(
-                        "${count(unhappy)} ${if (unhappy == 1) "isn't" else "aren't"} happy",
+                        "${say(unhappy)} ${if (unhappy.size == 1) "isn't" else "aren't"} happy",
                         Alles.Sun,
                         "mdi:alert-circle",
                     )
@@ -925,3 +976,13 @@ private fun ServicesPanel(
         }
     }
 }
+
+/** The Admin page's panels, as on the web. */
+internal val adminSectionLabels =
+    linkedMapOf(
+        "services" to "Services",
+        "notify" to "Send a notification",
+        "location" to "Ask for a location",
+        "manage" to "Manage apps",
+        "impersonate" to "Impersonate",
+    )

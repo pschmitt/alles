@@ -129,14 +129,26 @@ class Repository(
             false
         }
 
+    /** Live Home Assistant states for the entities on Home (started while the app is in front). */
+    val live =
+        HaLive(
+            session,
+            kotlinx.coroutines.CoroutineScope(
+                kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
+            ),
+        )
+
     val state: Flow<AppState> =
-        combine(db.snapshots().observe(), db.outbox().observe(), online, serverDown) {
+        combine(db.snapshots().observe(), db.outbox().observe(), online, serverDown, live.states) {
             cached,
             pending,
             isOnline,
-            isServerDown ->
+            isServerDown,
+            liveStates ->
+            val decoded = cached?.let { decode(it.json) }
+            if (decoded != null && !impersonating) live.watch(decoded.homeEntities())
             AppState(
-                snapshot = cached?.let { decode(it.json) },
+                snapshot = decoded?.withLive(liveStates),
                 fetchedAt = cached?.fetchedAt,
                 pending = pending,
                 online = isOnline,
@@ -152,6 +164,39 @@ class Repository(
 
     private fun decode(json: String): Snapshot? =
         runCatching { api.json.decodeFromString<Snapshot>(json) }.getOrNull()
+
+    /** The entities on Home whose states Home Assistant streams to [live]. */
+    private fun Snapshot.homeEntities(): Set<String> =
+        (shortcuts.mapNotNull { it.state?.entityId ?: it.stateEntity } +
+                sensors.map { it.entityId })
+            .toSet()
+
+    /** The snapshot with Home Assistant's live states for its tiles and sensors. */
+    private fun Snapshot.withLive(live: Map<String, HaLive.Entity>): Snapshot {
+        if (live.isEmpty()) return this
+        return copy(
+            shortcuts =
+                shortcuts.map { shortcut ->
+                    val state = shortcut.state ?: return@map shortcut
+                    val entity = live[state.entityId] ?: return@map shortcut
+                    val on = entity.state == "on"
+                    shortcut.copy(
+                        state = state.copy(state = entity.state ?: state.state),
+                        controls =
+                            shortcut.controls.map { control ->
+                                val brightness = entity.brightness
+                                if (control.id == "brightness" && on && brightness != null)
+                                    control.copy(value = (minOf(brightness, 255) * 100 + 127) / 255)
+                                else control
+                            },
+                    )
+                },
+            sensors =
+                sensors.map { sensor ->
+                    live[sensor.entityId]?.state?.let { sensor.copy(state = it) } ?: sensor
+                },
+        )
+    }
 
     /**
      * Send a setting changed on this phone to the profile, now or at the next refresh when offline.
@@ -258,6 +303,8 @@ class Repository(
             val access = api.haDirect()
             session.haDirect = access.url to access.token
             haChecked = true
+            // New credentials: reconnect the live states with them.
+            live.reconnect()
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: ApiException) {

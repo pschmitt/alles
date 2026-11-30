@@ -509,6 +509,10 @@ pub struct Settings {
     /// `task_sections`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tv_sections: Option<Vec<TvSectionPreference>>,
+    /// The Admin page's panels in order, each shown or hidden; optional like
+    /// `task_sections`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub admin_sections: Option<Vec<AdminSectionPreference>>,
     /// Todoist sections of the grocery project to leave off the Tasks page.
     /// Left out of an update, it stays as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -560,6 +564,22 @@ pub enum TvSection {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct TvSectionPreference {
     pub section: TvSection,
+    pub visible: bool,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "camelCase")]
+pub enum AdminSection {
+    Services,
+    Notify,
+    Location,
+    Manage,
+    Impersonate,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AdminSectionPreference {
+    pub section: AdminSection,
     pub visible: bool,
 }
 
@@ -912,6 +932,12 @@ pub async fn save(
             sections.retain(|entry| seen.insert(entry.section));
         } else {
             settings.tv_sections = current.profile.settings.tv_sections.clone();
+        }
+        if let Some(sections) = &mut settings.admin_sections {
+            let mut seen = std::collections::HashSet::new();
+            sections.retain(|entry| seen.insert(entry.section));
+        } else {
+            settings.admin_sections = current.profile.settings.admin_sections.clone();
         }
         if settings.accent.is_none() {
             settings.accent = current.profile.settings.accent;
@@ -1297,6 +1323,7 @@ mod tests {
                 location_sharing: true,
                 task_sections: None,
                 tv_sections: None,
+                admin_sections: None,
                 hidden_grocery_sections: None,
                 accent: Some(Accent::Sky),
             },
