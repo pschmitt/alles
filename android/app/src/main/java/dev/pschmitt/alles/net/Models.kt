@@ -181,6 +181,8 @@ data class Profile(
 data class ProfileTabs(
     val access: Map<String, String> = emptyMap(),
     val hidden: List<String> = emptyList(),
+    /** The user's tab bar order (tab ids); the server lists `tabs` in it. */
+    val order: List<String> = emptyList(),
 )
 
 @Serializable
@@ -189,6 +191,8 @@ data class ProfileUpdate(
     val shortcuts: List<Tile>? = null,
     val settings: ProfileSettings? = null,
     val tabs: ProfileTabs? = null,
+    /** Just the tab bar's order, without the access an admin set. */
+    val tabOrder: List<String>? = null,
     val bookmarks: List<Bookmark>? = null,
     val dashboard: List<DashboardSection<HomeSection>>? = null,
     val todayDashboard: List<DashboardSection<TodaySection>>? = null,

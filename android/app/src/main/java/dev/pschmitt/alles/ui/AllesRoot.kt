@@ -219,16 +219,40 @@ private fun Main(
     val snapshot = state.snapshot
     ApplyAccent(snapshot?.settings?.accent)
     // What the user may use: the tabs they have, their access, and the ones they hid.
-    val visibleTabs =
-        Tab.entries.filter {
-            when (it) {
-                Tab.Today -> true
-                Tab.Home -> false
-                Tab.Admin -> isAdmin
-                Tab.Stash -> snapshot.tabInfo("stash")?.hidden == false
-                else -> snapshot == null || snapshot.tabInfo(it.route)?.hidden == false
-            }
+    // Three taps on TV show a hidden Stash tab until three taps on Stash (or a restart).
+    var stashPeek by rememberSaveable { mutableStateOf(false) }
+    // The order just dragged into place, until the snapshot has it.
+    var draggedOrder by remember { mutableStateOf<List<Tab>?>(null) }
+    // In the user's order (the server lists `tabs` in it); Admin stays last.
+    val serverOrder = snapshot?.tabs?.map { it.id }.orEmpty()
+    val rank = { tab: Tab ->
+        when (tab) {
+            Tab.Admin -> Int.MAX_VALUE
+            else ->
+                serverOrder.indexOf(if (tab == Tab.Today) "home" else tab.route).let {
+                    if (it < 0) 100 + tab.ordinal else it
+                }
         }
+    }
+    val visibleTabs =
+        Tab.entries
+            .filter {
+                when (it) {
+                    Tab.Today -> true
+                    Tab.Home -> false
+                    Tab.Admin -> isAdmin
+                    Tab.Stash ->
+                        snapshot.tabInfo("stash")?.let { info -> !info.hidden || stashPeek } == true
+                    else -> snapshot == null || snapshot.tabInfo(it.route)?.hidden == false
+                }
+            }
+            .sortedBy(rank)
+            .let { tabs ->
+                draggedOrder?.let { dragged ->
+                    tabs.sortedBy { dragged.indexOf(it).let { i -> if (i < 0) 99 else i } }
+                } ?: tabs
+            }
+    LaunchedEffect(serverOrder) { draggedOrder = null }
     val emptyShare = remember { MutableStateFlow<SharedChatDraft?>(null) }
     val share by (sharedChatDraft ?: emptyShare).collectAsStateWithLifecycle()
     var sharedConversation by rememberSaveable { mutableStateOf<String?>(null) }
@@ -731,6 +755,31 @@ private fun Main(
             onSelect = { tab = it },
             tabs = visibleTabs,
             onSwipeUp = { showPalette = true },
+            onTripleTap = { tapped ->
+                when {
+                    tapped == Tab.Tv && snapshot.tabInfo("stash") != null && !stashPeek -> {
+                        stashPeek = true
+                        tab = Tab.Stash
+                    }
+                    tapped == Tab.Stash && stashPeek -> {
+                        stashPeek = false
+                        tab = Tab.Tv
+                    }
+                }
+            },
+            onReorder =
+                { dragged: List<Tab> ->
+                        draggedOrder = dragged
+                        scope.launch {
+                            repository.saveTabOrder(
+                                dragged
+                                    .filter { it != Tab.Admin }
+                                    .map { if (it == Tab.Today) "home" else it.route }
+                            )
+                        }
+                        Unit
+                    }
+                    .takeIf { !repository.impersonating },
             modifier =
                 Modifier.align(Alignment.BottomCenter)
                     .navigationBarsPadding()

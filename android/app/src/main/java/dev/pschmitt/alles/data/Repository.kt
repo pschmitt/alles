@@ -251,6 +251,28 @@ class Repository(
         }
     }
 
+    /** Save the order of the tab bar (tab ids, `home` for Home). */
+    suspend fun saveTabOrder(order: List<String>) {
+        if (impersonating) return
+        val user = decode(db.snapshots().get()?.json ?: return)?.user?.username ?: return
+        repeat(2) {
+            try {
+                val current = api.profile(user)
+                api.saveProfile(user, ProfileUpdate(current.version, tabOrder = order))
+                refresh()
+                return
+            } catch (e: ApiException) {
+                if (e.code != 409) {
+                    _messages.tryEmit("Couldn't save the tab order")
+                    return
+                }
+            } catch (_: java.io.IOException) {
+                _messages.tryEmit("Couldn't save the tab order while offline")
+                return
+            }
+        }
+    }
+
     /** Replace the user's Home tiles (or, for admins, anyone's via [user]). */
     suspend fun saveTiles(user: String, version: Long, tiles: List<Tile>): Profile {
         val saved = api.saveProfile(user, ProfileUpdate(version, shortcuts = tiles))

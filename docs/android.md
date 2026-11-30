@@ -72,7 +72,9 @@ Tap or long-press the weather tile for the forecast, as on the web.
 Flick up on the tab bar, or tap the search button on Home, for the same
 command palette as the web app. Slide left or right along the tab bar to
 switch tabs quickly, as on the web: each half tab of sliding switches at once,
-with a tick. Long-press a Home tile, a task, a chat or a
+with a tick. Long-press a tab and drag it to reorder the tab bar (saved to
+your profile, so the web follows). Tap TV three times to show a hidden Stash
+tab until you tap Stash three times or restart the app. Long-press a Home tile, a task, a chat or a
 person for their menu. In Chat, tap the conversation's title to switch
 conversations (with **Archived** at the bottom of that list); the pencil starts
 a new one and **⋯** archives or deletes the open one. The message field and

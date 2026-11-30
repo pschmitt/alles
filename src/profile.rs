@@ -631,6 +631,10 @@ pub struct Update {
     pub settings: Option<Settings>,
     #[serde(default)]
     pub tabs: Option<crate::access::Tabs>,
+    /// Just the order of the tab bar (long-press and drag in the apps), so
+    /// the user needn't send the access an admin set.
+    #[serde(default)]
+    pub tab_order: Option<Vec<crate::access::Tab>>,
 }
 
 pub fn routes() -> Router<AppState> {
@@ -909,7 +913,14 @@ pub async fn save(
         }
         tabs.hidden.sort();
         tabs.hidden.dedup();
+        // Older apps don't send the order: keep it.
+        if tabs.order.is_empty() {
+            tabs.order = current.profile.tabs.order.clone();
+        }
         next.tabs = tabs;
+    }
+    if let Some(order) = update.tab_order {
+        next.tabs.order = crate::access::ordered(&order);
     }
     if let Some(mut settings) = update.settings {
         // Location sharing is consent: nobody else may switch it on.

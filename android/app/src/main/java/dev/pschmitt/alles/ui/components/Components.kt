@@ -8,6 +8,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -47,6 +49,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -56,7 +63,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -115,6 +125,8 @@ fun PillNav(
     tabs: List<Tab>,
     onSwipeUp: () -> Unit,
     modifier: Modifier = Modifier,
+    onTripleTap: (Tab) -> Unit = {},
+    onReorder: ((List<Tab>) -> Unit)? = null,
 ) {
     // Flick up on the bar for the command palette (taps on tabs still work).
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -181,20 +193,112 @@ fun PillNav(
                 },
             )
         }
+    // Long-press a tab, then drag it to its new place; the others make room as it passes.
+    var order by remember(tabs) { mutableStateOf(tabs) }
+    var dragging by remember { mutableStateOf<Tab?>(null) }
+    val spans = remember { mutableStateMapOf<Tab, ClosedFloatingPointRange<Float>>() }
+    var barLeft by remember { mutableFloatStateOf(0f) }
+    val latestOrder by rememberUpdatedState(order)
+    val latestReorder by rememberUpdatedState(onReorder)
+    val reorder =
+        Modifier.pointerInput(onReorder != null) {
+            if (onReorder == null) return@pointerInput
+            awaitEachGesture {
+                val down =
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                // Null: held still long enough. False: lifted or moved first (a tap or a slide).
+                val early =
+                    withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                        var gone = false
+                        while (!gone) {
+                            val change =
+                                awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull {
+                                    it.id == down.id
+                                }
+                            gone =
+                                change == null ||
+                                    !change.pressed ||
+                                    (change.position - down.position).getDistance() >
+                                        viewConfiguration.touchSlop
+                        }
+                        false
+                    }
+                if (early != null) return@awaitEachGesture
+                val tab =
+                    latestOrder.firstOrNull { spans[it]?.contains(down.position.x) == true }
+                        ?: return@awaitEachGesture
+                haptics.performHapticFeedback(
+                    androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress
+                )
+                dragging = tab
+                val before = latestOrder
+                while (true) {
+                    val change =
+                        awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull {
+                            it.id == down.id
+                        } ?: break
+                    change.consume()
+                    if (!change.pressed) break
+                    val x = change.position.x
+                    val list = latestOrder
+                    val from = list.indexOf(tab)
+                    val target =
+                        list
+                            .indexOfFirst { other ->
+                                spans[other]?.let { x < (it.start + it.endInclusive) / 2 } == true
+                            }
+                            .let { if (it < 0) list.lastIndex else it }
+                            .let { if (it > from) it - 1 else it }
+                            .coerceIn(0, list.lastIndex)
+                    if (target != from) {
+                        order = list.toMutableList().apply { add(target, removeAt(from)) }
+                        haptics.performHapticFeedback(
+                            androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove
+                        )
+                    }
+                }
+                dragging = null
+                if (latestOrder != before) latestReorder?.invoke(latestOrder)
+            }
+        }
+    // Three quick taps on a tab (TV shows Stash for now, Stash hides it again).
+    var lastTap by remember { mutableStateOf<Tab?>(null) }
+    var taps by remember { mutableIntStateOf(0) }
+    var tapAt by remember { mutableLongStateOf(0L) }
+    fun tapped(tab: Tab) {
+        val now = android.os.SystemClock.uptimeMillis()
+        taps = if (tab == lastTap && now - tapAt < 450) taps + 1 else 1
+        lastTap = tab
+        tapAt = now
+        onSelect(tab)
+        if (taps == 3) {
+            taps = 0
+            onTripleTap(tab)
+        }
+    }
     Surface(
         color = Alles.SurfaceHigh,
         shape = RoundedCornerShape(34.dp),
         shadowElevation = 12.dp,
-        modifier = modifier.fillMaxWidth().height(68.dp).then(gesture).then(slide),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .height(68.dp)
+                .onGloballyPositioned { barLeft = it.boundsInRoot().left }
+                .then(gesture)
+                .then(slide)
+                .then(reorder),
     ) {
         Row(
             horizontalArrangement = Arrangement.SpaceAround,
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(horizontal = 8.dp),
         ) {
-            val compact = tabs.size > 5
-            tabs.forEach { tab ->
+            val compact = order.size > 5
+            order.forEach { tab ->
                 val selected = tab == current
+                val lifted by
+                    animateFloatAsState(if (tab == dragging) 1.12f else 1f, label = "lift")
                 val background by
                     animateColorAsState(
                         if (selected) Alles.Lime else Color.Transparent,
@@ -211,9 +315,17 @@ fun PillNav(
                     modifier =
                         Modifier.height(52.dp)
                             .then(if (compact) Modifier.weight(1f) else Modifier)
+                            .onGloballyPositioned {
+                                val box = it.boundsInRoot()
+                                spans[tab] = (box.left - barLeft)..(box.right - barLeft)
+                            }
+                            .scale(lifted)
                             .clip(RoundedCornerShape(26.dp))
-                            .background(background)
-                            .pressable(onClick = { onSelect(tab) }, label = tab.label)
+                            .background(
+                                if (tab == dragging) Alles.Outline.copy(alpha = 0.5f)
+                                else background
+                            )
+                            .pressable(onClick = { tapped(tab) }, label = tab.label)
                             .padding(
                                 horizontal = if (compact) 0.dp else if (selected) 18.dp else 14.dp
                             ),

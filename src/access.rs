@@ -54,6 +54,10 @@ pub struct Tabs {
     pub access: BTreeMap<Tab, Access>,
     #[serde(default)]
     pub hidden: Vec<Tab>,
+    /// The user's order for their tab bar; tabs not listed follow in the
+    /// default order. Empty: the default order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub order: Vec<Tab>,
 }
 
 /// A tab the app shows, with what the user may do there.
@@ -92,9 +96,20 @@ pub fn level(state: &AppState, username: &str, tabs: &Tabs, tab: Tab) -> Access 
     tabs.access.get(&tab).copied().unwrap_or(Access::Write)
 }
 
-/// The tabs the user has (not switched off), in order.
+/// Every tab in the user's order: theirs first, the rest in the default order.
+pub fn ordered(order: &[Tab]) -> Vec<Tab> {
+    let mut all: Vec<Tab> = Vec::with_capacity(Tab::ALL.len());
+    for tab in order.iter().chain(Tab::ALL.iter()) {
+        if !all.contains(tab) {
+            all.push(*tab);
+        }
+    }
+    all
+}
+
+/// The tabs the user has (not switched off), in their order.
 pub fn visible(state: &AppState, username: &str, tabs: &Tabs) -> Vec<TabView> {
-    Tab::ALL
+    ordered(&tabs.order)
         .into_iter()
         .map(|tab| TabView {
             id: tab,
@@ -126,6 +141,15 @@ pub async fn require(state: &AppState, username: &str, tab: Tab, need: Access) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tab_order_puts_the_users_first_then_the_rest() {
+        assert_eq!(ordered(&[]), Tab::ALL.to_vec());
+        assert_eq!(
+            ordered(&[Tab::Tv, Tab::Home, Tab::Tv]),
+            vec![Tab::Tv, Tab::Home, Tab::Tasks, Tab::Chat, Tab::Stash]
+        );
+    }
 
     #[test]
     fn levels_order_and_serialize() {

@@ -995,11 +995,27 @@ function placeIndicator(instant = false, active = document.querySelector('.nav a
   indicator.classList.add("ready");
   requestAnimationFrame(() => indicator.classList.remove("instant"));
 }
+// Three taps on TV show a hidden Stash tab until three taps on Stash (or a reload).
+let stashPeek = false;
+// The order just dragged into place, until the snapshot has it.
+let draggedTabOrder = null;
+// The tab bar in the user's order (the server lists `tabs` in it); Admin stays last.
+function orderNav() {
+  const nav = $("#navigation");
+  const ids = draggedTabOrder ?? (snapshot?.tabs ?? []).map(tab => tab.id === "home" ? "today" : tab.id);
+  if (!ids.length) return;
+  const links = [...nav.querySelectorAll("a[data-view]")];
+  const rank = link => link.dataset.view === "admin" ? 1e9
+    : ids.includes(link.dataset.view) ? ids.indexOf(link.dataset.view) : 1000 + links.indexOf(link);
+  const sorted = [...links].sort((a, b) => rank(a) - rank(b));
+  if (sorted.some((link, index) => link !== links[index])) nav.append(...sorted);
+}
 function markNav() {
+  orderNav();
   for (const tab of document.querySelectorAll(".nav a[data-view]")) {
     const id = tab.dataset.view;
     if (id === "admin") tab.hidden = !snapshot?.user.admin;
-    else if (tabIds.includes(id) && snapshot) tab.hidden = !tabInfo(id) || tabInfo(id).hidden;
+    else if (tabIds.includes(id) && snapshot) tab.hidden = !tabInfo(id) || (tabInfo(id).hidden && !(id === "stash" && stashPeek));
     if (tab.dataset.view === (view === "manage" ? "admin" : view)) tab.setAttribute("aria-current", "page");
     else tab.removeAttribute("aria-current");
   }
@@ -7075,7 +7091,7 @@ function tabsPanel({stored, onSaved}) {
         const hidden = new Set(tabs.hidden ?? []);
         if (toggle.checked) hidden.delete(id); else hidden.add(id);
         try {
-          current = await saveProfile(current.username, {tabs: {access: tabs.access ?? {}, hidden: [...hidden]}});
+          current = await saveProfile(current.username, {tabs: {...tabs, access: tabs.access ?? {}, hidden: [...hidden]}});
         } catch (error) { toggle.checked = !toggle.checked; throw error; }
         onSaved?.(current);
         draw();
@@ -7121,7 +7137,7 @@ function accessPanel({user, name, stored, self, onSaved}) {
           if (value === level) return;
           const access = {...(tabs.access ?? {})};
           if (value === "write") delete access[id]; else access[id] = value;
-          current = await saveProfile(user, {tabs: {access, hidden: tabs.hidden ?? []}});
+          current = await saveProfile(user, {tabs: {...tabs, access, hidden: tabs.hidden ?? []}});
           onSaved?.(current);
           draw();
           toast(`${tabLabels[id]}: ${text.toLowerCase()}`);
@@ -8039,8 +8055,92 @@ document.addEventListener("click", event => {
   if (!link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
   if (navSlid) { navSlid = false; return; }
+  if (link.closest("#navigation") && tripleTap(link)) return;
   openLink(link);
 });
+
+let navTaps = {id: null, count: 0, at: 0};
+// TV three times: show Stash for now; Stash three times: hide it again.
+function tripleTap(link) {
+  const id = link.dataset.view, now = performance.now();
+  navTaps = id === navTaps.id && now - navTaps.at < 450 ? {id, count: navTaps.count + 1, at: now} : {id, count: 1, at: now};
+  if (navTaps.count < 3) return false;
+  navTaps.count = 0;
+  const go = target => { markNav(); openLink($(`#navigation a[data-view="${target}"]`)); return true; };
+  if (id === "tv" && tabInfo("stash") && !stashPeek) { stashPeek = true; return go("stash"); }
+  if (id === "stash" && stashPeek) { stashPeek = false; return go("tv"); }
+  return false;
+}
+
+/* Long-press a tab, then drag it to its new place (bottom bar or sidebar). */
+let navReordering = false;
+{
+  const nav = $("#navigation");
+  const bottomBar = matchMedia("(max-width: 860px)");
+  nav.addEventListener("contextmenu", event => { if (event.target.closest("a[data-view]")) event.preventDefault(); });
+  nav.addEventListener("dragstart", event => event.preventDefault());
+  nav.addEventListener("pointerdown", event => {
+    const link = event.target.closest("a[data-view]");
+    if (!link || !event.isPrimary || event.button !== 0 || impersonation) return;
+    const origin = {x: event.clientX, y: event.clientY};
+    const listeners = new AbortController();
+    const options = {signal: listeners.signal};
+    let dragging = false;
+    const timer = setTimeout(() => {
+      dragging = navReordering = true;
+      link.classList.add("nav-dragging");
+      navigator.vibrate?.(15);
+    }, 500);
+    addEventListener("pointermove", move => {
+      if (move.pointerId !== event.pointerId) return;
+      if (!dragging) {
+        if (Math.hypot(move.clientX - origin.x, move.clientY - origin.y) > 8) { clearTimeout(timer); listeners.abort(); }
+        return;
+      }
+      move.preventDefault();
+      const across = bottomBar.matches;
+      const at = across ? move.clientX : move.clientY;
+      const others = [...nav.querySelectorAll("a[data-view]")].filter(tab => !tab.hidden && tab !== link && tab.dataset.view !== "admin");
+      const next = others.find(tab => {
+        const box = tab.getBoundingClientRect();
+        return at < (across ? box.left + box.width / 2 : box.top + box.height / 2);
+      }) ?? nav.querySelector('a[data-view="admin"]');
+      if (next !== link.nextElementSibling) {
+        nav.insertBefore(link, next);
+        navigator.vibrate?.(5);
+        placeIndicator(true);
+      }
+    }, options);
+    const end = up => {
+      if (up.pointerId !== event.pointerId) return;
+      clearTimeout(timer);
+      listeners.abort();
+      if (!dragging) return;
+      link.classList.remove("nav-dragging");
+      // The click that follows the lift is not a tap on a tab.
+      navSlid = true;
+      setTimeout(() => { navSlid = false; navReordering = false; }, 0);
+      void saveTabOrder();
+    };
+    addEventListener("pointerup", end, options);
+    addEventListener("pointercancel", end, options);
+  });
+}
+async function saveTabOrder() {
+  const ids = [...$("#navigation").querySelectorAll("a[data-view]")].map(link => link.dataset.view).filter(id => id !== "admin");
+  const before = (snapshot?.tabs ?? []).map(tab => tab.id === "home" ? "today" : tab.id).filter(id => ids.includes(id));
+  if (ids.filter(id => before.includes(id)).join() === before.join()) return;
+  draggedTabOrder = ids;
+  await run(async () => {
+    try {
+      await saveProfile(username, {tabOrder: ids.map(id => id === "today" ? "home" : id)});
+      await refresh(false);
+    } finally {
+      draggedTabOrder = null;
+      markNav();
+    }
+  });
+}
 
 function openLink(link) {
   $("#app").classList.remove("nav-away");
@@ -8089,6 +8189,7 @@ let navSlid = false;
     };
     addEventListener("pointermove", move => {
       if (move.pointerId !== event.pointerId) return;
+      if (navReordering) { sliding = false; return; }
       const dx = move.clientX - origin.x;
       if (!sliding && Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(move.clientY - origin.y)) sliding = true;
       if (!sliding) return;

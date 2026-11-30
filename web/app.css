@@ -95,7 +95,8 @@ a.button { text-decoration: none; }
 .rail { grid-area: rail; position: sticky; top: 0; height: 100dvh; display: flex; flex-direction: column; gap: 2.5rem; padding: 1.75rem 1rem; border-right: 1px solid var(--outline); }
 .rail-mark { padding-inline: .9rem; font-size: 2rem; white-space: nowrap; }
 .rail-mark .rest { display: inline-block; max-width: 2.2em; overflow: hidden; vertical-align: top; transition: max-width .45s var(--ease-out), opacity .3s; }
-.nav a { white-space: nowrap; overflow: hidden; }
+.nav a { white-space: nowrap; overflow: hidden; -webkit-touch-callout: none; }
+.nav a.nav-dragging { transform: scale(1.1); background: color-mix(in srgb, var(--outline) 60%, transparent); border-radius: 999px; transition: transform .15s; z-index: 2; }
 .nav a .label, .rail-toggle .label { transition: opacity .25s; }
 .rail-footer { display: grid; gap: .5rem; margin-top: auto; }
 .rail-toggle {

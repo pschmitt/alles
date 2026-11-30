@@ -71,7 +71,9 @@ when the network returns.
 - **Private Stash library**. Search, preview, play, and download scenes in a separate tab.
   Android can require biometrics for Stash and Admin. [Stash](docs/stash.md)
 - **Tabs and access**: an admin decides per user which tabs they get and
-  whether they are read only; users can hide the tabs they don't use.
+  whether they are read only; users can hide the tabs they don't use and
+  long-press a tab to drag it to a new place. Three taps on TV show a hidden
+  Stash tab for now; three taps on Stash hide it again.
   [Server](docs/server.md#tabs-and-access)
 - **Rich notifications**: target specific devices, search for Alles pages to
   link, add action buttons, and set delivery or display options. [Push](docs/push.md#notifications-from-automations)

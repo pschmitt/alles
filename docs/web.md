@@ -174,7 +174,10 @@ In Chat, Enter sends and Shift+Enter starts a new line on a keyboard.
 
 On a phone, slide left or right along the bar at the bottom to switch tabs
 quickly: every half tab of sliding moves to the next tab at once, and a short
-flick switches one tab.
+flick switches one tab. Long-press a tab (in the sidebar or the bottom bar) and
+drag it to reorder the tabs; the order is saved to your profile, so the Android
+app follows. Tap TV three times to show a hidden Stash tab until you tap Stash
+three times or reload.
 
 Press Ctrl+K (⌘K on a Mac), the search button, or swipe up on the bar at the
 bottom of a phone for the command palette: one search over pages, actions,
