@@ -5,7 +5,6 @@ use anyhow::Context as _;
 use sqlx::SqlitePool;
 
 use crate::auth::{HandoffStore, oidc::Provider};
-use crate::briefing::SummaryCache;
 use crate::config::{Config, read_secret};
 use crate::connectors::{
     hermes::Hermes, home_assistant::HomeAssistant, media::Media, todoist::Todoist,
@@ -30,7 +29,6 @@ pub struct AppState {
     pub todoists: Arc<HashMap<String, Arc<Todoist>>>,
     pub medias: Arc<HashMap<String, Arc<Media>>>,
     pub stash: Option<Arc<crate::stash::Stash>>,
-    pub summaries: SummaryCache,
     pub service_token: Option<Arc<str>>,
 }
 
@@ -129,7 +127,6 @@ impl AppState {
             hermeses: Arc::new(hermeses),
             todoists: Arc::new(todoists),
             medias: Arc::new(medias),
-            summaries: SummaryCache::default(),
             service_token,
         })
     }

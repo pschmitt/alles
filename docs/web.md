@@ -65,7 +65,7 @@ choose **Done** when you are finished.
   just drag it; on a touch screen, hold it for a moment until it lifts. Drag a
   section by the handle next to its name.
 - **Rename**: tap a section's name and type. An empty name keeps the default.
-- **Everything is a tile**: the greeting and Next up too, so each can be
+- **Everything is a tile**: Next up too, so each can be
   moved, resized, removed and added back with **Add tile**. Tapping Next up
   opens the task's details, as in Tasks; its check completes the task.
 - **Size**: the resize badge in a tile's corner makes it mini (a square with

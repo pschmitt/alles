@@ -82,7 +82,7 @@ overrides the section's size for that tile (`mini` is a square half of a
 compact tile, showing only the icon), and `wide: true` makes it span two
 columns. Card kinds are `bookmark`, `shortcut`,
 `overview`, `person`, `highlight`, and `sensor`. For an overview card, the ID is
-`briefing` (the greeting), `nextUp`, `weather`, `tasks`, `peopleAtHome`,
+`briefing` (the old greeting card, no longer shown: clients drop it), `nextUp`, `weather`, `tasks`, `peopleAtHome`,
 `overdue`, `groceries`, or `haSearch` (the Home Assistant search); for a
 person, a `person.*` entity; for a highlight, the entity of one of the user's
 highlights (the briefing's `people[].entityId` and `highlights[].entityId`);
@@ -94,8 +94,10 @@ Section IDs are unique, and a card can be placed once. The snapshot includes
 the layout after the first save. Clients use the previous dashboard
 preferences until then.
 
-The `briefing` and `nextUp` section kinds are from before the greeting and Next
-up were tiles: clients show each as a section holding that overview card, wide.
+The `briefing` and `nextUp` section kinds are from before Next up was a tile:
+clients show `nextUp` as a section holding that overview card, wide, and drop
+`briefing` sections. The snapshot's `briefing.summary` is the plain facts
+sentence (`summarySource` is always `facts`).
 
 The `quickActions` and `aroundTheHouse` panels are from before everything on
 Home was a tile. Clients show them as compact tile sections: Quick actions

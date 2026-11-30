@@ -252,26 +252,30 @@ internal fun Snapshot.cardTitle(card: HomeLayoutCard, profile: Profile? = null):
 internal fun Snapshot.normalizeHomeLayout(
     sections: List<HomeLayoutSection>
 ): List<HomeLayoutSection> {
-    // The greeting and Next up are tiles now, wide in a section of their own.
-    val tiled = sections.map { section ->
-        when (section.kind) {
-            HomeSectionKind.Briefing,
-            HomeSectionKind.NextUp ->
-                section.copy(
-                    kind = HomeSectionKind.Cards,
-                    cards =
-                        listOf(
-                            HomeLayoutCard(
-                                HomeCardKind.Overview,
-                                if (section.kind == HomeSectionKind.Briefing) "briefing"
-                                else "nextUp",
-                                wide = true,
-                            )
-                        ) + section.cards,
-                )
-            else -> section
-        }
-    }
+    // The greeting card is gone (its summary cost tokens for nothing): drop it and its
+    // section, as on the web. Next up is a tile now, wide in a section of its own.
+    val tiled =
+        sections
+            .filter { it.kind != HomeSectionKind.Briefing || it.cards.isNotEmpty() }
+            .map { section ->
+                val cards =
+                    section.cards.filterNot {
+                        it.kind == HomeCardKind.Overview && it.id == OverviewCard.Briefing.id
+                    }
+                when (section.kind) {
+                    HomeSectionKind.Briefing ->
+                        section.copy(kind = HomeSectionKind.Cards, cards = cards)
+                    HomeSectionKind.NextUp ->
+                        section.copy(
+                            kind = HomeSectionKind.Cards,
+                            cards =
+                                listOf(
+                                    HomeLayoutCard(HomeCardKind.Overview, "nextUp", wide = true)
+                                ) + cards,
+                        )
+                    else -> section.copy(cards = cards)
+                }
+            }
     return normalizePanels(tiled)
 }
 
@@ -1129,7 +1133,9 @@ internal fun HomeEditMode(
         }
         val placed = draft.flatMap { it.cards }.mapTo(mutableSetOf()) { it.key }
         val available =
-            (OverviewCard.entries.map { HomeLayoutCard(HomeCardKind.Overview, it.id) } +
+            (OverviewCard.entries
+                    .filter { it != OverviewCard.Briefing }
+                    .map { HomeLayoutCard(HomeCardKind.Overview, it.id) } +
                     snapshot.dashboardItemOrder(snapshot.dashboardItems.orEmpty()).map {
                         it.toLayoutCard()
                     } +

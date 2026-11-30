@@ -909,7 +909,6 @@ function renderToday(content) {
     greeting.append(node("span", line, "line"));
   }
   head.append(greeting);
-  if (briefing.summary) head.append(node("p", briefing.summary, "summary"));
   const sections = {briefing: head};
 
   const rest = node("div", null, "today-rest");
@@ -1042,7 +1041,6 @@ function tile(tag, iconName, value, label, slot, href) {
 
 function overviewTile(section, queued) {
   const {briefing, tasks, user} = snapshot;
-  if (section === "briefing") return briefingTile(briefing);
   if (section === "nextUp") {
     const next = briefing.nextTask;
     return next && !queued.has(next.id) ? nextUpTile(next) : null;
@@ -1096,14 +1094,6 @@ function overviewTile(section, queued) {
 }
 
 /** The greeting as a tile: large shows it with the summary, small just the summary. */
-function briefingTile(briefing) {
-  const card = node("article", null, "briefing-tile");
-  const greeting = node("h2", briefing.greeting, "briefing-tile-greeting");
-  card.append(greeting);
-  if (briefing.summary) card.append(node("p", briefing.summary, "briefing-tile-summary"));
-  return card;
-}
-
 /** The next task due today, ticked off from the tile itself. */
 function nextUpTile(next) {
   const card = node("article", null, "next-up next-up-tile");
@@ -1656,7 +1646,7 @@ const dashboardLabels = {
   shortcuts: "Home Assistant tiles",
 };
 
-const overviewLabels = {briefing: "Greeting", nextUp: "Next up", weather: "Weather", tasks: "Tasks", peopleAtHome: "People at home", overdue: "Overdue tasks", groceries: "Groceries", haSearch: "Search Home Assistant"};
+const overviewLabels = {nextUp: "Next up", weather: "Weather", tasks: "Tasks", peopleAtHome: "People at home", overdue: "Overdue tasks", groceries: "Groceries", haSearch: "Search Home Assistant"};
 
 function overviewCards() {
   return snapshot.overviewCards ?? ["weather", "tasks", "peopleAtHome"].map(section => ({section, visible: true}));
@@ -1690,9 +1680,15 @@ function effectiveHomeLayout() {
  * highlight, both with compact tiles. Saving the layout stores the result.
  */
 function normalizeHomeLayout(sections) {
-  // The greeting and Next up are tiles now, wide in a section of their own.
-  if (sections.some(section => section.kind === "briefing" || section.kind === "nextUp")) {
-    sections = sections.map(section => section.kind === "briefing" || section.kind === "nextUp"
+  // The greeting card is gone (its summary cost tokens for nothing): drop it
+  // and its section; saving the layout stores the result.
+  sections = sections
+    .filter(section => section.kind !== "briefing" || section.cards.length)
+    .map(section => ({...section, kind: section.kind === "briefing" ? "cards" : section.kind,
+      cards: section.cards.filter(card => !(card.kind === "overview" && card.id === "briefing"))}));
+  // Next up is a tile now, wide in a section of its own.
+  if (sections.some(section => section.kind === "nextUp")) {
+    sections = sections.map(section => section.kind === "nextUp"
       ? {...section, kind: "cards", cards: [{kind: "overview", id: section.kind, visible: true, wide: true}, ...section.cards]}
       : section);
   }

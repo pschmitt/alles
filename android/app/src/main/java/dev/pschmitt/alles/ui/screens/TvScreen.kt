@@ -513,8 +513,7 @@ fun TvScreen(
                             }
                         MediaCardLayout(
                             title = entry.title,
-                            subtitle =
-                                size?.let { "Downloaded · ${formatBytes(it)}" } ?: "Downloaded",
+                            subtitle = size?.let { formatBytes(it) } ?: "Downloaded",
                             image = entry.poster ?: known[entry.id]?.let { it.poster ?: it.thumb },
                             wide = false,
                             artworkLabel = "Play ${entry.title}",

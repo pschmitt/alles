@@ -18,7 +18,6 @@ pub struct Hermes {
     api_key: String,
     model: String,
     http: reqwest::Client,
-    pub briefing: bool,
     pub attachment_directory: Option<std::path::PathBuf>,
 }
 
@@ -39,21 +38,6 @@ struct Delta {
     content: Option<String>,
 }
 
-#[derive(Deserialize)]
-struct Completion {
-    choices: Vec<CompletionChoice>,
-}
-
-#[derive(Deserialize)]
-struct CompletionChoice {
-    message: CompletionMessage,
-}
-
-#[derive(Deserialize)]
-struct CompletionMessage {
-    content: Option<String>,
-}
-
 impl Hermes {
     pub fn new(config: &HermesConfig, api_key: String) -> anyhow::Result<Self> {
         let mut base = config.base_url.clone();
@@ -70,7 +54,6 @@ impl Hermes {
                     .connect_timeout(std::time::Duration::from_secs(5))
                     .timeout(std::time::Duration::from_secs(600))
             }),
-            briefing: config.briefing,
             attachment_directory: config.attachment_directory.clone(),
         })
     }
@@ -158,26 +141,5 @@ impl Hermes {
                 }
             }
         })
-    }
-
-    /// One non-streamed completion (briefing summaries).
-    pub async fn complete(&self, messages: Vec<ChatMessage>, user: &str) -> anyhow::Result<String> {
-        let completion: Completion = self
-            .post(
-                json!({ "model": self.model, "messages": messages, "user": user }),
-                Some(std::time::Duration::from_secs(90)),
-            )
-            .await?
-            .error_for_status()?
-            .json()
-            .await?;
-        completion
-            .choices
-            .into_iter()
-            .next()
-            .and_then(|c| c.message.content)
-            .map(|c| c.trim().to_owned())
-            .filter(|c| !c.is_empty())
-            .context("Hermes sent an empty reply")
     }
 }

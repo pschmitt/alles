@@ -298,7 +298,7 @@ fun TodayScreen(
             HomeCardKind.Shortcut -> hasTiles && snap.shortcuts.any { it.id == card.id }
             HomeCardKind.Overview ->
                 when (OverviewCard.entries.firstOrNull { it.id == card.id }) {
-                    OverviewCard.Briefing -> true
+                    OverviewCard.Briefing -> false
                     OverviewCard.NextUp ->
                         snap.briefing.nextTask?.let { it.id !in state.pendingTaskIds } == true
                     OverviewCard.Weather -> snap.briefing.weather != null
@@ -857,8 +857,6 @@ private fun Briefing(snapshot: Snapshot, title: String?) {
             style = MaterialTheme.typography.displayLarge,
             color = Alles.Text,
         )
-        Spacer(Modifier.height(16.dp))
-        Text(briefing.summary, style = MaterialTheme.typography.bodyLarge, color = Alles.TextSoft)
     }
 }
 
@@ -891,53 +889,6 @@ private fun NextUp(title: String, time: String?, content: String, onDone: () -> 
                     .pressable(onClick = onDone, label = "Mark done"),
         ) {
             Icon(Icons.Rounded.Check, contentDescription = "Mark done", tint = Alles.Lime)
-        }
-    }
-}
-
-/**
- * The greeting as a tile, fitting each size as on the web: wide shows it large with the summary,
- * one column smaller with more of the summary, small just the summary.
- */
-@Composable
-private fun BriefingTile(
-    snapshot: Snapshot,
-    compact: Boolean,
-    wide: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    val briefing = snapshot.briefing
-    Column(
-        verticalArrangement = if (compact || wide) Arrangement.Center else Arrangement.Bottom,
-        modifier =
-            modifier
-                .fillMaxHeight()
-                .clip(RoundedCornerShape(if (compact) 22.dp else 32.dp))
-                .background(Alles.Surface)
-                .padding(horizontal = if (compact) 14.dp else 16.dp, vertical = 12.dp),
-    ) {
-        if (!compact || briefing.summary.isBlank()) {
-            Text(
-                briefing.greeting,
-                style =
-                    if (wide && !compact) MaterialTheme.typography.headlineSmall
-                    else MaterialTheme.typography.titleMedium,
-                color = Alles.Text,
-                maxLines = if (compact) 1 else 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (briefing.summary.isNotBlank()) {
-            if (!compact) Spacer(Modifier.height(4.dp))
-            Text(
-                briefing.summary,
-                style =
-                    if (wide) MaterialTheme.typography.bodyMedium
-                    else MaterialTheme.typography.bodySmall,
-                color = Alles.TextSoft,
-                maxLines = if (compact || wide) 2 else 3,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
     }
 }
@@ -1078,7 +1029,8 @@ private fun Tiles(
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (card in cards) {
             when (card) {
-                OverviewCard.Briefing -> BriefingTile(snapshot, compact, wide, Modifier.weight(1f))
+                // The greeting card is gone; old layouts may still name it.
+                OverviewCard.Briefing -> Unit
                 OverviewCard.NextUp ->
                     briefing.nextTask?.let { next ->
                         NextUpTile(

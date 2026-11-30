@@ -309,7 +309,6 @@ mod tests {
             todoists: Default::default(),
             medias: Default::default(),
             stash: None,
-            summaries: Default::default(),
             service_token: None,
         }
     }

@@ -21,8 +21,8 @@ when the network returns.
 
 ## Features
 
-- **Welcome briefing**: a greeting, the weather, who is home and what is due,
-  phrased by Hermes when it is configured, built from facts when it is not.
+- **Welcome briefing**: the weather, who is home and what is due, as Home
+  tiles built from facts (no AI summary, so no tokens spent).
 - **Shortcuts**: Home Assistant scripts, scenes, toggles, and Todoist quick adds
   as tiles, launcher shortcuts, and a Quick Settings tile. Press and hold a tile
   for supported [light and cover controls](docs/web.md#home-assistant-tile-controls).

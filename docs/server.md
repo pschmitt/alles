@@ -37,7 +37,7 @@ and the app never holds or chooses an upstream credential.
 | `[oidc]` | Issuer, client id, `client_secret_file`, allowed native redirect URIs |
 | `[home_assistant.<set>]` | A Home Assistant connection: `url`, long-lived `token_file` |
 | `[todoist.<set>]` | A Todoist account with `token_file` and optional `groceries_project_id` |
-| `[hermes.<set>]` | An OpenAI-compatible endpoint: `base_url`, `api_key_file`, `model`, `briefing` |
+| `[hermes.<set>]` | An OpenAI-compatible endpoint: `base_url`, `api_key_file`, `model` (`briefing` and the `[briefing]` section are ignored: the briefing no longer asks Hermes) |
 | `[media.<set>]` | A media stack for the TV tab: Jellyfin, Seerr, Sonarr, Radarr, Transmission and `headers_file`, see [tv.md](tv.md) |
 | `[users.<name>]` | Who may sign in (matched on `preferred_username`): `display_name`, optional `admin`, the `home_assistant`, `todoist`, `hermes` and `media` sets they use, `jellyfin_user`, `home_assistant_token_file` (a token of their own Home Assistant user), their `person` entity, `weather_entity`, `highlights`, extra `people` |
 | `users_file` | More `[<name>]` user tables from a separate file read at start, to keep names out of the main config |

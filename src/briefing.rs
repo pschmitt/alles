@@ -1,17 +1,10 @@
 //! The welcome screen's briefing: who is home, the weather, what is due.
-//! Built from facts the connectors already hold; Hermes may phrase the
-//! summary, but never blocks it.
-
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+//! Built from facts the connectors already hold.
 
 use serde::Serialize;
 
-use crate::connectors::hermes::ChatMessage;
 use crate::connectors::todoist::Task;
 use crate::state::AppState;
-use crate::util::sha256;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -65,18 +58,6 @@ pub struct HighlightValue {
     pub label: String,
     pub value: String,
     pub icon: Option<String>,
-}
-
-/// Hermes-written summaries per user, valid while the facts stay the same.
-#[derive(Clone, Default)]
-pub struct SummaryCache {
-    entries: Arc<Mutex<HashMap<String, CachedSummary>>>,
-}
-
-struct CachedSummary {
-    facts: [u8; 32],
-    text: Option<String>,
-    created: Instant,
 }
 
 pub enum DueClass {
@@ -244,10 +225,8 @@ pub async fn build(state: &AppState, username: &str, tasks: &[Task]) -> Briefing
         &people,
         &display_name,
     );
-    let (summary, summary_source) = match hermes_summary(state, username, &facts).await {
-        Some(text) => (text, "hermes"),
-        None => (facts, "facts"),
-    };
+    // Plain facts: a Hermes phrasing spent tokens on every change for no gain.
+    let (summary, summary_source) = (facts, "facts");
 
     Briefing {
         greeting: greeting(now.hour(), &display_name),
@@ -306,78 +285,6 @@ fn facts_text(
         }
     }
     parts.join(" ")
-}
-
-/// A cached Hermes phrasing of `facts`, or `None` while one is being
-/// written in the background (the app is told when it is ready).
-async fn hermes_summary(state: &AppState, username: &str, facts: &str) -> Option<String> {
-    let hermes = state.hermes_for(username).filter(|h| h.briefing)?.clone();
-    let digest = sha256(facts.as_bytes());
-    // At least a minute: each new summary makes the apps fetch the snapshot
-    // again, so a zero lifetime would ask Hermes in an endless loop.
-    let ttl = Duration::from_secs(u64::from(state.config.briefing.summary_minutes.max(1)) * 60);
-    {
-        let mut entries = state.summaries.entries.lock().expect("summary lock");
-        if let Some(entry) = entries.get(username)
-            && entry.facts == digest
-            && entry.created.elapsed() < ttl
-        {
-            return entry.text.clone();
-        }
-        // Placeholder so concurrent snapshots do not start a second request.
-        entries.insert(
-            username.to_owned(),
-            CachedSummary {
-                facts: digest,
-                text: None,
-                created: Instant::now(),
-            },
-        );
-    }
-    let state = state.clone();
-    let username = username.to_owned();
-    let facts = facts.to_owned();
-    tokio::spawn(async move {
-        let name = state
-            .config
-            .users
-            .get(&username)
-            .map(|u| u.display_name.clone())
-            .unwrap_or_default();
-        let messages = vec![
-            ChatMessage {
-                role: "system",
-                content: "You write the two-sentence briefing at the top of a home app. Warm, \
-                          concrete, no greeting, no emoji, no lists, under 40 words. Use only \
-                          the facts given."
-                    .into(),
-            },
-            ChatMessage {
-                role: "user",
-                content: format!("Facts for {name}: {facts}"),
-            },
-        ];
-        match hermes.complete(messages, &username).await {
-            Ok(text) => {
-                state
-                    .summaries
-                    .entries
-                    .lock()
-                    .expect("summary lock")
-                    .insert(
-                        username.clone(),
-                        CachedSummary {
-                            facts: digest,
-                            text: Some(text),
-                            created: Instant::now(),
-                        },
-                    );
-                state.snapshot_changed(&username, "briefing").await;
-            }
-            Err(error) => tracing::debug!(error = %format!("{error:#}"), "briefing summary failed"),
-        }
-    });
-    None
 }
 
 #[cfg(test)]

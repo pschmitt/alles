@@ -55,7 +55,9 @@ pub struct Config {
     pub stash: Option<StashConfig>,
     #[serde(default)]
     pub shortcuts: Vec<Shortcut>,
+    /// Ignored (see [`BriefingConfig`]); kept so existing configs still load.
     #[serde(default)]
+    #[allow(dead_code)]
     pub briefing: BriefingConfig,
 }
 
@@ -209,16 +211,20 @@ pub struct HermesConfig {
     pub api_key_file: PathBuf,
     #[serde(default = "default_hermes_model")]
     pub model: String,
-    /// Let Hermes phrase the briefing summary (cached).
+    /// Ignored: Hermes no longer phrases the briefing summary. Kept so
+    /// existing configs still load.
     #[serde(default)]
+    #[allow(dead_code)]
     pub briefing: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BriefingConfig {
-    /// Minutes a Hermes-written summary stays valid.
+    /// Ignored since the briefing summary is plain facts. Kept so existing
+    /// configs still load.
     #[serde(default = "default_summary_minutes")]
+    #[allow(dead_code)]
     pub summary_minutes: u32,
 }
 
