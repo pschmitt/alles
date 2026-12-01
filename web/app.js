@@ -1713,8 +1713,9 @@ function homeCardMenu(card, element) {
   return [...entries, ...homeEditEntry(card)];
 }
 
-/** "Edit" for every tile's menu: into edit mode and its editor (Customize, the
-    bookmark's or the Home Assistant tile's). */
+/** "Edit" and "Reorder" for every tile's menu: Edit goes into edit mode and the tile's
+    editor (Customize, the bookmark's or the Home Assistant tile's), Reorder just into edit
+    mode, to drag tiles around. */
 function homeEditEntry(card) {
   if (!canWrite("home")) return [];
   return [{label: "Edit", icon: "edit", run: () => {
@@ -1722,6 +1723,9 @@ function homeEditEntry(card) {
     render();
     const placed = homeCardPlacement(card);
     if (placed) openHomeCard(placed.card, placed.section);
+  }}, {label: "Reorder", icon: "mdi:drag", run: () => {
+    if (!homeEdit) startHomeEdit();
+    render();
   }}];
 }
 

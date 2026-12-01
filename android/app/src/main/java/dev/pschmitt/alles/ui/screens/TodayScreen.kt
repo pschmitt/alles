@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
@@ -522,6 +523,8 @@ fun TodayScreen(
                     if (card.kind == HomeCardKind.Shortcut) editShortcut(card.id)
                     else customize(card)
                 }
+            // Just into edit mode, to drag tiles around.
+            entries += MenuEntry("Reorder", Icons.Rounded.DragIndicator) { editing = true }
         }
         return entries
     }
