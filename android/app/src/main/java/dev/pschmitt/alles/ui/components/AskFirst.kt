@@ -26,6 +26,16 @@ fun HomeLayoutCard.confirmable(): Boolean =
     kind == HomeCardKind.Bookmark ||
         (kind == HomeCardKind.Overview && (id == "nextUp" || id == "resume"))
 
+/** What a tile does, as a menu entry says it (web/app.js `tileActionLabel`). */
+val Shortcut.actionLabel: String
+    get() =
+        when (action?.get("kind")?.toString()?.trim('"')) {
+            "toggle" -> "Toggle"
+            "scene" -> "Activate"
+            "todoist_quick_add" -> "Add"
+            else -> "Run"
+        }
+
 /** The question for a Home Assistant tile set to "Ask first", as on the web (`askTile`). */
 fun Shortcut.askFirst(run: () -> Unit): AskFirst {
     val kind = action?.get("kind")?.toString()?.trim('"')

@@ -122,6 +122,7 @@ import dev.pschmitt.alles.ui.components.SectionFolds
 import dev.pschmitt.alles.ui.components.SectionLabel
 import dev.pschmitt.alles.ui.components.SyncPill
 import dev.pschmitt.alles.ui.components.TileEditorSheet
+import dev.pschmitt.alles.ui.components.actionLabel
 import dev.pschmitt.alles.ui.components.confirmable
 import dev.pschmitt.alles.ui.components.iconFor
 import dev.pschmitt.alles.ui.components.pressable
@@ -147,6 +148,8 @@ fun TodayScreen(
     tv: TvOverview? = null,
     onRefreshTv: suspend () -> Boolean = { false },
     onShortcut: (String) -> Unit,
+    /** Runs a tile without "Ask first": from its hold menu or sheet, already deliberate. */
+    onShortcutNow: (String) -> Unit = onShortcut,
     onTileControl: (String, String, String, Int?) -> Unit,
     onEntityControl: (String, String, Int?) -> Unit,
     onCompleteTask: (String) -> Unit,
@@ -260,11 +263,11 @@ fun TodayScreen(
             onDismiss = { controlTarget = null },
             onRun = {
                 controlTarget = null
-                onShortcut(controlTile.id)
+                onShortcutNow(controlTile.id)
             },
             onToggle =
                 if (controlTile.action?.get("kind")?.toString()?.trim('"') == "toggle") {
-                    { onShortcut(controlTile.id) }
+                    { onShortcutNow(controlTile.id) }
                 } else null,
             onEdit =
                 if (canManageHome && state.online && username != null) {
@@ -439,7 +442,9 @@ fun TodayScreen(
                     .find { it.id == card.id }
                     ?.let { shortcut ->
                         entries +=
-                            MenuEntry("Run", iconFor(shortcut.displayIcon)) { onShortcut(card.id) }
+                            MenuEntry(shortcut.actionLabel, iconFor(shortcut.displayIcon)) {
+                                onShortcutNow(card.id)
+                            }
                         entries +=
                             MenuEntry("Controls", Icons.Rounded.Tune) { openControls(card.id) }
                     }
@@ -1190,7 +1195,8 @@ private fun TodayShortcut(
         shortcut,
         queued = shortcut.id in state.pendingShortcutIds,
         wide = wide,
-        menu = listOf(MenuEntry("Run", iconFor(shortcut.displayIcon), onClick = run)),
+        menu =
+            listOf(MenuEntry(shortcut.actionLabel, iconFor(shortcut.displayIcon), onClick = run)),
         onClick = run,
         onLongClick = LocalCardMenu.current ?: { openControls(shortcut.id) },
         compact = compact,

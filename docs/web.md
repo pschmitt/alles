@@ -94,9 +94,9 @@ choose **Done** when you are finished.
   **Reset** brings back its defaults. Home Assistant tiles use the entity's
   own icon from Home Assistant unless you pick another one.
 - **Ask first**: a switch in a Home Assistant tile's editor makes it ask
-  ("Turn off Living room?") before it runs, wherever you start it: a tap, its
-  sheet's switch or **Run**, the palette, Android's launcher shortcuts and
-  Quick Settings tile. Next up (its check), Resume watching and bookmark tiles
+  ("Turn off Living room?") before it runs, wherever you start it: a tap, the
+  palette, Android's launcher shortcuts and Quick Settings tile. Its hold menu
+  and sheet don't ask: holding it was deliberate already. Next up (its check), Resume watching and bookmark tiles
   have the same switch in **Customize**.
 - **Search Home Assistant**: the tile opens a search over the lights,
   switches, scenes, scripts, locks, covers and other things you can control.
@@ -126,8 +126,8 @@ any service.
 ### Home Assistant tile controls
 
 Every Home tile has the same menu when you press and hold it (or right-click
-it): what the tile does first (**Run** and **Controls** for a Home Assistant
-tile, **History** for a sensor, **Search**, **Forecast**, **Open Tasks**,
+it): what the tile does first (its action, **Toggle**, **Run** or **Activate**,
+and **Controls** for a Home Assistant tile, **History** for a sensor, **Search**, **Forecast**, **Open Tasks**,
 **Play**, **Open**...), then **Edit**, which opens its editor in edit mode,
 and **Reorder**, which just switches to edit mode to drag tiles around.
 Holding never runs a tile: a short press does. **Controls** opens a Home

@@ -280,6 +280,9 @@ private fun Main(
             if (shortcut?.confirm == true) askFirst = shortcut.askFirst(run) else run()
         }
     }
+    val runShortcutNow: (String) -> Unit = { id ->
+        if (!denied("home")) scope.launch { repository.runShortcut(id) }
+    }
     // Undo for tasks: completions and grocery moves, newest last (web/app.js `taskHistory`).
     val taskHistory = remember { mutableStateListOf<TaskStep>() }
     fun recordTask(step: TaskStep) {
@@ -628,6 +631,7 @@ private fun Main(
                             onQueueHomeLayout = repository::queueHomeLayout,
                             onHomeLayoutSaved = repository::homeLayoutSaved,
                             onShortcut = runShortcut,
+                            onShortcutNow = runShortcutNow,
                             onTileControl = { shortcutId, entityId, control, value ->
                                 if (!denied("home")) {
                                     scope.launch {

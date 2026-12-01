@@ -1676,7 +1676,11 @@ function homeCardMenu(card, element) {
   if (card.kind === "shortcut") {
     const shortcut = dashboardItemData(card);
     if (shortcut) {
-      entries.push({label: "Run", icon: tileIcon(shortcut), run: () => element.click()});
+      // Its real action (Toggle, Run, Activate...), without "Ask first": holding was deliberate.
+      entries.push({label: tileActionLabel(shortcut), icon: tileIcon(shortcut), run: () => {
+        element.dataset.asked = "true";
+        element.click();
+      }});
       entries.push({label: "Controls", icon: "mdi:tune-variant", run: () => showTileControls(shortcut, element)});
     }
   } else if (card.kind === "bookmark") {
@@ -3526,6 +3530,9 @@ function renderHomeShortcuts(content, title) {
   section.append(grid);
 }
 
+/** What a tile does, as a menu entry says it. */
+const tileActionLabel = shortcut => ({toggle: "Toggle", scene: "Activate", todoist_quick_add: "Add"})[shortcut.action?.kind] ?? "Run";
+
 /** For a tile set to "Ask first": whether the person confirms running it (true for the rest). */
 function askTile(shortcut) {
   if (!shortcut.confirm) return Promise.resolve(true);
@@ -3561,7 +3568,8 @@ function homeShortcutTile(shortcut, queued, {holdForControls = true} = {}) {
     const box = tileButton.getBoundingClientRect();
     const x = event.clientX ? event.clientX - box.left : box.width / 2;
     const y = event.clientY ? event.clientY - box.top : box.height / 2;
-    if (!await askTile(shortcut)) return;
+    if (tileButton.dataset.asked) delete tileButton.dataset.asked;
+    else if (!await askTile(shortcut)) return;
     tileButton.style.setProperty("--x", `${x}px`);
     tileButton.style.setProperty("--y", `${y}px`);
     tileButton.classList.remove("fired");
@@ -3656,7 +3664,6 @@ function showTileControls(shortcut, trigger, options = {}) {
     power.setAttribute("aria-label", `Turn ${shortcut.title} on or off`);
     power.onchange = async () => {
       if (username !== controlUser) { dialog.close(); return; }
-      if (!options.onToggle && !await askTile(shortcut)) { power.checked = on; return; }
       on = power.checked;
       describe();
       navigator.vibrate?.(10);
@@ -3682,7 +3689,6 @@ function showTileControls(shortcut, trigger, options = {}) {
     if (kind !== "toggle") {
       info.append(button(kind === "scene" ? "Activate" : "Run", async () => {
         if (username !== controlUser) { dialog.close(); return; }
-        if (!await askTile(shortcut)) return;
         navigator.vibrate?.(10);
         enqueue("run_shortcut", {shortcutId: shortcut.id});
         dialog.close();
