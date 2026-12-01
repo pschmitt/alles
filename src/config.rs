@@ -256,6 +256,9 @@ pub struct Shortcut {
     /// Shown in the Today screen's quick row.
     #[serde(default)]
     pub pinned: bool,
+    /// Asks before running it (a tap, a launcher shortcut, Quick Settings).
+    #[serde(default)]
+    pub confirm: bool,
     /// Only these users see it; empty = everyone.
     #[serde(default)]
     pub users: Vec<String>,

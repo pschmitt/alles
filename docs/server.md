@@ -42,7 +42,7 @@ and the app never holds or chooses an upstream credential.
 | `[users.<name>]` | Who may sign in (matched on `preferred_username`): `display_name`, optional `admin`, the `home_assistant`, `todoist`, `hermes` and `media` sets they use, `jellyfin_user`, `home_assistant_token_file` (a token of their own Home Assistant user), their `person` entity, `weather_entity`, `highlights`, extra `people` |
 | `users_file` | More `[<name>]` user tables from a separate file read at start, to keep names out of the main config |
 | `[push]` | VAPID subject, `allowed_hosts` for push endpoints, `service_token_file` for `/notify` |
-| `[[shortcuts]]` | Starting Home tiles: `id`, `title`, `icon`, `color`, `pinned`, `users`, `state_entity`, `action` |
+| `[[shortcuts]]` | Starting Home tiles: `id`, `title`, `icon`, `color`, `pinned`, `confirm` (ask before running), `users`, `state_entity`, `action` |
 
 A user without a set for a connector simply has no such screen data; a
 shortcut runs against the Home Assistant set of the user who taps it. Users

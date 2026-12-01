@@ -160,8 +160,10 @@ import dev.pschmitt.alles.net.defaultOverviewCards
 import dev.pschmitt.alles.ui.components.AppIcon
 import dev.pschmitt.alles.ui.components.CloseButton
 import dev.pschmitt.alles.ui.components.IconChoice
+import dev.pschmitt.alles.ui.components.SwitchRow
 import dev.pschmitt.alles.ui.components.TileEditorSheet
 import dev.pschmitt.alles.ui.components.allesFieldColors
+import dev.pschmitt.alles.ui.components.confirmable
 import dev.pschmitt.alles.ui.components.iconFor
 import dev.pschmitt.alles.ui.components.pressable
 import dev.pschmitt.alles.ui.components.tileColors
@@ -1999,6 +2001,7 @@ private fun CardLookSheet(
     var label by remember { mutableStateOf(card.title.orEmpty()) }
     var icon by remember { mutableStateOf(card.icon) }
     var color by remember { mutableStateOf(card.color) }
+    var confirm by remember { mutableStateOf(card.confirm) }
     var span by remember { mutableStateOf(card.spanIn(section)) }
     var query by remember { mutableStateOf("") }
     val found by
@@ -2134,6 +2137,19 @@ private fun CardLookSheet(
             }
             Text("Size", style = MaterialTheme.typography.titleSmall, color = Alles.Text)
             SizePicker(span, narrowest = if (card.canBeMini) 1 else 2) { span = it }
+            if (card.confirmable())
+                SwitchRow(
+                    "Ask first",
+                    when {
+                        card.kind == HomeCardKind.Bookmark -> "Asks before it opens."
+                        card.id == "nextUp" -> "Asks before the check marks the task done."
+                        else -> "Asks before it plays."
+                    },
+                    confirm,
+                    true,
+                ) {
+                    confirm = it
+                }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(
                     onClick = { onSave(card.copy(title = null, icon = null, color = null)) }
@@ -2149,6 +2165,7 @@ private fun CardLookSheet(
                                     title = label.trim().ifEmpty { null },
                                     icon = icon,
                                     color = color,
+                                    confirm = confirm && card.confirmable(),
                                 )
                                 .let {
                                     if (span != card.spanIn(section)) it.withSpan(span, section)

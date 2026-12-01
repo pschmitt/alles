@@ -35,6 +35,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,11 +67,15 @@ import dev.pschmitt.alles.net.canWrite
 import dev.pschmitt.alles.net.readOnly
 import dev.pschmitt.alles.net.readOnlyText
 import dev.pschmitt.alles.net.tabInfo
+import dev.pschmitt.alles.ui.components.AskFirst
+import dev.pschmitt.alles.ui.components.AskFirstDialog
 import dev.pschmitt.alles.ui.components.CommandPalette
+import dev.pschmitt.alles.ui.components.LocalAskFirst
 import dev.pschmitt.alles.ui.components.MenuEntry
 import dev.pschmitt.alles.ui.components.PillNav
 import dev.pschmitt.alles.ui.components.RichNotification
 import dev.pschmitt.alles.ui.components.Tab
+import dev.pschmitt.alles.ui.components.askFirst
 import dev.pschmitt.alles.ui.player.PlayerActivity
 import dev.pschmitt.alles.ui.screens.AdminScreen
 import dev.pschmitt.alles.ui.screens.AppTopBar
@@ -263,8 +268,17 @@ private fun Main(
         scope.launch { snackbar.showSnackbar(readOnlyText(tab)) }
         return true
     }
+    // "Ask first": one question for every way a tile runs, and for Home cards that act.
+    var askFirst by remember { mutableStateOf<AskFirst?>(null) }
     val runShortcut: (String) -> Unit = { id ->
-        if (!denied("home")) scope.launch { repository.runShortcut(id) }
+        if (!denied("home")) {
+            val run = {
+                scope.launch { repository.runShortcut(id) }
+                Unit
+            }
+            val shortcut = snapshot?.shortcuts?.find { it.id == id }
+            if (shortcut?.confirm == true) askFirst = shortcut.askFirst(run) else run()
+        }
     }
     // Undo for tasks: completions and grocery moves, newest last (web/app.js `taskHistory`).
     val taskHistory = remember { mutableStateListOf<TaskStep>() }
@@ -569,267 +583,275 @@ private fun Main(
         )
     }
 
-    Box(Modifier.fillMaxSize().nestedScroll(navScroll)) {
-        // Screens end above the keyboard, so a focused field scrolls into view.
-        AnimatedContent(
-            tab,
-            modifier = Modifier.fillMaxSize().imePadding(),
-            transitionSpec = { fadeIn() togetherWith fadeOut() },
-            label = "tab",
-        ) { current ->
-            // A tab the user doesn't have still opens from links and the palette.
-            if (snapshot != null && current.isUserTab && snapshot.tabInfo(current.route) == null) {
-                NotAvailable(current.label)
-                return@AnimatedContent
-            }
-            val lockedSection =
-                when {
-                    current == Tab.Admin && isAdmin && adminLocked -> PrivateTabs.Section.Admin
-                    current == Tab.Stash && snapshot.tabInfo("stash") != null && stashLocked ->
-                        PrivateTabs.Section.Stash
-                    else -> null
+    CompositionLocalProvider(LocalAskFirst provides { askFirst = it }) {
+        Box(Modifier.fillMaxSize().nestedScroll(navScroll)) {
+            // Screens end above the keyboard, so a focused field scrolls into view.
+            AnimatedContent(
+                tab,
+                modifier = Modifier.fillMaxSize().imePadding(),
+                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                label = "tab",
+            ) { current ->
+                // A tab the user doesn't have still opens from links and the palette.
+                if (
+                    snapshot != null && current.isUserTab && snapshot.tabInfo(current.route) == null
+                ) {
+                    NotAvailable(current.label)
+                    return@AnimatedContent
                 }
-            if (lockedSection != null) {
-                LockedTab(privateTabs, lockedSection)
-                return@AnimatedContent
-            }
-            when (current) {
-                Tab.Today,
-                Tab.Home ->
-                    TodayScreen(
-                        state = state,
-                        api = repository.api,
-                        editTileRequest = editHomeRequest,
-                        onEditTileRequestHandled = { editHomeRequest = 0 },
-                        onMessage = { scope.launch { snackbar.showSnackbar(it) } },
-                        onRefresh = { repository.refresh() },
-                        pendingHome = repository.pendingHome.collectAsStateWithLifecycle().value,
-                        tv = tv,
-                        onRefreshTv = repository::refreshTv,
-                        onOpenTv = { tab = Tab.Tv },
-                        onQueueHomeLayout = repository::queueHomeLayout,
-                        onHomeLayoutSaved = repository::homeLayoutSaved,
-                        onShortcut = runShortcut,
-                        onTileControl = { shortcutId, entityId, control, value ->
-                            if (!denied("home")) {
-                                scope.launch {
-                                    repository.controlTile(shortcutId, entityId, control, value)
+                val lockedSection =
+                    when {
+                        current == Tab.Admin && isAdmin && adminLocked -> PrivateTabs.Section.Admin
+                        current == Tab.Stash && snapshot.tabInfo("stash") != null && stashLocked ->
+                            PrivateTabs.Section.Stash
+                        else -> null
+                    }
+                if (lockedSection != null) {
+                    LockedTab(privateTabs, lockedSection)
+                    return@AnimatedContent
+                }
+                when (current) {
+                    Tab.Today,
+                    Tab.Home ->
+                        TodayScreen(
+                            state = state,
+                            api = repository.api,
+                            editTileRequest = editHomeRequest,
+                            onEditTileRequestHandled = { editHomeRequest = 0 },
+                            onMessage = { scope.launch { snackbar.showSnackbar(it) } },
+                            onRefresh = { repository.refresh() },
+                            pendingHome =
+                                repository.pendingHome.collectAsStateWithLifecycle().value,
+                            tv = tv,
+                            onRefreshTv = repository::refreshTv,
+                            onOpenTv = { tab = Tab.Tv },
+                            onQueueHomeLayout = repository::queueHomeLayout,
+                            onHomeLayoutSaved = repository::homeLayoutSaved,
+                            onShortcut = runShortcut,
+                            onTileControl = { shortcutId, entityId, control, value ->
+                                if (!denied("home")) {
+                                    scope.launch {
+                                        repository.controlTile(shortcutId, entityId, control, value)
+                                    }
                                 }
-                            }
-                        },
-                        onEntityControl = { entityId, control, value ->
-                            if (!denied("home")) {
-                                scope.launch { repository.controlEntity(entityId, control, value) }
-                            }
-                        },
-                        onCompleteTask = closeTask,
-                        onSignOut = onEndSession,
-                        impersonating = repository.impersonating,
-                        onOpenTasks = { tab = Tab.Tasks },
-                        onSettings = { showSettings = true },
-                        onSearch = { showPalette = true },
-                        personMenu = { person ->
-                            val recipient = recipients.firstOrNull {
-                                it.displayName.startsWith(person.name)
-                            }
-                            if (!isAdmin || recipient == null) emptyList()
-                            else
-                                listOf(
-                                    MenuEntry("Manage their app", Icons.Rounded.Group) {
-                                        paletteActions.manage(recipient.username)
-                                    },
-                                    MenuEntry("Ask for their location", Icons.Rounded.Place) {
-                                        scope.launch {
-                                            runCatching {
-                                                    repository.api.requestDevice(
-                                                        recipient.username,
-                                                        "location",
-                                                    )
-                                                }
-                                                .onSuccess {
-                                                    snackbar.showSnackbar(
-                                                        "Location requested from ${recipient.displayName}"
-                                                    )
-                                                }
-                                                .onFailure {
-                                                    snackbar.showSnackbar(
-                                                        it.message ?: "Couldn't request"
-                                                    )
-                                                }
-                                        }
-                                    },
-                                )
-                        },
-                    )
-                Tab.Admin ->
-                    AdminScreen(
-                        topBar = topBar,
-                        api = repository.api,
-                        session = repository.session,
-                        me = state.snapshot?.user?.username.orEmpty(),
-                        sections = state.snapshot?.settings?.adminSections,
-                        canEdit = state.online,
-                        manageRequest = manageRequest,
-                        onManageHandled = { manageRequest = null },
-                        onChooseLink = { target ->
-                            notificationLinkTarget = target
-                        },
-                        onMessage = { scope.launch { snackbar.showSnackbar(it) } },
-                        onOwnProfileChanged = { scope.launch { repository.refresh() } },
-                        onImpersonate = onImpersonate,
-                    )
-                Tab.Chat ->
-                    ChatScreen(
-                        onMessage = { scope.launch { snackbar.showSnackbar(it) } },
-                        repository = repository,
-                        conversationId = openConversation,
-                        onConversation = { openConversation = it },
-                        readOnly = snapshot.readOnly("chat"),
-                        sharedFiles =
-                            if (openConversation == sharedConversation) sharedFiles
-                            else emptyList(),
-                        onSharedFilesHandled = { sharedFiles = arrayListOf() },
-                    )
-                Tab.Stash ->
-                    if (snapshot.tabInfo("stash") != null && snapshot != null)
-                        StashScreen(
+                            },
+                            onEntityControl = { entityId, control, value ->
+                                if (!denied("home")) {
+                                    scope.launch {
+                                        repository.controlEntity(entityId, control, value)
+                                    }
+                                }
+                            },
+                            onCompleteTask = closeTask,
+                            onSignOut = onEndSession,
+                            impersonating = repository.impersonating,
+                            onOpenTasks = { tab = Tab.Tasks },
+                            onSettings = { showSettings = true },
+                            onSearch = { showPalette = true },
+                            personMenu = { person ->
+                                val recipient = recipients.firstOrNull {
+                                    it.displayName.startsWith(person.name)
+                                }
+                                if (!isAdmin || recipient == null) emptyList()
+                                else
+                                    listOf(
+                                        MenuEntry("Manage their app", Icons.Rounded.Group) {
+                                            paletteActions.manage(recipient.username)
+                                        },
+                                        MenuEntry("Ask for their location", Icons.Rounded.Place) {
+                                            scope.launch {
+                                                runCatching {
+                                                        repository.api.requestDevice(
+                                                            recipient.username,
+                                                            "location",
+                                                        )
+                                                    }
+                                                    .onSuccess {
+                                                        snackbar.showSnackbar(
+                                                            "Location requested from ${recipient.displayName}"
+                                                        )
+                                                    }
+                                                    .onFailure {
+                                                        snackbar.showSnackbar(
+                                                            it.message ?: "Couldn't request"
+                                                        )
+                                                    }
+                                            }
+                                        },
+                                    )
+                            },
+                        )
+                    Tab.Admin ->
+                        AdminScreen(
+                            topBar = topBar,
+                            api = repository.api,
+                            session = repository.session,
+                            me = state.snapshot?.user?.username.orEmpty(),
+                            sections = state.snapshot?.settings?.adminSections,
+                            canEdit = state.online,
+                            manageRequest = manageRequest,
+                            onManageHandled = { manageRequest = null },
+                            onChooseLink = { target ->
+                                notificationLinkTarget = target
+                            },
+                            onMessage = { scope.launch { snackbar.showSnackbar(it) } },
+                            onOwnProfileChanged = { scope.launch { repository.refresh() } },
+                            onImpersonate = onImpersonate,
+                        )
+                    Tab.Chat ->
+                        ChatScreen(
+                            onMessage = { scope.launch { snackbar.showSnackbar(it) } },
+                            repository = repository,
+                            conversationId = openConversation,
+                            onConversation = { openConversation = it },
+                            readOnly = snapshot.readOnly("chat"),
+                            sharedFiles =
+                                if (openConversation == sharedConversation) sharedFiles
+                                else emptyList(),
+                            onSharedFilesHandled = { sharedFiles = arrayListOf() },
+                        )
+                    Tab.Stash ->
+                        if (snapshot.tabInfo("stash") != null && snapshot != null)
+                            StashScreen(
+                                topBar = topBar,
+                                repository = repository,
+                                username = snapshot.user.username,
+                                online = state.online,
+                            )
+                    Tab.Tv ->
+                        TvScreen(
                             topBar = topBar,
                             repository = repository,
-                            username = snapshot.user.username,
-                            online = state.online,
+                            state = state,
+                            write = snapshot.canWrite("tv"),
+                            searchQuery = tvSearch,
+                            searchRequest = tvSearchRequest,
+                            detailRequest = tvDetailRequest,
+                            onDetailHandled = { tvDetailRequest = null },
+                            onMessage = { scope.launch { snackbar.showSnackbar(it) } },
                         )
-                Tab.Tv ->
-                    TvScreen(
-                        topBar = topBar,
-                        repository = repository,
-                        state = state,
-                        write = snapshot.canWrite("tv"),
-                        searchQuery = tvSearch,
-                        searchRequest = tvSearchRequest,
-                        detailRequest = tvDetailRequest,
-                        onDetailHandled = { tvDetailRequest = null },
-                        onMessage = { scope.launch { snackbar.showSnackbar(it) } },
-                    )
-                Tab.Tasks ->
-                    TasksScreen(
-                        topBar = topBar,
-                        state = state,
-                        api = repository.api,
-                        openTaskId = openTaskId,
-                        onOpenTask = { openTaskId = it },
-                        onComplete = closeTask,
-                        onAdd = { text, groceries ->
-                            if (!denied("tasks"))
-                                scope.launch { repository.addTask(text, groceries) }
-                        },
-                        onPlaceGrocery = { move ->
-                            if (!denied("tasks")) {
-                                scope.launch {
-                                    val step =
-                                        TaskStep(
-                                            repository.placeGrocery(
-                                                move.taskId,
-                                                move.sectionId,
-                                                move.beforeTaskId,
-                                            ),
-                                            close = false,
-                                            taskId = move.taskId,
-                                            label = move.label,
-                                            sectionId = move.fromSectionId,
-                                            beforeTaskId = move.fromBeforeTaskId,
-                                        )
-                                    recordTask(step)
-                                    offerUndo(step, "Moved “${move.label}”")
+                    Tab.Tasks ->
+                        TasksScreen(
+                            topBar = topBar,
+                            state = state,
+                            api = repository.api,
+                            openTaskId = openTaskId,
+                            onOpenTask = { openTaskId = it },
+                            onComplete = closeTask,
+                            onAdd = { text, groceries ->
+                                if (!denied("tasks"))
+                                    scope.launch { repository.addTask(text, groceries) }
+                            },
+                            onPlaceGrocery = { move ->
+                                if (!denied("tasks")) {
+                                    scope.launch {
+                                        val step =
+                                            TaskStep(
+                                                repository.placeGrocery(
+                                                    move.taskId,
+                                                    move.sectionId,
+                                                    move.beforeTaskId,
+                                                ),
+                                                close = false,
+                                                taskId = move.taskId,
+                                                label = move.label,
+                                                sectionId = move.fromSectionId,
+                                                beforeTaskId = move.fromBeforeTaskId,
+                                            )
+                                        recordTask(step)
+                                        offerUndo(step, "Moved “${move.label}”")
+                                    }
                                 }
+                            },
+                            onMessage = { scope.launch { snackbar.showSnackbar(it) } },
+                            onChanged = { scope.launch { repository.refresh() } },
+                            readOnly = snapshot.readOnly("tasks"),
+                            canUndo = taskHistory.isNotEmpty(),
+                            onUndo = { undoTask() },
+                        )
+                }
+            }
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 110.dp))
+            RichNotification(
+                repository.notifications,
+                onError = { scope.launch { snackbar.showSnackbar("Couldn’t open this action") } },
+                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(16.dp),
+            )
+            PillNav(
+                current = tab,
+                onSelect = { tab = it },
+                tabs = visibleTabs,
+                onSwipeUp = { showPalette = true },
+                onTripleTap = { tapped ->
+                    when {
+                        tapped == Tab.Tv && snapshot.tabInfo("stash") != null && !stashPeek -> {
+                            stashPeek = true
+                            tab = Tab.Stash
+                        }
+                        tapped == Tab.Stash && stashPeek -> {
+                            stashPeek = false
+                            tab = Tab.Tv
+                        }
+                    }
+                },
+                onReorder =
+                    { dragged: List<Tab> ->
+                            draggedOrder = dragged
+                            scope.launch {
+                                repository.saveTabOrder(
+                                    dragged
+                                        .filter { it != Tab.Admin }
+                                        .map { if (it == Tab.Today) "home" else it.route }
+                                )
                             }
+                            Unit
+                        }
+                        .takeIf { !repository.impersonating },
+                modifier =
+                    Modifier.align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(start = 20.dp, end = 20.dp, bottom = 16.dp)
+                        .graphicsLayer {
+                            translationY = navAway * (size.height + 80.dp.toPx())
+                            alpha = 1f - navAway
                         },
-                        onMessage = { scope.launch { snackbar.showSnackbar(it) } },
-                        onChanged = { scope.launch { repository.refresh() } },
-                        readOnly = snapshot.readOnly("tasks"),
-                        canUndo = taskHistory.isNotEmpty(),
-                        onUndo = { undoTask() },
-                    )
+            )
+            AnimatedVisibility(
+                showSettings,
+                enter = slideInHorizontally { it } + fadeIn(),
+                exit = slideOutHorizontally { it } + fadeOut(),
+            ) {
+                SettingsScreen(
+                    user = state.snapshot?.user,
+                    session = repository.session,
+                    api = repository.api,
+                    onAvatarChanged = { scope.launch { repository.refresh() } },
+                    onMessage = { scope.launch { snackbar.showSnackbar(it) } },
+                    onAdmin =
+                        {
+                                showSettings = false
+                                tab = Tab.Admin
+                            }
+                            .takeIf { isAdmin },
+                    onAllowNotifications = onAllowNotifications,
+                    onAccentChanged = { scope.launch { repository.refresh() } },
+                    impersonating = repository.impersonating,
+                    onLocationSharingChanged = {
+                        scope.launch { repository.pushSettings(Repository.LOCATION_SHARING) }
+                    },
+                    onDeviceSharingChanged = {
+                        scope.launch { repository.pushSettings(Repository.DEVICE_SHARING) }
+                    },
+                    onTabsChanged = { scope.launch { repository.refresh() } },
+                    onSignOut = {
+                        showSettings = false
+                        onEndSession()
+                    },
+                    onBack = { showSettings = false },
+                )
             }
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 110.dp))
-        RichNotification(
-            repository.notifications,
-            onError = { scope.launch { snackbar.showSnackbar("Couldn’t open this action") } },
-            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(16.dp),
-        )
-        PillNav(
-            current = tab,
-            onSelect = { tab = it },
-            tabs = visibleTabs,
-            onSwipeUp = { showPalette = true },
-            onTripleTap = { tapped ->
-                when {
-                    tapped == Tab.Tv && snapshot.tabInfo("stash") != null && !stashPeek -> {
-                        stashPeek = true
-                        tab = Tab.Stash
-                    }
-                    tapped == Tab.Stash && stashPeek -> {
-                        stashPeek = false
-                        tab = Tab.Tv
-                    }
-                }
-            },
-            onReorder =
-                { dragged: List<Tab> ->
-                        draggedOrder = dragged
-                        scope.launch {
-                            repository.saveTabOrder(
-                                dragged
-                                    .filter { it != Tab.Admin }
-                                    .map { if (it == Tab.Today) "home" else it.route }
-                            )
-                        }
-                        Unit
-                    }
-                    .takeIf { !repository.impersonating },
-            modifier =
-                Modifier.align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(start = 20.dp, end = 20.dp, bottom = 16.dp)
-                    .graphicsLayer {
-                        translationY = navAway * (size.height + 80.dp.toPx())
-                        alpha = 1f - navAway
-                    },
-        )
-        AnimatedVisibility(
-            showSettings,
-            enter = slideInHorizontally { it } + fadeIn(),
-            exit = slideOutHorizontally { it } + fadeOut(),
-        ) {
-            SettingsScreen(
-                user = state.snapshot?.user,
-                session = repository.session,
-                api = repository.api,
-                onAvatarChanged = { scope.launch { repository.refresh() } },
-                onMessage = { scope.launch { snackbar.showSnackbar(it) } },
-                onAdmin =
-                    {
-                            showSettings = false
-                            tab = Tab.Admin
-                        }
-                        .takeIf { isAdmin },
-                onAllowNotifications = onAllowNotifications,
-                onAccentChanged = { scope.launch { repository.refresh() } },
-                impersonating = repository.impersonating,
-                onLocationSharingChanged = {
-                    scope.launch { repository.pushSettings(Repository.LOCATION_SHARING) }
-                },
-                onDeviceSharingChanged = {
-                    scope.launch { repository.pushSettings(Repository.DEVICE_SHARING) }
-                },
-                onTabsChanged = { scope.launch { repository.refresh() } },
-                onSignOut = {
-                    showSettings = false
-                    onEndSession()
-                },
-                onBack = { showSettings = false },
-            )
-        }
+        AskFirstDialog(askFirst) { askFirst = null }
     }
 }
 

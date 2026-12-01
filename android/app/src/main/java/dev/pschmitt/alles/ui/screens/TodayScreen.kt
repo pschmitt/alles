@@ -108,10 +108,12 @@ import dev.pschmitt.alles.net.tabInfo
 import dev.pschmitt.alles.ui.components.AnnouncementTile
 import dev.pschmitt.alles.ui.components.AnnouncementsSheet
 import dev.pschmitt.alles.ui.components.AppIcon
+import dev.pschmitt.alles.ui.components.AskFirst
 import dev.pschmitt.alles.ui.components.Avatar
 import dev.pschmitt.alles.ui.components.CloseButton
 import dev.pschmitt.alles.ui.components.FoldChevron
 import dev.pschmitt.alles.ui.components.ItemMenu
+import dev.pschmitt.alles.ui.components.LocalAskFirst
 import dev.pschmitt.alles.ui.components.LocalCardMenu
 import dev.pschmitt.alles.ui.components.MenuEntry
 import dev.pschmitt.alles.ui.components.ResumeTile
@@ -119,6 +121,7 @@ import dev.pschmitt.alles.ui.components.SectionFolds
 import dev.pschmitt.alles.ui.components.SectionLabel
 import dev.pschmitt.alles.ui.components.SyncPill
 import dev.pschmitt.alles.ui.components.TileEditorSheet
+import dev.pschmitt.alles.ui.components.confirmable
 import dev.pschmitt.alles.ui.components.iconFor
 import dev.pschmitt.alles.ui.components.pressable
 import dev.pschmitt.alles.ui.player.PlayerActivity
@@ -387,6 +390,44 @@ fun TodayScreen(
             HomeCardKind.Sensor -> hasTiles
         }
     }
+    // "Ask first" on a card that acts: Next up's check, Resume's play, a bookmark's open.
+    val ask = LocalAskFirst.current
+    fun askCard(card: HomeLayoutCard, run: () -> Unit) {
+        val snap = snapshot
+        if (!card.confirm || !card.confirmable() || snap == null) return run()
+        val question =
+            when {
+                card.kind == HomeCardKind.Bookmark ->
+                    snap.bookmarks
+                        .find { it.id == card.id }
+                        .let { bookmark ->
+                            AskFirst(
+                                "Open ${card.title ?: bookmark?.title ?: "this bookmark"}?",
+                                if (bookmark?.kind == BookmarkKind.Page) "Opens a page of Alles."
+                                else bookmark?.target.orEmpty(),
+                                "Open",
+                                run,
+                            )
+                        }
+                card.id == OverviewCard.NextUp.id ->
+                    AskFirst(
+                        "Mark it done?",
+                        snap.briefing.nextTask?.content.orEmpty(),
+                        "Mark done",
+                        run,
+                    )
+                else ->
+                    tv?.watching?.resume?.firstOrNull()?.let {
+                        AskFirst(
+                            "Play ${it.title}?",
+                            it.subtitle ?: "Resumes where you left off.",
+                            "Play",
+                            run,
+                        )
+                    } ?: return run()
+            }
+        ask(question)
+    }
     // The same menu for every Home tile (hold or right-click): what it does, then Edit.
     fun cardMenu(card: HomeLayoutCard): List<MenuEntry> {
         val snap = snapshot ?: return emptyList()
@@ -407,7 +448,7 @@ fun TodayScreen(
                     ?.let { bookmark ->
                         entries +=
                             MenuEntry("Open", bookmarkGlyph(bookmark)) {
-                                openBookmark(context, bookmark, onMessage)
+                                askCard(card) { openBookmark(context, bookmark, onMessage) }
                             }
                     }
             HomeCardKind.Sensor ->
@@ -439,7 +480,7 @@ fun TodayScreen(
                                 }
                             entries +=
                                 MenuEntry("Mark done", Icons.Rounded.Check) {
-                                    onCompleteTask(next.id)
+                                    askCard(card) { onCompleteTask(next.id) }
                                 }
                         } else
                             entries +=
@@ -458,15 +499,17 @@ fun TodayScreen(
                         tv?.watching?.resume?.firstOrNull()?.let { item ->
                             entries +=
                                 MenuEntry("Play", Icons.Rounded.PlayArrow) {
-                                    context.startActivity(
-                                        PlayerActivity.intent(
-                                            context,
-                                            item.id,
-                                            item.title,
-                                            item.subtitle,
-                                            item.url,
+                                    askCard(card) {
+                                        context.startActivity(
+                                            PlayerActivity.intent(
+                                                context,
+                                                item.id,
+                                                item.title,
+                                                item.subtitle,
+                                                item.url,
+                                            )
                                         )
-                                    )
+                                    }
                                 }
                         }
                         entries += MenuEntry("Open TV", Icons.Rounded.Tv, onClick = onOpenTv)
@@ -515,7 +558,9 @@ fun TodayScreen(
                             HomeCardKind.Bookmark -> ({
                                     snap.bookmarks
                                         .find { it.id == card.id }
-                                        ?.let { openBookmark(context, it, onMessage) } ?: Unit
+                                        ?.let {
+                                            askCard(card) { openBookmark(context, it, onMessage) }
+                                        } ?: Unit
                                 })
                             HomeCardKind.Overview ->
                                 when (card.id) {
@@ -556,15 +601,17 @@ fun TodayScreen(
                                     if (live) {
                                         if (!state.online) onMessage("Playing needs a connection.")
                                         else
-                                            context.startActivity(
-                                                PlayerActivity.intent(
-                                                    context,
-                                                    item.id,
-                                                    item.title,
-                                                    item.subtitle,
-                                                    item.url,
+                                            askCard(card) {
+                                                context.startActivity(
+                                                    PlayerActivity.intent(
+                                                        context,
+                                                        item.id,
+                                                        item.title,
+                                                        item.subtitle,
+                                                        item.url,
+                                                    )
                                                 )
-                                            )
+                                            }
                                     }
                                 },
                                 onOpenTv = if (live) onOpenTv else ({}),
@@ -572,7 +619,9 @@ fun TodayScreen(
                                     if (live && canManageHome && state.online) ({ customize(card) })
                                     else null,
                                 onOpenTask = { id -> if (live) openTask = id },
-                                onCompleteTask = { id -> if (live) onCompleteTask(id) },
+                                onCompleteTask = { id ->
+                                    if (live) askCard(card) { onCompleteTask(id) }
+                                },
                                 wide = card.isWide,
                             )
                         }
@@ -614,7 +663,8 @@ fun TodayScreen(
                                 wide = false,
                                 menu = emptyList(),
                                 onClick = {
-                                    if (live) openBookmark(context, bookmark, onMessage)
+                                    if (live)
+                                        askCard(card) { openBookmark(context, bookmark, onMessage) }
                                 },
                                 compact = compact,
                                 // An app bookmark shows the app's own icon, unless the user

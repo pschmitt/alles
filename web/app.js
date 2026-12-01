@@ -252,11 +252,14 @@ const run = async (action, control) => {
   }
 };
 
-const confirmDialog = (title, body, action) => new Promise(resolve => {
+const confirmDialog = (title, body, action, {danger = true} = {}) => new Promise(resolve => {
   const dialog = $("#confirm");
   dialog.querySelector(".confirm-title").textContent = title;
   dialog.querySelector(".confirm-body").textContent = body;
-  dialog.querySelector("[value=ok]").textContent = action;
+  const ok = dialog.querySelector("[value=ok]");
+  ok.textContent = action;
+  ok.classList.toggle("danger", danger);
+  ok.classList.toggle("primary", !danger);
   dialog.returnValue = "";
   dialog.addEventListener("close", () => resolve(dialog.returnValue === "ok"), {once: true});
   dialog.showModal();
@@ -1184,7 +1187,8 @@ function renderToday(content) {
     const row = node("div", null, "quick");
     const queuedShortcuts = queuedShortcutIds();
     for (const shortcut of quickRow) {
-      const chip = button(shortcut.title, () => {
+      const chip = button(shortcut.title, async () => {
+        if (!await askTile(shortcut)) return;
         chip.classList.add("queued");
         enqueue("run_shortcut", {shortcutId: shortcut.id});
       }, "chip-button", tileIcon(shortcut));
@@ -1678,7 +1682,10 @@ function homeCardMenu(card, element) {
   } else if (card.kind === "bookmark") {
     const bookmark = dashboardItemData(card);
     if (bookmark) entries.push({label: "Open", icon: bookmark.kind === "page" ? pageIcon(bookmark.target) : "external",
-      run: () => bookmark.kind === "page" ? openRoute(notificationAppPath(bookmark.target) ?? "/") : openExternal(bookmark.target)});
+      run: async () => {
+        if (!await askCard(card)) return;
+        if (bookmark.kind === "page") openRoute(notificationAppPath(bookmark.target) ?? "/"); else openExternal(bookmark.target);
+      }});
   } else if (card.kind === "sensor") {
     entries.push({label: "History", icon: "clock", run: () => sensorDialog(card.id)});
   } else if (card.kind === "person") {
@@ -1693,14 +1700,14 @@ function homeCardMenu(card, element) {
       overdue: [{label: "Open Tasks", icon: "tasks", run: () => openRoute("/tasks")}],
       groceries: [{label: "Open Tasks", icon: "cart", run: () => openRoute("/tasks")}],
       nextUp: next ? [{label: "Open task", icon: "tasks", run: () => void taskSheet(next.id)},
-        {label: "Mark done", icon: "check", run: () => enqueue("task_close", {taskId: next.id})}]
+        {label: "Mark done", icon: "check", run: async () => { if (await askCard(card)) enqueue("task_close", {taskId: next.id}); }}]
         : [{label: "Open Tasks", icon: "tasks", run: () => openRoute("/tasks")}],
       announcements: [{label: "Show all", icon: "mdi:bullhorn", run: () => announcementsSheet()}],
       resume: [{label: "Open TV", icon: "tv", run: () => openRoute("/tv")}],
       peopleAtHome: [],
     }[card.id] ?? [];
     const item = card.id === "resume" ? read(key("tv"), null)?.watching?.resume?.[0] : null;
-    if (item) entries.unshift({label: "Play", icon: "play", run: () => playItem(item)});
+    if (item) entries.unshift({label: "Play", icon: "play", run: async () => { if (await askCard(card)) await playItem(item); }});
     entries.push(...actions);
   }
   return [...entries, ...homeEditEntry(card)];
@@ -2048,11 +2055,46 @@ function weatherNow({condition, temperature, temperatureUnit}) {
     have all three in their own editor. */
 const customizable = card => card.kind !== "shortcut";
 
+/** Tiles whose tap does something (Home Assistant tiles ask on the tile itself). */
+const confirmable = card => card.kind === "bookmark" || (card.kind === "overview" && (card.id === "nextUp" || card.id === "resume"));
+
+/** For a tile set to "Ask first": whether the person confirms what a tap does. */
+function askCard(card) {
+  if (!card.confirm || !confirmable(card)) return Promise.resolve(true);
+  if (card.kind === "bookmark") {
+    const bookmark = dashboardItemData(card);
+    return confirmDialog(`Open ${card.title ?? bookmark?.title ?? "this bookmark"}?`, bookmark?.kind === "page" ? "Opens a page of Alles." : bookmark?.target ?? "", "Open", {danger: false});
+  }
+  if (card.id === "nextUp") {
+    const next = snapshot.briefing.nextTask;
+    return confirmDialog("Mark it done?", next?.content ?? "", "Mark done", {danger: false});
+  }
+  const item = read(key("tv"), null)?.watching?.resume?.[0];
+  return item ? confirmDialog(`Play ${item.title}?`, item.subtitle ?? "Resumes where you left off.", "Play", {danger: false}) : Promise.resolve(true);
+}
+
+/** Holds a tap on the tile (Next up: on its check) until the person confirms it. */
+function guardCard(element, card) {
+  let passed = false;
+  element.addEventListener("click", async event => {
+    if (homeEdit) return;
+    const target = card.id === "nextUp" ? event.target.closest(".check") : element;
+    if (!target) return;
+    if (passed) { passed = false; return; }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (!await askCard(card)) return;
+    passed = true;
+    target.click();
+  }, true);
+}
+
 /** A tile with the user's own label, icon and color, where set, and the same hold (or
     right-click) menu as every tile: its own actions first, then Edit. */
 function homeLayoutTile(card, queued, queuedShortcuts) {
   const element = homeLayoutTileBase(card, queued, queuedShortcuts);
   if (element) attachMenu(element, () => homeCardMenu(card, element), () => homeCardTitle(card) ?? "Tile");
+  if (element && card.confirm && confirmable(card)) guardCard(element, card);
   if (!element || !customizable(card)) return element;
   if (card.color) element.dataset.slot = card.color;
   // Next up: the icon goes before its label (its own icon is the check button).
@@ -3047,7 +3089,7 @@ function homeCardLookDialog(card, section) {
   const body = node("div", null, "sheet-body");
   const head = node("div", null, "sheet-head");
   head.append(node("h2", "Customize"), closeButton(() => dialog.close()));
-  const look = {title: card.title ?? "", icon: card.icon ?? null, color: card.color ?? null};
+  const look = {title: card.title ?? "", icon: card.icon ?? null, color: card.color ?? null, confirm: !!card.confirm};
   const label = node("input");
   label.placeholder = name;
   label.value = look.title;
@@ -3108,6 +3150,16 @@ function homeCardLookDialog(card, section) {
   };
   drawLook();
   const sizes = sizePicker(homeCardSpan(card, section), span => { look.span = span; }, {narrowest: canBeMini(card) ? 1 : 2});
+  const asking = node("label", null, "switch-row");
+  const ask = node("input");
+  ask.type = "checkbox";
+  ask.className = "switch";
+  ask.checked = look.confirm;
+  ask.onchange = () => { look.confirm = ask.checked; };
+  const askText = node("span");
+  askText.append(node("strong", "Ask first"), node("small", card.kind === "bookmark" ? "Asks before it opens."
+    : card.id === "nextUp" ? "Asks before the check marks the task done." : "Asks before it plays."));
+  asking.append(askText, ask);
   const actions = node("div", null, "sheet-actions");
   actions.append(button("Reset", () => {
     delete card.title; delete card.icon; delete card.color;
@@ -3119,12 +3171,13 @@ function homeCardLookDialog(card, section) {
     if (title) card.title = title; else delete card.title;
     if (look.icon) card.icon = look.icon; else delete card.icon;
     if (look.color) card.color = look.color; else delete card.color;
+    if (look.confirm && confirmable(card)) card.confirm = true; else delete card.confirm;
     if (look.span) applyHomeSpan(card, section, look.span);
     scheduleHomeSave();
     render();
     dialog.close();
   }, "button primary", "check"));
-  body.append(head, labelField, node("h3", "Icon"), search, icons, results, node("h3", "Color"), colors, node("h3", "Size"), sizes, actions);
+  body.append(head, labelField, node("h3", "Icon"), search, icons, results, node("h3", "Color"), colors, node("h3", "Size"), sizes, ...(confirmable(card) ? [asking] : []), actions);
   dialog.append(body);
   dialog.addEventListener("close", () => dialog.remove(), {once: true});
   dialog.addEventListener("click", event => { if (event.target === dialog) dialog.close(); });
@@ -3469,6 +3522,16 @@ function renderHomeShortcuts(content, title) {
   section.append(grid);
 }
 
+/** For a tile set to "Ask first": whether the person confirms running it (true for the rest). */
+function askTile(shortcut) {
+  if (!shortcut.confirm) return Promise.resolve(true);
+  const kind = shortcut.action?.kind;
+  const on = onStates.has(shortcut.state?.state);
+  const verb = kind === "toggle" ? (shortcut.state?.state ? (on ? "Turn off" : "Turn on") : "Toggle")
+    : kind === "scene" ? "Activate" : "Run";
+  return confirmDialog(`${verb} ${shortcut.title}?`, shortcut.subtitle || "This tile asks first.", verb, {danger: false});
+}
+
 function homeShortcutTile(shortcut, queued, {holdForControls = true} = {}) {
   const tileButton = node("button", null, "shortcut");
   tileButton.type = "button";
@@ -3490,10 +3553,11 @@ function homeShortcutTile(shortcut, queued, {holdForControls = true} = {}) {
   }
   tileButton.setAttribute("aria-label", [shortcut.title, shortcut.subtitle, shortcut.state?.state].filter(Boolean).join(", "));
   if (holdForControls) attachTileControls(tileButton, shortcut);
-  tileButton.onclick = event => {
+  tileButton.onclick = async event => {
     const box = tileButton.getBoundingClientRect();
     const x = event.clientX ? event.clientX - box.left : box.width / 2;
     const y = event.clientY ? event.clientY - box.top : box.height / 2;
+    if (!await askTile(shortcut)) return;
     tileButton.style.setProperty("--x", `${x}px`);
     tileButton.style.setProperty("--y", `${y}px`);
     tileButton.classList.remove("fired");
@@ -3586,8 +3650,9 @@ function showTileControls(shortcut, trigger, options = {}) {
     power.type = "checkbox";
     power.checked = on;
     power.setAttribute("aria-label", `Turn ${shortcut.title} on or off`);
-    power.onchange = () => {
+    power.onchange = async () => {
       if (username !== controlUser) { dialog.close(); return; }
+      if (!options.onToggle && !await askTile(shortcut)) { power.checked = on; return; }
       on = power.checked;
       describe();
       navigator.vibrate?.(10);
@@ -3611,8 +3676,9 @@ function showTileControls(shortcut, trigger, options = {}) {
     text.append(node("small", what), target);
     info.append(text);
     if (kind !== "toggle") {
-      info.append(button(kind === "scene" ? "Activate" : "Run", () => {
+      info.append(button(kind === "scene" ? "Activate" : "Run", async () => {
         if (username !== controlUser) { dialog.close(); return; }
+        if (!await askTile(shortcut)) return;
         navigator.vibrate?.(10);
         enqueue("run_shortcut", {shortcutId: shortcut.id});
         dialog.close();
@@ -7133,8 +7199,8 @@ async function loadEntities(user) {
   return list;
 }
 // The stored tile without view-only fields such as `state`.
-const bareTile = ({id, title, subtitle, icon: iconName, color, pinned, stateEntity, action}) =>
-  ({id, title, subtitle: subtitle || null, icon: iconName, color, pinned: !!pinned, stateEntity: stateEntity || null, action});
+const bareTile = ({id, title, subtitle, icon: iconName, color, pinned, confirm, stateEntity, action}) =>
+  ({id, title, subtitle: subtitle || null, icon: iconName, color, pinned: !!pinned, confirm: !!confirm, stateEntity: stateEntity || null, action});
 const slug = text => text.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48) || "tile";
 const actionEntity = action => action?.entity_id ?? null;
 const describeAction = action => {
@@ -7447,6 +7513,14 @@ function editTile({user, tile, admin, onSave, onDelete}) {
   const pinText = node("span");
   pinText.append(node("strong", "Pin"), node("small", "Comes first in app shortcuts and Android's Quick Settings tile."));
   pinned.append(pinText, pin);
+  const asking = node("label", null, "switch-row");
+  const ask = node("input");
+  ask.type = "checkbox";
+  ask.className = "switch";
+  ask.checked = !!draft.confirm;
+  const askText = node("span");
+  askText.append(node("strong", "Ask first"), node("small", "Asks before it runs, wherever you start it."));
+  asking.append(askText, ask);
 
   // Its size on Home, where it is placed there (the layout keeps it, not the tile).
   const placed = tile && user === username ? homeCardPlacement({kind: "shortcut", id: tile.id}) : null;
@@ -7469,7 +7543,7 @@ function editTile({user, tile, admin, onSave, onDelete}) {
 
   form.append(head, preview, field("Title", title), field("Subtitle", subtitle),
     node("h3", "What it does"), target, kindHint,
-    node("h3", "Look"), iconSearch, icons, results, colors, ...(placed ? [node("h3", "Size on Home"), sizes] : []), pinned, actions);
+    node("h3", "Look"), iconSearch, icons, results, colors, ...(placed ? [node("h3", "Size on Home"), sizes] : []), pinned, asking, actions);
   form.onsubmit = event => {
     event.preventDefault();
     if (!form.reportValidity()) return;
@@ -7482,6 +7556,7 @@ function editTile({user, tile, admin, onSave, onDelete}) {
       title: title.value.trim(),
       subtitle: subtitle.value.trim() || null,
       pinned: pin.checked,
+      confirm: ask.checked,
     };
     const resized = placed && (size.cols !== startSpan.cols || size.rows !== startSpan.rows);
     void run(async () => {
@@ -7924,7 +7999,7 @@ function paletteItems(query) {
     const state = tile.state?.state ? [tile.state.state, tile.state.unit].filter(Boolean).join(" ") : "";
     add("tile", {icon: tile.icon, slot: tile.color, title: tile.title, sub: [tile.subtitle, state].filter(Boolean).join(" · ") || "Run this tile",
       kw: `${tile.action?.entity_id ?? ""} run ${tile.pinned ? "pinned quick" : ""}`, pinned: tile.pinned, queued: queued.has(tile.id),
-      run: () => { enqueue("run_shortcut", {shortcutId: tile.id}); }});
+      run: async () => { if (await askTile(tile)) enqueue("run_shortcut", {shortcutId: tile.id}); }});
   }
 
   if (trimmed && pal.library?.q === trimmed) {

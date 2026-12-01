@@ -405,6 +405,7 @@ internal fun TileEditorSheet(
         }
     var color by remember { mutableStateOf(tile?.color ?: "lime") }
     var pinned by remember { mutableStateOf(tile?.pinned ?: false) }
+    var confirm by remember { mutableStateOf(tile?.confirm ?: false) }
     var query by remember { mutableStateOf("") }
     var entities by remember { mutableStateOf<List<HaEntity>?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
@@ -746,6 +747,9 @@ internal fun TileEditorSheet(
             ) {
                 pinned = it
             }
+            SwitchRow("Ask first", "Asks before it runs, wherever you start it.", confirm, true) {
+                confirm = it
+            }
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -823,6 +827,7 @@ internal fun TileEditorSheet(
                                                     icon = iconName,
                                                     color = color,
                                                     pinned = pinned,
+                                                    confirm = confirm,
                                                     stateEntity = tile?.stateEntity,
                                                     action = action,
                                                 )

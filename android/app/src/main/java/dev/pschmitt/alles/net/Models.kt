@@ -153,6 +153,8 @@ data class Tile(
     val icon: String = "bolt",
     val color: String = "surface",
     val pinned: Boolean = false,
+    /** Asks before it runs, wherever it runs from. */
+    val confirm: Boolean = false,
     val stateEntity: String? = null,
     val action: JsonObject,
 )
@@ -336,6 +338,8 @@ data class HomeLayoutCard(
     val title: String? = null,
     val icon: String? = null,
     val color: String? = null,
+    /** Asks before the tile acts: Next up's check, Resume's play, a bookmark's open. */
+    val confirm: Boolean = false,
 )
 
 @Serializable
@@ -550,6 +554,8 @@ data class Shortcut(
     val icon: String = "bolt",
     val color: String = "surface",
     val pinned: Boolean = false,
+    /** Asks before it runs (a tap, a launcher shortcut, Quick Settings). */
+    val confirm: Boolean = false,
     val stateEntity: String? = null,
     val action: JsonObject? = null,
     val state: EntityState? = null,
@@ -564,7 +570,7 @@ data class Shortcut(
         get() = if (icon == "auto") state?.icon ?: "bulb" else icon
 
     fun toTile(): Tile? = action?.let {
-        Tile(id, title, subtitle, icon, color, pinned, stateEntity, it)
+        Tile(id, title, subtitle, icon, color, pinned, confirm, stateEntity, it)
     }
 }
 

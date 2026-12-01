@@ -241,6 +241,10 @@ struct HomeLayoutCard {
     icon: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     color: Option<String>,
+    /// Asks before the tile acts: Next up's check, Resume's play, a
+    /// bookmark's open. Home Assistant tiles keep theirs on the tile.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    confirm: bool,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
@@ -477,6 +481,9 @@ pub struct Tile {
     pub color: String,
     #[serde(default)]
     pub pinned: bool,
+    /// Asks before running it, wherever it runs from.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub confirm: bool,
     #[serde(default)]
     pub state_entity: Option<String>,
     pub action: ShortcutAction,
@@ -491,6 +498,7 @@ impl From<Shortcut> for Tile {
             icon: shortcut.icon,
             color: shortcut.color,
             pinned: shortcut.pinned,
+            confirm: shortcut.confirm,
             state_entity: shortcut.state_entity,
             action: shortcut.action,
         }
@@ -925,6 +933,7 @@ pub async fn save(
                     title: None,
                     icon: None,
                     color: None,
+                    confirm: false,
                 });
             }
         }
@@ -1241,6 +1250,7 @@ mod tests {
             icon: "bolt".into(),
             color: "lime".into(),
             pinned: false,
+            confirm: false,
             state_entity: None,
             action,
         }
@@ -1447,6 +1457,7 @@ mod tests {
             title: None,
             icon: None,
             color: None,
+            confirm: false,
         });
         assert!(layout.validate(&[], &[]).is_err());
     }

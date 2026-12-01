@@ -1,6 +1,7 @@
 package dev.pschmitt.alles.shortcuts
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -11,7 +12,11 @@ import androidx.core.graphics.drawable.IconCompat
 import dev.pschmitt.alles.AllesApplication
 import dev.pschmitt.alles.R
 import dev.pschmitt.alles.net.Shortcut
+import dev.pschmitt.alles.ui.components.askFirst
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Mirrors the server's shortcuts as launcher shortcuts (long-press the icon). */
 object ShortcutPublisher {
@@ -44,16 +49,47 @@ object ShortcutPublisher {
         if (name == "moon") R.drawable.ic_moon else R.drawable.ic_bolt
 }
 
-/** Runs a shortcut from the launcher without opening the app (queued if offline). */
+/** The platform dialog for a tile set to "Ask first" (launcher shortcuts, Quick Settings). */
+fun askFirstDialog(
+    context: Context,
+    shortcut: Shortcut,
+    onDone: () -> Unit = {},
+    run: () -> Unit,
+): AlertDialog {
+    val ask = shortcut.askFirst(run)
+    return AlertDialog.Builder(context, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        .setTitle(ask.title)
+        .setMessage(ask.text)
+        .setPositiveButton(ask.action) { _, _ -> ask.run() }
+        .setNegativeButton("Cancel", null)
+        .setOnDismissListener { onDone() }
+        .create()
+}
+
+/**
+ * Runs a shortcut from the launcher without opening the app (queued if offline); a tile set to "Ask
+ * first" asks here first.
+ */
 class ShortcutActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val id = intent.getStringExtra(ShortcutPublisher.EXTRA_ID)
-        if (id != null) {
-            val app = AllesApplication.from(this)
+        val id = intent.getStringExtra(ShortcutPublisher.EXTRA_ID) ?: return finish()
+        val app = AllesApplication.from(this)
+        val run = {
             app.scope.launch { app.repository.runShortcut(id) }
             Toast.makeText(this, "On it", Toast.LENGTH_SHORT).show()
         }
-        finish()
+        app.scope.launch {
+            val shortcut = app.repository.state.first().snapshot?.shortcuts?.find { it.id == id }
+            withContext(Dispatchers.Main) {
+                if (isFinishing) return@withContext
+                if (shortcut?.confirm != true) {
+                    run()
+                    finish()
+                } else
+                    askFirstDialog(this@ShortcutActivity, shortcut, onDone = { finish() }) { run() }
+                        .show()
+            }
+        }
     }
 }

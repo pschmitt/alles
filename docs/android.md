@@ -100,7 +100,10 @@ grocery item shows a snackbar with **Undo**, and the undo button in the Tasks
 header steps back further. Every Home tile has the same menu on a long
 press: its actions (**Run** and **Controls** for a Home Assistant tile,
 **History** for a sensor, **Search**, **Forecast**, **Open Tasks**, **Play**,
-**Open**...), then **Edit**. **Controls** opens a Home Assistant tile's sheet: what it does, a **Run** button for scripts and scenes, an on/off
+**Open**...), then **Edit**. **Ask first** (in a Home Assistant tile's editor,
+or **Customize** for Next up, Resume watching and bookmarks) makes a tile ask
+before it acts, as on the web; for Home Assistant tiles that includes launcher
+shortcuts and the Quick Settings tile. **Controls** opens a Home Assistant tile's sheet: what it does, a **Run** button for scripts and scenes, an on/off
 switch, sliders, color presets and cover buttons. Holding never runs it. The
 **Search Home Assistant** tile and sensor tiles work as on the web: search
 anything you can control and open its controls, or tap a sensor for its graph

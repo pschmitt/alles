@@ -27,6 +27,8 @@ when the network returns.
 - **Shortcuts**: Home Assistant scripts, scenes, toggles, and Todoist quick adds
   as tiles, launcher shortcuts, and a Quick Settings tile. Press and hold a tile
   for supported [light and cover controls](docs/web.md#home-assistant-tile-controls).
+  A tile set to **Ask first** asks before it runs, from wherever you start it;
+  Next up, Resume watching and bookmark tiles can ask first too.
 - **Bookmarks**: open websites and Android apps from Home, with the same
   bookmarks and order across devices; app tiles show the app's own icon, and
   the app picker searches installed apps. Page tiles open any page or dialog

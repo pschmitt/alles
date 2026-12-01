@@ -93,6 +93,11 @@ choose **Done** when you are finished.
   label, icon (the app's or any of Home Assistant's) and color, and its size;
   **Reset** brings back its defaults. Home Assistant tiles use the entity's
   own icon from Home Assistant unless you pick another one.
+- **Ask first**: a switch in a Home Assistant tile's editor makes it ask
+  ("Turn off Living room?") before it runs, wherever you start it: a tap, its
+  sheet's switch or **Run**, the palette, Android's launcher shortcuts and
+  Quick Settings tile. Next up (its check), Resume watching and bookmark tiles
+  have the same switch in **Customize**.
 - **Search Home Assistant**: the tile opens a search over the lights,
   switches, scenes, scripts, locks, covers and other things you can control.
   Pick one for its controls, as on a Home Assistant tile (on/off, sliders,

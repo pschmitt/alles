@@ -79,7 +79,7 @@ An explicitly saved `homeLayout` is an ordered list of
 `{id, kind, title, visible, size?, cards}` sections. The section kind is
 `briefing`, `nextUp`, `quickActions`, `aroundTheHouse`, or `cards`. `size` is
 `compact` for small tiles; it is left out for regular ones. Each card is a
-`{kind, id, visible, size?, wide?, cols?, rows?, title?, icon?, color?}` object: `size` (`compact` or
+`{kind, id, visible, size?, wide?, cols?, rows?, title?, icon?, color?, confirm?}` object: `size` (`compact` or
 `regular`) overrides the section's size for that tile (`mini` is a square half
 of a compact tile, showing only the icon), and `wide: true` makes it span two
 columns. `cols` and `rows` (1 to 4 each, in grid units: four across, a small
@@ -88,7 +88,12 @@ clients still write as the nearest preset for older apps. `title`, `icon` and
 `color` are the user's own label, icon (an app icon, `auto`, or `mdi:name`)
 and color for tiles without an editor of their own (overview, person,
 highlight and sensor cards; not Next up); without them a tile shows its
-defaults. Home Assistant tiles take `auto` or `mdi:name` as their `icon` too:
+defaults. `confirm: true` ("Ask first") makes the clients ask before the tile
+acts: Next up's check, Resume watching's play, a bookmark's open (other kinds
+ignore it). Home Assistant tiles keep their own `confirm` on the tile in
+`shortcuts`: true asks before running it from anywhere (a tap, its sheet, the
+palette, a launcher shortcut, the Quick Settings tile); the server stores both
+and runs nothing differently. Home Assistant tiles take `auto` or `mdi:name` as their `icon` too:
 `auto` shows the entity's icon as Home Assistant does. Card kinds are `bookmark`, `shortcut`,
 `overview`, `person`, `highlight`, and `sensor`. For an overview card, the ID is
 `briefing` (the old greeting card, no longer shown: clients drop it), `nextUp`, `weather`, `tasks`, `peopleAtHome`,
