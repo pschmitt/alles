@@ -20,7 +20,7 @@ base64 = "0.23"
 clap = { version = "4", features = ["derive", "env"] }
 futures-util = "0.3"
 http = "1"
-jiff = { version = "0.2", features = ["serde", "tzdb-bundle-always"] }
+jiff = { version = "1.0", features = ["serde", "tzdb-bundle-always"] }
 openidconnect = { version = "4.1", default-features = false }
 p256 = { version = "0.14", default-features = false, features = ["ecdsa", "std"] }
 rand = "0.10"
