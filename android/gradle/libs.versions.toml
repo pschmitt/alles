@@ -20,7 +20,7 @@ ksp = "2.3.15"
 markdown-renderer = "0.46.0"
 okhttp = "5.5.1"
 osmdroid = "6.1.20"
-sentry = "8.66.0"
+sentry = "8.67.0"
 unifiedpush-connector = "3.3.6"
 unifiedpush-embedded-fcm = "3.1.0"
 
