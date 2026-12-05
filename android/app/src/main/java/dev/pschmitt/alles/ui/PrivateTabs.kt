@@ -24,10 +24,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -36,6 +38,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -46,6 +50,7 @@ import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -235,19 +240,43 @@ class PrivateTabs(context: Context) {
     }
 }
 
+/**
+ * The lock screen of a private section. It asks for biometrics as soon as it shows (also when the
+ * app comes back from the background, which locks everything); the buttons only appear once that
+ * prompt fails. [onFailed] replaces them, e.g. to hide a peeked Stash tab again.
+ */
 @Composable
-fun LockedTab(locks: PrivateTabs, section: PrivateTabs.Section) {
+fun LockedTab(
+    locks: PrivateTabs,
+    section: PrivateTabs.Section,
+    onFailed: (suspend (String) -> Unit)? = null,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val hasPin by locks.hasPin.collectAsStateWithLifecycle()
     var showPin by remember(section) { mutableStateOf(false) }
-    var busy by remember(section) { mutableStateOf(false) }
+    var busy by remember(section) { mutableStateOf(true) }
     var message by remember(section) { mutableStateOf<String?>(null) }
+    val failed by rememberUpdatedState(onFailed)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(section) {
+        // A prompt raised while the app is still coming back gets cancelled.
+        lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
+        val error = locks.unlock(context, section)
+        val onFail = failed
+        if (error != null && onFail != null) onFail(error)
+        else {
+            message = error
+            busy = false
+        }
+    }
     Column(
         modifier = Modifier.fillMaxSize().statusBarsPadding().padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(section.label, style = MaterialTheme.typography.displayMedium)
+        // Nothing to press while the first prompt is up.
+        if (busy && message == null && !showPin) return@Column
         Button(
             enabled = !busy,
             onClick = {

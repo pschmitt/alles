@@ -610,7 +610,19 @@ private fun Main(
                         else -> null
                     }
                 if (lockedSection != null) {
-                    LockedTab(privateTabs, lockedSection)
+                    LockedTab(
+                        privateTabs,
+                        lockedSection,
+                        // A Stash shown by three taps on TV hides again when the prompt fails.
+                        onFailed =
+                            if (lockedSection == PrivateTabs.Section.Stash && stashPeek) {
+                                { error ->
+                                    stashPeek = false
+                                    tab = Tab.Tv
+                                    scope.launch { snackbar.showSnackbar(error) }
+                                }
+                            } else null,
+                    )
                     return@AnimatedContent
                 }
                 when (current) {

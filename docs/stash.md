@@ -21,7 +21,10 @@ If you've already locked a tab with biometrics, confirm with biometrics before
 setting your first PIN. Changing the PIN requires the current PIN.
 
 These locks are off by default and apply to the current Android device. The
-app relocks protected sections when it goes into the background. Screenshots
+app relocks protected sections when it goes into the background. A locked tab
+asks for biometrics as soon as it opens, also when you come back to the app;
+**Use PIN** appears once that prompt is cancelled or fails. A Stash tab shown
+by three taps on TV hides again instead. Screenshots
 and task previews omit protected content. Protected Stash videos stay inside
 Alles during playback.
 
