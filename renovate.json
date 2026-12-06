@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["config:recommended", ":semanticCommits"],
+  "extends": ["github>pschmitt/ci-workflows//renovate/automerge-non-major", "config:recommended", ":semanticCommits"],
   "labels": ["dependencies"],
   "rebaseWhen": "conflicted",
   "packageRules": [
