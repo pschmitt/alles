@@ -78,7 +78,7 @@ when the network returns.
   and resume, and keeps them in app storage for offline playback.
   [TV](docs/tv.md)
 - **Private Stash library**. Search, preview, play, and download scenes in a separate tab.
-  See Whisparr transfers and use optional Android biometric locks. [Stash](docs/stash.md)
+  Manage Whisparr transfers, arrange the sections, and use optional Android biometric locks. [Stash](docs/stash.md)
 - **Tabs and access**: an admin decides per user which tabs they get and
   whether they are read only; users can hide the tabs they don't use and
   long-press a tab to drag it to a new place. Three taps on TV show a hidden
@@ -149,7 +149,7 @@ services, with no extra app or background service.
 | [Push](docs/push.md) | Live events, push delivery, rich notifications, device targeting, and deep links |
 | [Web and admin](docs/web.md) | Browser app, dashboard customization, Home Assistant tile controls, bookmarks, chat previews and upload progress, admin access, impersonation, location requests, and Ask a phone |
 | [TV](docs/tv.md) | Playback, downloads, episode thumbnails, Seerr request details, and labeled torrent controls |
-| [Stash](docs/stash.md) | Private scene search, playback, Whisparr transfers, and Android biometric locks |
+| [Stash](docs/stash.md) | Private scene search, playback, Whisparr controls, layout editing, and Android biometric locks |
 | [Android app](docs/android.md) | Building, signing, releases, F-Droid |
 
 ## License

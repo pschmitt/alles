@@ -302,20 +302,7 @@ fun TvScreen(
     fun control(item: TvDownload, command: String) {
         scope.launch {
             try {
-                when (command) {
-                    "remove",
-                    "delete" -> repository.api.tvRemoveDownload(item.id, command == "delete")
-                    else -> repository.api.tvDownload(item.id, command)
-                }
-                onMessage(
-                    mapOf(
-                            "start" to "Resumed",
-                            "stop" to "Paused",
-                            "remove" to "Removed",
-                            "delete" to "Deleted",
-                        )
-                        .getValue(command)
-                )
+                onMessage(repository.api.changeDownload(item.id, command, "tv"))
                 if (command == "remove" || command == "delete") selectedDetail = null
                 else detailRevision++
                 repository.refreshTv()
@@ -327,31 +314,12 @@ fun TvScreen(
         }
     }
 
-    // Removing a download asks first; the text is the web app's.
     var confirming by remember { mutableStateOf<Pair<TvDownload, Boolean>?>(null) }
     confirming?.let { (item, deleteFiles) ->
-        AlertDialog(
-            onDismissRequest = { confirming = null },
-            title = { Text(if (deleteFiles) "Delete these files?" else "Remove this download?") },
-            text = {
-                Text(
-                    if (deleteFiles) "${item.name} and its downloaded files are deleted for good."
-                    else "${item.name} leaves Transmission. Downloaded files stay."
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirming = null
-                        control(item, if (deleteFiles) "delete" else "remove")
-                    }
-                ) {
-                    Text(if (deleteFiles) "Delete" else "Remove", color = Alles.Coral)
-                }
-            },
-            dismissButton = { TextButton(onClick = { confirming = null }) { Text("Cancel") } },
-            containerColor = Alles.SurfaceHigh,
-        )
+        DownloadRemovalDialog(item, deleteFiles, { confirming = null }) {
+            confirming = null
+            control(item, if (deleteFiles) "delete" else "remove")
+        }
     }
 
     var requestToRemove by remember { mutableStateOf<TvRequest?>(null) }
@@ -501,7 +469,7 @@ fun TvScreen(
             }
         }
         if (saved.isNotEmpty() && libraryKey != null) {
-            item { Heading("On this device", saved.size) }
+            item { MediaHeading("On this device", saved.size) }
             item {
                 // Posters as the other rows; older downloads borrow theirs from the overview.
                 val known =
@@ -610,7 +578,7 @@ fun TvScreen(
             if (query.isNotBlank() && searchNote == null && found != null) {
                 if (found.isEmpty() && library.isEmpty()) item { Muted("Nothing found.") }
                 if (library.isNotEmpty()) {
-                    item { Heading("In your library", library.size) }
+                    item { MediaHeading("In your library", library.size) }
                     item {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             items(library) {
@@ -626,7 +594,7 @@ fun TvScreen(
                     if (library.isNotEmpty()) found.filter { it.availability != "available" }
                     else found
                 if (library.isNotEmpty() && requestable.isNotEmpty()) {
-                    item { Heading(if (write) "Request" else "Not in your library yet") }
+                    item { MediaHeading(if (write) "Request" else "Not in your library yet") }
                 }
                 items(requestable.chunked(3)) { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -661,7 +629,7 @@ fun TvScreen(
         val placeholder: (String, Boolean, String, String) -> Unit =
             { title, answered, quiet, service ->
                 if (anyService) {
-                    item { Heading(title, fold = foldFor(title)) }
+                    item { MediaHeading(title, fold = foldFor(title)) }
                     item { Muted(if (answered) quiet else "$service isn't connected.") }
                 }
             }
@@ -678,7 +646,7 @@ fun TvScreen(
                     "Jellyfin",
                 )
             } else {
-                item { Heading(title, list.size, foldFor(title)) }
+                item { MediaHeading(title, list.size, foldFor(title)) }
                 item {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(list) {
@@ -696,7 +664,7 @@ fun TvScreen(
             // A collapsed section is just its heading; tapping it opens it.
             if (!SectionFolds.isOpen("tv", entry.section, entry.collapsed)) {
                 if (anyService)
-                    item(key = "tv-fold-${entry.section}") { Heading(title, fold = entry) }
+                    item(key = "tv-fold-${entry.section}") { MediaHeading(title, fold = entry) }
                 continue
             }
             when (entry.section) {
@@ -707,12 +675,7 @@ fun TvScreen(
                     if (downloads.isEmpty()) {
                         placeholder(title, data.downloads != null, "No downloads.", "Transmission")
                     } else {
-                        val active = downloads.count {
-                            it.status in listOf("downloading", "checking", "queued")
-                        }
-                        item {
-                            Heading(title, active.takeIf { it > 0 } ?: downloads.size, entry)
-                        }
+                        item { MediaHeading(title, downloadCount(downloads), entry) }
                         items(downloads.take(15), key = { "download-${it.id}" }) { item ->
                             DownloadRow(
                                 item,
@@ -730,7 +693,7 @@ fun TvScreen(
                     if (requests.isEmpty()) {
                         placeholder(title, data.requests != null, "No open requests.", "Seerr")
                     } else {
-                        item { Heading(title, requests.size, entry) }
+                        item { MediaHeading(title, requests.size, entry) }
                         items(requests, key = { "request-${it.id}" }) { item ->
                             RequestRow(item) { selectedDetail = "requests/${item.id}" }
                         }
@@ -738,7 +701,7 @@ fun TvScreen(
                 "upcoming" ->
                     if (upcoming.isEmpty()) {
                         if (anyService) {
-                            item { Heading(title, fold = entry) }
+                            item { MediaHeading(title, fold = entry) }
                             item {
                                 Muted(
                                     if (data.upcoming != null) "Nothing is coming up."
@@ -747,7 +710,7 @@ fun TvScreen(
                             }
                         }
                     } else {
-                        item { Heading(title, upcoming.size, entry) }
+                        item { MediaHeading(title, upcoming.size, entry) }
                         upcoming
                             .groupBy { dayLabel(it.at) }
                             .forEach { (day, entries) ->
@@ -782,7 +745,33 @@ private sealed interface TvDetailsContent {
 }
 
 @Composable
-private fun TvDetailsScreen(
+internal fun DownloadRemovalDialog(
+    item: TvDownload,
+    deleteFiles: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (deleteFiles) "Delete these files?" else "Remove this download?") },
+        text = {
+            Text(
+                if (deleteFiles) "${item.name} and its downloaded files are deleted for good."
+                else "${item.name} leaves Transmission. Downloaded files stay."
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(if (deleteFiles) "Delete" else "Remove", color = Alles.Coral)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        containerColor = Alles.SurfaceHigh,
+    )
+}
+
+@Composable
+internal fun TvDetailsScreen(
     path: String,
     revision: Int,
     repository: Repository,
@@ -795,6 +784,7 @@ private fun TvDetailsScreen(
     onRemoveRequest: (TvRequest) -> Unit,
     removingRequest: Boolean,
     onMessage: (String) -> Unit,
+    page: String = "tv",
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -816,7 +806,7 @@ private fun TvDetailsScreen(
     fun deleteDownload() {
         if (key != null && !downloads.delete(key)) onMessage("Couldn't delete the download.")
     }
-    LaunchedEffect(path, revision, retry, online) {
+    LaunchedEffect(path, page, revision, retry, online) {
         if (!online) {
             error = "Details need a connection."
             return@LaunchedEffect
@@ -829,7 +819,7 @@ private fun TvDetailsScreen(
                         "items" -> TvDetailsContent.Jellyfin(repository.api.tvItemDetails(id))
                         "downloads" ->
                             TvDetailsContent.Transmission(
-                                repository.api.tvDownloadDetails(id.toLong())
+                                repository.api.downloadDetails(id.toLong(), page)
                             )
                         else -> TvDetailsContent.Seerr(repository.api.tvRequestDetails(id.toLong()))
                     }
@@ -944,7 +934,7 @@ private fun TvDetailsScreen(
                     data.overview?.let { DetailsOverview(it) }
                 }
                 if (data.episodes.isNotEmpty()) {
-                    item { Heading("Episodes", data.episodes.size) }
+                    item { MediaHeading("Episodes", data.episodes.size) }
                     items(data.episodes, key = { it.id }) { episode ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             TextButton(
@@ -1004,7 +994,7 @@ private fun TvDetailsScreen(
                     )
                 }
                 if (data.files.isNotEmpty()) {
-                    item { Heading("Files", data.files.size) }
+                    item { MediaHeading("Files", data.files.size) }
                     items(data.files) { file ->
                         Column {
                             Text(file.name, color = Alles.Text)
@@ -1110,10 +1100,15 @@ private fun Notice(title: String, text: String) {
 }
 
 @Composable
-private fun Heading(title: String, count: Int? = null, fold: TaskSectionPreference? = null) {
+internal fun MediaHeading(
+    title: String,
+    count: Int? = null,
+    fold: TaskSectionPreference? = null,
+    page: String = "tv",
+) {
     // As on Home and the web: a title, with its count when there is something to count.
     // A page section's heading folds it (see SectionFolds).
-    val expanded = fold?.let { SectionFolds.isOpen("tv", it.section, it.collapsed) } ?: true
+    val expanded = fold?.let { SectionFolds.isOpen(page, it.section, it.collapsed) } ?: true
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier =
@@ -1124,7 +1119,7 @@ private fun Heading(title: String, count: Int? = null, fold: TaskSectionPreferen
                         Modifier.clickable(
                             onClickLabel = if (expanded) "Collapse $title" else "Expand $title"
                         ) {
-                            SectionFolds.toggle("tv", fold.section, fold.collapsed)
+                            SectionFolds.toggle(page, fold.section, fold.collapsed)
                         }
                 )
                 .padding(top = 16.dp),
@@ -1383,14 +1378,18 @@ internal fun MediaCardLayout(
     }
 }
 
+internal fun downloadCount(items: List<TvDownload>): Int =
+    items.count { it.status in listOf("downloading", "checking", "queued") }.takeIf { it > 0 }
+        ?: items.size
+
 @Composable
 internal fun DownloadRow(
     item: TvDownload,
-    write: Boolean = false,
-    onDetails: (() -> Unit)? = null,
-    onToggle: () -> Unit = {},
-    onRemove: () -> Unit = {},
-    onDelete: () -> Unit = {},
+    write: Boolean,
+    onDetails: () -> Unit,
+    onToggle: () -> Unit,
+    onRemove: () -> Unit,
+    onDelete: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     val paused = item.status == "stopped"
@@ -1426,14 +1425,10 @@ internal fun DownloadRow(
             Modifier.fillMaxWidth()
                 .clip(RoundedCornerShape(22.dp))
                 .background(Alles.Surface)
-                .then(
-                    if (onDetails == null) Modifier
-                    else
-                        Modifier.pressable(
-                            onClick = onDetails,
-                            label = item.name,
-                            onLongClick = if (write) ({ menu = true }) else null,
-                        )
+                .pressable(
+                    onClick = onDetails,
+                    label = item.name,
+                    onLongClick = if (write) ({ menu = true }) else null,
                 )
                 .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {

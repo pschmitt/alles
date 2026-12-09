@@ -25,6 +25,7 @@ self.addEventListener("activate", event => {
 });
 const appPage = path => ["/", "/home", "/tasks", "/chat", "/tv", "/stash", "/admin", "/settings"].includes(path)
   || /^\/tv\/(?:items|downloads|requests)\/[0-9a-f]+$/i.test(path)
+  || /^\/stash\/downloads\/\d+$/.test(path)
   || /^\/manage\/[^/]+$/.test(path)
   || /^\/tasks\/[A-Za-z0-9]{1,64}$/.test(path)
   || /^\/chat\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(path);

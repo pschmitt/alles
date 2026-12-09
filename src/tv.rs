@@ -7,12 +7,12 @@ use std::sync::Arc;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
-use axum::{Json, Router};
+use axum::{Extension, Json, Router};
 use serde::{Deserialize, Serialize};
 
 use crate::access::{Access, Tab};
 use crate::auth::CurrentUser;
-use crate::connectors::media::{Control, Media, Overview, Refused, SearchResult};
+use crate::connectors::media::{Control, DownloadScope, Media, Overview, Refused, SearchResult};
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 
@@ -28,11 +28,35 @@ pub fn routes() -> Router<AppState> {
             "/tv/requests/{id}",
             get(request_details).delete(cancel_request),
         )
-        .route("/tv/downloads/{id}/start", post(start))
-        .route("/tv/downloads/{id}/stop", post(stop))
-        .route("/tv/downloads/{id}", get(download_details).delete(remove))
+        .nest("/tv", download_routes(DownloadScope::Tv))
         .route("/tv/play", post(play))
         .route("/tv/play/{token}/progress", post(progress))
+}
+
+pub(crate) fn download_routes(scope: DownloadScope) -> Router<AppState> {
+    Router::new()
+        .route("/downloads/{id}/start", post(start))
+        .route("/downloads/{id}/stop", post(stop))
+        .route("/downloads/{id}", get(download_details).delete(remove))
+        .layer(Extension(scope))
+}
+
+async fn torrent_media(
+    state: &AppState,
+    user: &CurrentUser,
+    scope: DownloadScope,
+    need: Access,
+) -> ApiResult<Arc<Media>> {
+    match scope {
+        DownloadScope::Tv => media(state, user, need).await,
+        DownloadScope::Stash => {
+            crate::stash::authorized(state, user, need).await?;
+            state
+                .media_for(&user.username)
+                .cloned()
+                .ok_or(ApiError::NotConfigured("media"))
+        }
+    }
 }
 
 async fn item_details(
@@ -135,12 +159,13 @@ async fn item_download(
 async fn download_details(
     State(state): State<AppState>,
     user: CurrentUser,
+    Extension(scope): Extension<DownloadScope>,
     Path(id): Path<i64>,
 ) -> ApiResult<Json<crate::connectors::media::DownloadDetails>> {
-    let media = media(&state, &user, Access::Read).await?;
+    let media = torrent_media(&state, &user, scope, Access::Read).await?;
     Ok(Json(
         media
-            .download_details(id)
+            .download_details(id, scope)
             .await
             .map_err(|e| ApiError::Upstream("transmission", e))?
             .ok_or(ApiError::NotFound)?,
@@ -316,14 +341,15 @@ async fn control(
     state: AppState,
     user: CurrentUser,
     id: i64,
+    scope: DownloadScope,
     command: Control,
 ) -> ApiResult<StatusCode> {
-    let media = media(&state, &user, Access::Write).await?;
+    let media = torrent_media(&state, &user, scope, Access::Write).await?;
     if !media.has_transmission() {
         return Err(ApiError::NotConfigured("transmission"));
     }
     if !media
-        .control(id, command)
+        .control(id, scope, command)
         .await
         .map_err(|e| ApiError::Upstream("transmission", e))?
     {
@@ -336,17 +362,19 @@ async fn control(
 async fn start(
     State(state): State<AppState>,
     user: CurrentUser,
+    Extension(scope): Extension<DownloadScope>,
     Path(id): Path<i64>,
 ) -> ApiResult<StatusCode> {
-    control(state, user, id, Control::Start).await
+    control(state, user, id, scope, Control::Start).await
 }
 
 async fn stop(
     State(state): State<AppState>,
     user: CurrentUser,
+    Extension(scope): Extension<DownloadScope>,
     Path(id): Path<i64>,
 ) -> ApiResult<StatusCode> {
-    control(state, user, id, Control::Stop).await
+    control(state, user, id, scope, Control::Stop).await
 }
 
 #[derive(Deserialize)]
@@ -359,6 +387,7 @@ struct RemoveQuery {
 async fn remove(
     State(state): State<AppState>,
     user: CurrentUser,
+    Extension(scope): Extension<DownloadScope>,
     Path(id): Path<i64>,
     Query(query): Query<RemoveQuery>,
 ) -> ApiResult<StatusCode> {
@@ -366,6 +395,7 @@ async fn remove(
         state,
         user,
         id,
+        scope,
         Control::Remove {
             delete_data: query.delete_data,
         },

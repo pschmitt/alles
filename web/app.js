@@ -380,6 +380,8 @@ const taskPath = /^\/tasks\/([A-Za-z0-9]{1,64})$/;
 
 const tvDetailPath = /^\/tv\/(items|downloads|requests)\/([0-9a-f]+)$/i;
 
+const stashDownloadPath = /^\/stash\/downloads\/(\d+)$/;
+
 function readRoute(path) {
   if (path === "/home") return {path: "/", view: "today"};
   const chat = typeof path === "string" && path.match(conversationPath);
@@ -387,6 +389,7 @@ function readRoute(path) {
   const task = typeof path === "string" && path.match(taskPath);
   if (task) return {path, view: "tasks", task: task[1]};
   if (typeof path === "string" && tvDetailPath.test(path)) return {path, view: "tv"};
+  if (typeof path === "string" && stashDownloadPath.test(path)) return {path, view: "stash"};
   const manage = typeof path === "string" && path.match(managePath);
   if (manage) return {path, view: "manage", managed: decodeURIComponent(manage[1])};
   return Object.hasOwn(views, path) ? {path, view: views[path]} : {path: "/", view: "today"};
@@ -1062,7 +1065,10 @@ function renderView(content) {
     stashDialog?.close();
     void stashPlayer?.close();
   }
-  if (view !== "tv" || (snapshot && !tabInfo("tv"))) tvDetailsDialog?.close();
+  if (tvDetailsDialog && (
+    view !== tvDetailsDialog.dataset.page || !tabInfo(view) ||
+    (tvDetailsDialog.dataset.route && tvDetailsDialog.dataset.route !== location.pathname)
+  )) tvDetailsDialog.close();
   if (snapshot && tabIds.includes(view) && !tabInfo(view)) {
     disposeLocationMaps(content);
     content.replaceChildren(node("h1", tabLabels[view], "page-title"),
@@ -1073,7 +1079,12 @@ function renderView(content) {
     void run(renderChat);
     return;
   }
-  if (view === "stash" && tabInfo("stash") && content.querySelector(".stash-library")) return;
+  if (view === "stash" && tabInfo("stash") && pageEdit?.page !== "stash") {
+    const current = content.querySelector(".stash-library");
+    const sameLayout = current?.dataset.layout === JSON.stringify(snapshot?.settings?.stashSections ?? null);
+    const needsDetails = stashDownloadPath.test(location.pathname) && tvDetailsDialog?.dataset.route !== location.pathname;
+    if (sameLayout && !needsDetails) return;
+  }
   disposeLocationMaps(content);
   content.replaceChildren();
   content.classList.remove("first-load");
@@ -3841,8 +3852,9 @@ function sectionLayout(saved, labels) {
   });
 }
 
-/** Sections that start collapsed when the user hasn't chosen: Admin's tools, so the page is a list. */
-const collapsedByDefault = (page, section) => page === "admin" && section !== "services";
+const collapsedByDefault = (page, section) =>
+  (page === "admin" && section !== "services") ||
+  ((page === "tv" || page === "stash") && section === "downloads");
 const sectionCollapsed = (page, entry) => entry.collapsed ?? collapsedByDefault(page, entry.section);
 // Opened or closed by tapping the header, until the next reload.
 const sectionOpenNow = new Map();
@@ -3970,6 +3982,7 @@ function pageEditView(content, {title, labels, setting, layout, shown = () => tr
       // Collapsed: only the header shows until it's tapped.
       bar.append(iconButton(folded ? "down" : "up", folded ? `Show ${name} open` : `Show ${name} collapsed`, () => {
         entry.collapsed = !folded;
+        sectionOpenNow.delete(`${edit.page}:${entry.section}`);
         save();
         draw(entry.section);
       }, "icon-button small"));
@@ -4018,6 +4031,10 @@ const taskEditOptions = () => {
       items: stores.map(({id, name}) => ({id, label: name}))},
   };
 };
+
+const stashSectionLabels = {recentlyAdded: "Recently added", downloads: "Downloads", library: "Library"};
+const stashSectionLayout = settings => sectionLayout(settings?.stashSections, stashSectionLabels);
+const stashEditOptions = () => ({title: "Stash", labels: stashSectionLabels, setting: "stashSections", layout: stashSectionLayout});
 
 const tvEditOptions = () => ({title: "TV", labels: tvSectionLabels, setting: "tvSections", layout: tvSectionLayout});
 
@@ -5351,9 +5368,15 @@ let stashPlayer;
 let stopStashPreview;
 
 function renderStash(content) {
+  if (pageEdit?.page === "stash") {
+    pageEditView(content, stashEditOptions());
+    return;
+  }
   const library = node("section", null, "stash-library");
+  library.dataset.layout = JSON.stringify(snapshot?.settings?.stashSections ?? null);
   const head = node("div", null, "page-head");
   head.append(node("h1", "Stash", "page-title"));
+  if (online()) head.append(button("Edit", () => startPageEdit("stash"), "button ghost", "edit"));
   const form = node("form", null, "composer-line");
   const input = node("input");
   input.type = "search";
@@ -5364,41 +5387,59 @@ function renderStash(content) {
   const submit = node("button", null, "button");
   submit.append(icon("search"), document.createTextNode("Search"));
   form.append(input, submit);
-  const results = node("div", null, "tv-body stash-results");
-  const transfers = node("section", null, "tv-list");
+  const body = node("div", null, "tv-body stash-results");
+  const order = stashSectionLayout(snapshot?.settings).filter(entry => entry.visible);
+  const recent = node("div");
+  const transfers = node("div");
+  const results = node("div");
+  recent.hidden = true;
   transfers.hidden = true;
-  library.append(head, form, transfers, results);
+  const sections = {recentlyAdded: recent, downloads: transfers, library: results};
+  for (const entry of order) body.append(sections[entry.section]);
+  if (!order.length) body.append(empty("film", "All sections are hidden.", "Choose Edit to show them again."));
+  library.append(head, form, body);
   content.append(library);
+  const fold = (id, element) => {
+    const entry = order.find(entry => entry.section === id);
+    return collapsible(element, "stash", id, sectionCollapsed("stash", entry));
+  };
 
   let pending;
   async function load(query, page) {
+    if (!recent.isConnected && !results.isConnected) return;
     stopStashPreview?.();
     pending?.abort();
     const request = new AbortController();
     pending = request;
-    results.setAttribute("aria-busy", "true");
-    results.replaceChildren(loading());
+    recent.replaceChildren();
+    recent.hidden = true;
+    const status = results.isConnected ? results : recent;
+    status.hidden = false;
+    status.setAttribute("aria-busy", "true");
+    status.replaceChildren(loading());
     try {
       const data = await json(`/stash/scenes?${new URLSearchParams({q: query, page})}`, {signal: request.signal});
       if (request.signal.aborted || !library.isConnected) return;
-      results.replaceChildren();
-      const recent = !query && page === 1 ? data.scenes.slice(0, 8) : [];
-      if (recent.length) {
+      status.replaceChildren();
+      recent.hidden = true;
+      const latest = !query && page === 1 && recent.isConnected ? data.scenes.slice(0, 8) : [];
+      if (latest.length) {
         const shelf = node("section", null, "tv-row");
         const strip = node("div", null, "media-strip wide");
-        strip.append(...recent.map(stashCard));
-        shelf.append(sectionTitle("Recently added", recent.length), strip);
-        results.append(shelf);
+        strip.append(...latest.map(stashCard));
+        shelf.append(sectionTitle("Recently added", latest.length), strip);
+        recent.hidden = false;
+        recent.append(fold("recentlyAdded", shelf));
       }
-      const remaining = data.scenes.slice(recent.length);
+      if (!results.isConnected) return;
+      const remaining = data.scenes.slice(latest.length);
+      const section = node("section", null, "tv-row");
+      section.append(sectionTitle(query ? "Search results" : "Library", remaining.length));
       if (remaining.length) {
-        const section = node("section", null, "tv-row");
         const grid = node("div", null, "stash-grid");
         grid.append(...remaining.map(stashCard));
-        section.append(sectionTitle(query ? "Search results" : "Library", remaining.length), grid);
-        results.append(section);
-      }
-      if (!data.scenes.length) results.append(empty("film", "No scenes found."));
+        section.append(grid);
+      } else if (!data.scenes.length) section.append(empty("film", "No scenes found."));
       const pages = node("div", null, "tv-detail-actions");
       const changePage = next => {
         library.scrollIntoView({block: "start"});
@@ -5406,34 +5447,46 @@ function renderStash(content) {
       };
       if (page > 1) pages.append(button("Previous", () => changePage(page - 1)));
       if (data.hasMore) pages.append(button("Next", () => changePage(page + 1)));
-      if (pages.childElementCount) results.append(pages);
+      if (pages.childElementCount) section.append(pages);
+      results.append(fold("library", section));
     } catch (error) {
       if (!request.signal.aborted && library.isConnected) {
-        results.replaceChildren(empty("alert", "Couldn't load Stash.", error.message), button("Retry", () => load(query, page)));
+        status.replaceChildren(empty("alert", "Couldn't load Stash.", error.message), button("Retry", () => load(query, page)));
       }
     } finally {
-      if (pending === request) results.removeAttribute("aria-busy");
+      if (pending === request) status.removeAttribute("aria-busy");
     }
   }
   form.addEventListener("submit", event => { event.preventDefault(); void load(input.value.trim(), 1); });
+  let transferTimer;
+  let transferRequest;
+  let lastTransfers;
   async function loadTransfers() {
-    if (!library.isConnected) return;
+    if (!transfers.isConnected) return;
+    clearTimeout(transferTimer);
+    transferRequest?.abort();
+    const request = new AbortController();
+    transferRequest = request;
     try {
-      const items = await json("/stash/downloads");
-      if (!library.isConnected) return;
-      transfers.hidden = !items.length;
-      transfers.replaceChildren();
-      if (items.length) {
-        const list = node("ul", null, "list-rows");
-        for (const item of items.slice(0, 15)) list.append(downloadRow(item, true));
-        transfers.append(sectionTitle("Transmission downloads", items.length), list);
+      const items = await json("/stash/downloads", {signal: request.signal});
+      if (request.signal.aborted || !transfers.isConnected) return;
+      const revision = JSON.stringify([items, canWrite("stash")]);
+      if (revision !== lastTransfers) {
+        lastTransfers = revision;
+        transfers.hidden = false;
+        transfers.replaceChildren(fold("downloads", downloadSection(items, "stash", loadTransfers)));
       }
     } catch {
-      if (!library.isConnected) return;
+      if (request.signal.aborted || !transfers.isConnected) return;
+      lastTransfers = undefined;
       transfers.hidden = false;
-      transfers.replaceChildren(empty("alert", "Couldn't load Transmission downloads."));
+      transfers.replaceChildren(fold("downloads", downloadSection([], "stash", loadTransfers, "Couldn't load Transmission downloads.")));
     }
-    setTimeout(loadTransfers, 15000);
+    transferTimer = setTimeout(loadTransfers, 15000);
+  }
+  const detail = location.pathname.match(stashDownloadPath);
+  if (detail && !tvDetailsDialog?.open) {
+    openTvDetails("downloads", detail[1], {page: "stash", route: location.pathname, refresh: loadTransfers});
   }
   void load("", 1);
   void loadTransfers();
@@ -5549,9 +5602,6 @@ async function loadTv() {
 function renderTv(content) {
   clearTimeout(tvTimer);
   const detail = location.pathname.match(tvDetailPath);
-  if (tvDetailsDialog?.dataset.route && tvDetailsDialog.dataset.route !== location.pathname) {
-    tvDetailsDialog.close();
-  }
   if (pageEdit?.page === "tv" && snapshot) {
     pageEditView(content, tvEditOptions());
     return;
@@ -5694,15 +5744,7 @@ function drawTv(body, data) {
   }
 
   const downloads = data.downloads?.filter(item => item.labels?.length) ?? [];
-  if (downloads.length) {
-    const section = node("section", null, "tv-list");
-    const active = downloads.filter(item => ["downloading", "checking", "queued"].includes(item.status));
-    section.append(sectionTitle("Downloads", active.length || downloads.length));
-    const list = node("ul", null, "list-rows");
-    for (const item of downloads.slice(0, 15)) list.append(downloadRow(item));
-    section.append(list);
-    built.downloads = section;
-  }
+  if (data.downloads) built.downloads = downloadSection(downloads, "tv");
 
   if (data.requests?.length) {
     const section = node("section", null, "tv-list");
@@ -5782,13 +5824,13 @@ function drawTv(body, data) {
   }
 }
 
-function tvDetailLink(section, id, label, className, parent) {
+function tvDetailLink(section, id, label, className, parent, page = "tv", refresh) {
   const link = node("a", label, className);
-  link.href = `/tv/${section}/${encodeURIComponent(id)}`;
+  link.href = `/${page}/${section}/${encodeURIComponent(id)}`;
   link.onclick = event => {
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button) return;
     event.preventDefault();
-    openTvDetails(section, id, {parent});
+    openTvDetails(section, id, {parent, page, refresh});
   };
   return link;
 }
@@ -5870,15 +5912,16 @@ function saveOriginal({url, filename}) {
   link.remove();
 }
 
-function openTvDetails(section, id, {parent, route} = {}) {
+function openTvDetails(section, id, {parent, route, page = "tv", refresh} = {}) {
   const previous = tvDetailsDialog;
   const dialog = node("dialog", null, "sheet tv-dialog");
   tvDetailsDialog = dialog;
+  dialog.dataset.page = page;
   const deepLink = route ?? (previous?.dataset.route === location.pathname ? location.pathname : undefined);
   if (deepLink) dialog.dataset.route = deepLink;
   previous?.close();
 
-  dialog.setAttribute("aria-label", "TV details");
+  dialog.setAttribute("aria-label", section === "downloads" ? "Download details" : "TV details");
   const frame = node("div", null, "tv-dialog-frame");
   const header = node("div", null, "tv-dialog-header");
   if (parent) header.append(tvAction("Back to show", "back", () => openTvDetails("items", parent)));
@@ -5896,7 +5939,7 @@ function openTvDetails(section, id, {parent, route} = {}) {
     dialog.remove();
     if (tvDetailsDialog !== dialog) return;
     tvDetailsDialog = undefined;
-    if (deepLink && location.pathname === deepLink) setRoute("/tv", true);
+    if (deepLink && location.pathname === deepLink) setRoute(`/${page}`, true);
   }, {once: true});
   document.body.append(dialog);
   dialog.showModal();
@@ -5908,7 +5951,7 @@ function openTvDetails(section, id, {parent, route} = {}) {
     const controller = new AbortController();
     request = controller;
     try {
-      const data = await json(`/tv/${section}/${encodeURIComponent(id)}`, {signal: controller.signal});
+      const data = await json(`/${page}/${section}/${encodeURIComponent(id)}`, {signal: controller.signal});
       if (!dialog.open || controller.signal.aborted) return;
       if (section === "downloads") {
         refreshTimer = setTimeout(load, 15000);
@@ -5953,7 +5996,7 @@ function openTvDetails(section, id, {parent, route} = {}) {
       } else if (section === "downloads") {
         const {download: item, files} = data;
         body.append(tvDetailHeading(item.name));
-        for (const action of downloadControls(item)) actions.append(tvAction(action.label, action.icon, action.run));
+        for (const action of downloadControls(item, page, refresh)) actions.append(tvAction(action.label, action.icon, action.run));
         const bar = node("span", null, "progress");
         bar.style.setProperty("--value", String(item.progress));
         fact("Labels", item.labels?.join(", "));
@@ -6007,11 +6050,25 @@ function tvDetailHeading(title, poster) {
   return head;
 }
 
-function downloadRow(item, readOnly = false) {
+function downloadSection(items, page, refresh, emptyMessage = "No downloads.") {
+  const section = node("section", null, items.length ? "tv-list" : "tv-list tv-empty-section");
+  const active = items.filter(item => ["downloading", "checking", "queued"].includes(item.status));
+  section.append(sectionTitle("Downloads", active.length || items.length));
+  if (!items.length) {
+    section.append(node("p", emptyMessage, "muted"));
+    return section;
+  }
+  const list = node("ul", null, "list-rows");
+  for (const item of items.slice(0, 15)) list.append(downloadRow(item, page, refresh));
+  section.append(list);
+  return section;
+}
+
+function downloadRow(item, page, refresh) {
   const row = node("li", null, "download-row");
   row.dataset.status = item.status;
   const text = node("div", null, "row-text");
-  text.append(readOnly ? node("strong", item.name) : tvDetailLink("downloads", item.id, item.name));
+  text.append(tvDetailLink("downloads", item.id, item.name, undefined, undefined, page, refresh));
   if (item.labels?.length) text.append(node("small", item.labels.join(", ")));
   const facts = [];
   if (item.status === "downloading") {
@@ -6024,42 +6081,42 @@ function downloadRow(item, readOnly = false) {
   bar.style.setProperty("--value", String(item.progress));
   text.append(bar);
   row.append(text);
-  if (!readOnly && canWrite("tv")) {
+  if (canWrite(page)) {
     const paused = item.status === "stopped";
-    row.append(iconButton(paused ? "play" : "pause", paused ? "Resume" : "Pause", () => run(() => controlDownload(item, paused ? "start" : "stop"))));
+    row.append(iconButton(paused ? "play" : "pause", paused ? "Resume" : "Pause", () => run(() => controlDownload(item, paused ? "start" : "stop", page, refresh))));
   }
-  if (!readOnly) attachMenu(row, () => downloadControls(item), item.name);
+  attachMenu(row, () => downloadControls(item, page, refresh), item.name);
   return row;
 }
 
-function downloadControls(item) {
-  if (!canWrite("tv")) return [];
+function downloadControls(item, page, refresh) {
+  if (!canWrite(page)) return [];
   const paused = item.status === "stopped";
   return [
-    {label: paused ? "Resume" : "Pause", icon: paused ? "play" : "pause", run: () => run(() => controlDownload(item, paused ? "start" : "stop"))},
+    {label: paused ? "Resume" : "Pause", icon: paused ? "play" : "pause", run: () => run(() => controlDownload(item, paused ? "start" : "stop", page, refresh))},
     {label: "Remove", icon: "trash", run: () => run(async () => {
-      if (await confirmDialog("Remove this download?", `${item.name} leaves Transmission. Downloaded files stay.`, "Remove")) await controlDownload(item, "remove");
+      if (await confirmDialog("Remove this download?", `${item.name} leaves Transmission. Downloaded files stay.`, "Remove")) await controlDownload(item, "remove", page, refresh);
     })},
     {label: "Remove and delete files", icon: "trash", danger: true, run: () => run(async () => {
-      if (await confirmDialog("Delete these files?", `${item.name} and its downloaded files are deleted for good.`, "Delete")) await controlDownload(item, "delete");
+      if (await confirmDialog("Delete these files?", `${item.name} and its downloaded files are deleted for good.`, "Delete")) await controlDownload(item, "delete", page, refresh);
     })},
   ];
 }
 
-async function controlDownload(item, command) {
+async function controlDownload(item, command, page, refresh) {
   const detail = tvDetailsDialog;
   const id = encodeURIComponent(item.id);
   if (command === "remove" || command === "delete") {
-    await api(`/tv/downloads/${id}?deleteData=${command === "delete"}`, {method: "DELETE"});
+    await api(`/${page}/downloads/${id}?deleteData=${command === "delete"}`, {method: "DELETE"});
   } else {
-    await api(`/tv/downloads/${id}/${command}`, {method: "POST"});
+    await api(`/${page}/downloads/${id}/${command}`, {method: "POST"});
   }
   toast({start: "Resumed", stop: "Paused", remove: "Removed", delete: "Deleted"}[command]);
-  await loadTv().catch(() => {});
-  if (view === "tv") {
+  await (refresh ?? loadTv)().catch(() => {});
+  if (view === page) {
     if (detail?.open && tvDetailsDialog === detail) {
       if (["remove", "delete"].includes(command)) {
-        if (detail.dataset.route === location.pathname) setRoute("/tv", true);
+        if (detail.dataset.route === location.pathname) setRoute(`/${page}`, true);
         detail.close();
       } else {
         detail.dispatchEvent(new Event("refresh"));

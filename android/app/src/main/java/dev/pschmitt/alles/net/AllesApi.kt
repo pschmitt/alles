@@ -224,7 +224,8 @@ class AllesApi(private val session: SessionStore) {
 
     suspend fun tvItemDetails(id: String): TvItemDetails = get("/api/v1/tv/items/$id")
 
-    suspend fun tvDownloadDetails(id: Long): TvDownloadDetails = get("/api/v1/tv/downloads/$id")
+    suspend fun downloadDetails(id: Long, page: String): TvDownloadDetails =
+        get("/api/v1/$page/downloads/$id")
 
     suspend fun tvRequestDetails(id: Long): TvRequestDetails = get("/api/v1/tv/requests/$id")
 
@@ -251,23 +252,25 @@ class AllesApi(private val session: SessionStore) {
         )
     }
 
-    /** `start` or `stop` a Transmission download. */
-    suspend fun tvDownload(id: Long, command: String) {
-        body(
-            Request.Builder()
-                .url(url("/api/v1/tv/downloads/$id/$command"))
-                .post(ByteArray(0).toRequestBody())
-                .build()
-        )
-    }
-
-    suspend fun tvRemoveDownload(id: Long, deleteData: Boolean) {
-        body(
-            Request.Builder()
-                .url(url("/api/v1/tv/downloads/$id?deleteData=$deleteData"))
-                .delete()
-                .build()
-        )
+    suspend fun changeDownload(id: Long, command: String, page: String): String {
+        val path = "/api/v1/$page/downloads/$id"
+        val request = Request.Builder()
+        val message =
+            when (command) {
+                "remove",
+                "delete" -> {
+                    request.url(url("$path?deleteData=${command == "delete"}")).delete()
+                    if (command == "delete") "Deleted" else "Removed"
+                }
+                "start",
+                "stop" -> {
+                    request.url(url("$path/$command")).post(ByteArray(0).toRequestBody())
+                    if (command == "start") "Resumed" else "Paused"
+                }
+                else -> error("Unknown download command")
+            }
+        body(request.build())
+        return message
     }
 
     /** A server-relative path (stream and subtitle URLs) as a full URL. */

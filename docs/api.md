@@ -53,6 +53,9 @@ All `/api/v1` routes except `/auth/token` need `Authorization: Bearer
 | `GET` | `/tv/stream/{token}/...` | No bearer token: the stream's video, playlists, segments and subtitles, with range requests |
 | `DELETE` | `/api/v1/tv/downloads/{id}` | TV write access: remove a labeled TV torrent; `?deleteData=true` deletes its files too |
 | `GET` | `/api/v1/stash/downloads` | Stash read access: Whisparr-labeled Transmission transfers with labels and progress |
+| `GET` | `/api/v1/stash/downloads/{id}` | Stash read access: Whisparr transfer details and file progress |
+| `POST` | `/api/v1/stash/downloads/{id}/start` | Stash write access: resume a Whisparr transfer (`/stop` pauses it) |
+| `DELETE` | `/api/v1/stash/downloads/{id}` | Stash write access: remove a Whisparr transfer. `?deleteData=true` also deletes its files |
 | `GET` | `/api/v1/push/vapid` | The VAPID public key |
 | `POST` | `/api/v1/push/subscriptions` | `{endpoint, p256dh, auth}` for this device |
 | `DELETE` | `/api/v1/push/subscriptions` | Drop this device's subscription |

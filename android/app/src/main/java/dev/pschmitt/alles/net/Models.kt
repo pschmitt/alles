@@ -124,6 +124,7 @@ data class ProfileSettings(
     val taskSections: List<TaskSectionPreference>? = null,
     /** The media page's sections in order, as on the web. */
     val tvSections: List<TaskSectionPreference>? = null,
+    val stashSections: List<TaskSectionPreference>? = null,
     /** The Admin page's panels in order, as on the web. */
     val adminSections: List<TaskSectionPreference>? = null,
     /**

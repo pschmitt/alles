@@ -528,6 +528,8 @@ pub struct Settings {
     /// `task_sections`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tv_sections: Option<Vec<TvSectionPreference>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stash_sections: Option<Vec<StashSectionPreference>>,
     /// The Admin page's panels in order, each shown or hidden; optional like
     /// `task_sections`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -590,6 +592,22 @@ pub struct TvSectionPreference {
     pub visible: bool,
     /// Starts collapsed to its header; unset means the page's default
     /// (Admin's tools collapsed, the rest open).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collapsed: Option<bool>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "camelCase")]
+pub enum StashSection {
+    RecentlyAdded,
+    Downloads,
+    Library,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct StashSectionPreference {
+    pub section: StashSection,
+    pub visible: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub collapsed: Option<bool>,
 }
@@ -981,6 +999,12 @@ pub async fn save(
             sections.retain(|entry| seen.insert(entry.section));
         } else {
             settings.tv_sections = current.profile.settings.tv_sections.clone();
+        }
+        if let Some(sections) = &mut settings.stash_sections {
+            let mut seen = std::collections::HashSet::new();
+            sections.retain(|entry| seen.insert(entry.section));
+        } else {
+            settings.stash_sections = current.profile.settings.stash_sections.clone();
         }
         if let Some(sections) = &mut settings.admin_sections {
             let mut seen = std::collections::HashSet::new();
@@ -1382,6 +1406,7 @@ mod tests {
                 device_sharing: false,
                 task_sections: None,
                 tv_sections: None,
+                stash_sections: None,
                 admin_sections: None,
                 hidden_grocery_sections: None,
                 accent: Some(Accent::Sky),

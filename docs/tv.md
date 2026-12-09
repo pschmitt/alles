@@ -16,8 +16,9 @@ server, which holds the API keys; the apps only talk to Alles.
 | Coming up | Sonarr, Radarr | Episodes and releases from yesterday to two weeks ahead. |
 
 **Edit** at the top works like Home's edit mode, on the web and on Android:
-drag a section by its handle to move it, the eye hides it, and the order syncs
-with the profile (`settings.tvSections`).
+drag a section by its handle to move it, use the eye to hide it, or use the
+arrow to set whether it starts collapsed. Downloads starts collapsed by default.
+The settings sync with the profile (`settings.tvSections`).
 
 Every service is optional. A section with nothing to show still appears with
 a short note ("Nothing is coming up", or that its service isn't connected);

@@ -733,6 +733,9 @@ private fun Main(
                                 repository = repository,
                                 username = snapshot.user.username,
                                 online = state.online,
+                                write = snapshot.canWrite("stash"),
+                                sections = snapshot.settings.stashSections,
+                                onMessage = { scope.launch { snackbar.showSnackbar(it) } },
                             )
                     Tab.Tv ->
                         TvScreen(

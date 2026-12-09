@@ -139,16 +139,25 @@ pub fn enabled(state: &AppState, username: &str) -> bool {
     username == OWNER && crate::profile::is_admin(state, username) && state.stash.is_some()
 }
 
-async fn authorized<'a>(state: &'a AppState, user: &CurrentUser) -> ApiResult<&'a Stash> {
+pub(crate) async fn authorized<'a>(
+    state: &'a AppState,
+    user: &CurrentUser,
+    need: Access,
+) -> ApiResult<&'a Stash> {
     if user.impersonating || !enabled(state, &user.username) {
         return Err(ApiError::NotFound);
     }
-    crate::access::require(state, &user.username, Tab::Stash, Access::Read).await?;
+    crate::access::require(state, &user.username, Tab::Stash, need).await?;
     state.stash.as_deref().ok_or(ApiError::NotFound)
 }
 
 pub fn routes() -> Router<AppState> {
     Router::new()
+        .nest(
+            "/stash",
+            crate::tv::download_routes(DownloadScope::Stash)
+                .route_layer(axum::middleware::from_fn(private_request)),
+        )
         .route("/stash/downloads", get(downloads))
         .route("/stash/scenes", get(search))
         .route("/stash/scenes/{id}/play", post(play))
@@ -159,7 +168,7 @@ async fn downloads(
     State(state): State<AppState>,
     user: CurrentUser,
 ) -> ApiResult<impl IntoResponse> {
-    authorized(&state, &user).await?;
+    authorized(&state, &user, Access::Read).await?;
     let downloads: Vec<Download> = match state.media_for(&user.username) {
         Some(media) if media.has_transmission() => media
             .downloads(DownloadScope::Stash)
@@ -242,7 +251,7 @@ async fn search(
     user: CurrentUser,
     Query(query): Query<Search>,
 ) -> ApiResult<impl IntoResponse> {
-    let stash = authorized(&state, &user).await?;
+    let stash = authorized(&state, &user, Access::Read).await?;
     let q = query.q.trim();
     if q.chars().count() > 100 || !(1..=10_000).contains(&query.page) {
         return Err(ApiError::BadRequest("Invalid search or page.".into()));
@@ -335,7 +344,7 @@ async fn play(
     user: CurrentUser,
     Path(scene): Path<u64>,
 ) -> ApiResult<impl IntoResponse> {
-    let stash = authorized(&state, &user).await?;
+    let stash = authorized(&state, &user, Access::Read).await?;
     issue(&state, stash, user.session_id, scene, None).await
 }
 
@@ -344,7 +353,7 @@ async fn download(
     user: CurrentUser,
     Path(scene): Path<u64>,
 ) -> ApiResult<impl IntoResponse> {
-    let stash = authorized(&state, &user).await?;
+    let stash = authorized(&state, &user, Access::Read).await?;
     #[derive(Deserialize)]
     struct Data {
         #[serde(rename = "findScene")]

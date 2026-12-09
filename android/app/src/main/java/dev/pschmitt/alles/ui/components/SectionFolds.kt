@@ -18,14 +18,19 @@ import dev.pschmitt.alles.ui.theme.Alles
 object SectionFolds {
     private val now = mutableStateMapOf<String, Boolean>()
 
-    /** Admin's tools start collapsed, so the page is a list; everything else starts open. */
-    fun byDefault(page: String, section: String): Boolean = page == "admin" && section != "services"
+    fun byDefault(page: String, section: String): Boolean =
+        (page == "admin" && section != "services") ||
+            ((page == "tv" || page == "stash") && section == "downloads")
 
     fun collapsed(page: String, section: String, choice: Boolean?): Boolean =
         choice ?: byDefault(page, section)
 
     fun isOpen(page: String, section: String, choice: Boolean?): Boolean =
         now["$page:$section"] ?: !collapsed(page, section, choice)
+
+    fun clearOverride(page: String, section: String) {
+        now.remove("$page:$section")
+    }
 
     fun toggle(page: String, section: String, choice: Boolean?) {
         now["$page:$section"] = !isOpen(page, section, choice)

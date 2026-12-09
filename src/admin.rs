@@ -183,6 +183,7 @@ pub(crate) mod tests {
         config
             .users
             .insert("pschmitt".into(), config.users["admin"].clone());
+        config.users.get_mut("pschmitt").unwrap().media = Some("test".into());
         sqlx::query("INSERT INTO users (username, subject, created_at, last_login_at) VALUES ('pschmitt', 'pschmitt', 0, 0)")
             .execute(&state.db)
             .await
@@ -193,6 +194,22 @@ pub(crate) mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let upstream = Router::new()
+            .route("/transmission/rpc", post(|Json(request): Json<Value>| async move {
+                match request["method"].as_str().unwrap() {
+                    "torrent-get" => {
+                        let id = request["arguments"]["ids"][0].as_i64().unwrap();
+                        let label = if id == 42 { "whisparr" } else { "radarr" };
+                        Json(json!({"result":"success", "arguments":{"torrents":[
+                            {"id":id, "name":"Test torrent", "labels":[label], "status":0, "hashString":"test-hash"}
+                        ]}}))
+                    }
+                    "torrent-start" => {
+                        assert_eq!(request["arguments"]["ids"], json!(["test-hash"]));
+                        Json(json!({"result":"success"}))
+                    }
+                    method => panic!("unexpected Transmission command: {method}"),
+                }
+            }))
             .route("/graphql", post(|| async {
                 Json(json!({"data":{"findScenes":{"count":1,"scenes":[
                     {"id":"42","title":null,"files":[{"basename":"Sample clip [012345abcdef].mp4","duration":90}]}
@@ -219,6 +236,20 @@ pub(crate) mod tests {
             })
             .unwrap(),
         ));
+        Arc::make_mut(&mut state.medias).insert(
+            "test".into(),
+            Arc::new(
+                crate::connectors::media::Media::new(&crate::config::MediaConfig {
+                    transmission: Some(crate::config::TransmissionConfig {
+                        url: format!("http://{addr}/transmission/rpc").parse().unwrap(),
+                        username_file: None,
+                        password_file: None,
+                    }),
+                    ..Default::default()
+                })
+                .unwrap(),
+            ),
+        );
         let app = crate::api::router(state.clone());
         for user in ["admin", "bob"] {
             assert_eq!(
@@ -240,6 +271,73 @@ pub(crate) mod tests {
                 StatusCode::NOT_FOUND
             );
         }
+        for (method, path, user, expected) in [
+            (
+                Method::GET,
+                "/api/v1/stash/downloads/42",
+                "pschmitt",
+                StatusCode::OK,
+            ),
+            (
+                Method::GET,
+                "/api/v1/stash/downloads/42",
+                "admin",
+                StatusCode::NOT_FOUND,
+            ),
+            (
+                Method::GET,
+                "/api/v1/stash/downloads/43",
+                "pschmitt",
+                StatusCode::NOT_FOUND,
+            ),
+            (
+                Method::GET,
+                "/api/v1/tv/downloads/42",
+                "pschmitt",
+                StatusCode::NOT_FOUND,
+            ),
+            (
+                Method::GET,
+                "/api/v1/tv/downloads/43",
+                "pschmitt",
+                StatusCode::OK,
+            ),
+            (
+                Method::DELETE,
+                "/api/v1/stash/downloads/43?deleteData=true",
+                "pschmitt",
+                StatusCode::NOT_FOUND,
+            ),
+            (
+                Method::POST,
+                "/api/v1/stash/downloads/42/start",
+                "pschmitt",
+                StatusCode::NO_CONTENT,
+            ),
+        ] {
+            let (status, body) = send(&app, method, path, user, Value::Null).await;
+            assert_eq!(status, expected, "{path}: {body}");
+        }
+        let profile = "/api/v1/users/pschmitt/profile";
+        let (_, current) = send(&app, Method::GET, profile, "pschmitt", Value::Null).await;
+        let (status, body) = send(
+            &app,
+            Method::PUT,
+            profile,
+            "pschmitt",
+            json!({"version":current["version"], "tabs":{"access":{"stash":"read"}}}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let (status, _) = send(
+            &app,
+            Method::POST,
+            "/api/v1/stash/downloads/42/start",
+            "pschmitt",
+            Value::Null,
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
         let (status, data) = send(
             &app,
             Method::GET,

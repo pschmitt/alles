@@ -1104,7 +1104,11 @@ impl Media {
         Ok(list)
     }
 
-    pub async fn download_details(&self, id: i64) -> anyhow::Result<Option<DownloadDetails>> {
+    pub async fn download_details(
+        &self,
+        id: i64,
+        scope: DownloadScope,
+    ) -> anyhow::Result<Option<DownloadDetails>> {
         let reply = self
             .rpc(
                 "torrent-get",
@@ -1119,7 +1123,7 @@ impl Media {
         let Some(download) = download(raw) else {
             return Ok(None);
         };
-        if !DownloadScope::Tv.contains(&download.labels) {
+        if !scope.contains(&download.labels) {
             return Ok(None);
         }
         let files = raw["files"]
@@ -1138,20 +1142,32 @@ impl Media {
     }
 
     /// `start`, `stop` or `remove` one torrent.
-    pub async fn control(&self, id: i64, command: Control) -> anyhow::Result<bool> {
+    pub async fn control(
+        &self,
+        id: i64,
+        scope: DownloadScope,
+        command: Control,
+    ) -> anyhow::Result<bool> {
         let reply = self
-            .rpc("torrent-get", json!({ "ids": [id], "fields": ["labels"] }))
+            .rpc(
+                "torrent-get",
+                json!({ "ids": [id], "fields": ["labels", "hashString"] }),
+            )
             .await?;
-        if !DownloadScope::Tv.contains(&download_labels(&reply["torrents"][0])) {
+        let torrent = &reply["torrents"][0];
+        let Some(hash) = torrent["hashString"].as_str() else {
+            return Ok(false);
+        };
+        if !scope.contains(&download_labels(torrent)) {
             return Ok(false);
         }
 
         let (method, arguments) = match command {
-            Control::Start => ("torrent-start", json!({ "ids": [id] })),
-            Control::Stop => ("torrent-stop", json!({ "ids": [id] })),
+            Control::Start => ("torrent-start", json!({ "ids": [hash] })),
+            Control::Stop => ("torrent-stop", json!({ "ids": [hash] })),
             Control::Remove { delete_data } => (
                 "torrent-remove",
-                json!({ "ids": [id], "delete-local-data": delete_data }),
+                json!({ "ids": [hash], "delete-local-data": delete_data }),
             ),
         };
         self.rpc(method, arguments).await?;

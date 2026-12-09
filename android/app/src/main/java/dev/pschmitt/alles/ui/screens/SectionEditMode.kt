@@ -244,6 +244,7 @@ internal fun SectionEditMode(
                                     draft = draft.map {
                                         if (it.section == key) it.copy(collapsed = !folded) else it
                                     }
+                                    SectionFolds.clearOverride(page, key)
                                     changed()
                                 }
                             ) {
