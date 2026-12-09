@@ -345,6 +345,8 @@ data class HomeLayoutCard(
     val confirm: Boolean = false,
     /** A group's members (never groups themselves); empty for every other card. */
     val cards: List<HomeLayoutCard> = emptyList(),
+    /** A group's size for its members, as a section's; null is regular (2×2). */
+    val memberSize: TileSize? = null,
 )
 
 @Serializable

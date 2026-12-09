@@ -249,6 +249,10 @@ struct HomeLayoutCard {
     /// a group holds no groups, and every tile is still placed once on Home.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     cards: Vec<HomeLayoutCard>,
+    /// A group's tile size for its members, as a section's `size`: members
+    /// without their own size take it. Without one they are regular (2×2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    member_size: Option<TileSize>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
@@ -416,7 +420,8 @@ impl HomeLayout {
             }
             // A group holds tiles but no groups; other tiles hold nothing.
             if section.cards.iter().any(|card| {
-                (card.kind != HomeCardKind::Group && !card.cards.is_empty())
+                (card.kind != HomeCardKind::Group
+                    && (!card.cards.is_empty() || card.member_size.is_some()))
                     || card.cards.len() > MAX_TILES
                     || card.cards.iter().any(|member| {
                         member.kind == HomeCardKind::Group || !member.cards.is_empty()
@@ -439,12 +444,18 @@ impl HomeLayout {
                     "Use each existing dashboard card at most once.".into(),
                 ));
             }
-            if section.cards.iter().any(|card| {
-                [card.cols, card.rows]
-                    .iter()
-                    .flatten()
-                    .any(|units| !(1..=4).contains(units))
-            }) {
+            // A group's members too: they size in its folder as tiles on Home.
+            if section
+                .cards
+                .iter()
+                .flat_map(|card| std::iter::once(card).chain(&card.cards))
+                .any(|card| {
+                    [card.cols, card.rows]
+                        .iter()
+                        .flatten()
+                        .any(|units| !(1..=4).contains(units))
+                })
+            {
                 return Err(ApiError::BadRequest(
                     "Tiles are 1 to 4 units wide and high.".into(),
                 ));
@@ -1002,6 +1013,7 @@ pub async fn save(
                     color: None,
                     confirm: false,
                     cards: Vec::new(),
+                    member_size: None,
                 });
             }
         }
@@ -1506,6 +1518,26 @@ mod tests {
     }
 
     #[test]
+    fn home_layout_groups_size_their_tiles_as_home() {
+        let mut group: HomeLayoutCard = serde_json::from_value(serde_json::json!({
+            "kind": "group", "id": "group-test", "visible": true, "memberSize": "compact",
+            "cards": [{"kind": "overview", "id": "tasks", "visible": true, "cols": 3, "rows": 2}]
+        }))
+        .unwrap();
+        assert_eq!(group.member_size, Some(TileSize::Compact));
+        let json = serde_json::to_value(&group).unwrap();
+        assert_eq!(json["memberSize"], "compact");
+        assert_eq!(json["cards"][0]["cols"], 3);
+        group.member_size = None;
+        assert!(
+            serde_json::to_value(&group)
+                .unwrap()
+                .get("memberSize")
+                .is_none()
+        );
+    }
+
+    #[test]
     fn home_layout_groups_hold_tiles_once_and_no_groups() {
         let bookmark = Bookmark {
             id: "docs".into(),
@@ -1590,6 +1622,7 @@ mod tests {
             color: None,
             confirm: false,
             cards: Vec::new(),
+            member_size: None,
         });
         assert!(layout.validate(&[], &[]).is_err());
     }

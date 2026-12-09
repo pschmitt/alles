@@ -1424,9 +1424,9 @@ internal fun HomeEditMode(
         }
         CardLookSheet(
             card = card,
-            section = section,
-            // A group's members take their size from the folder.
-            sizable = place.group == null,
+            // A group's member sizes in its folder, as a tile in a section of that size.
+            section = place.group?.asSection ?: section,
+            sizable = true,
             name = snapshot.cardTitle(card.copy(title = null), profile) ?: "Tile",
             glyph = snapshot.cardGlyph(card.copy(icon = null, color = null), profile),
             api = api,
@@ -1470,6 +1470,20 @@ internal fun HomeEditMode(
             onMove = { member, delta -> update { it.moveMember(key, member.key, delta) } },
             onAdd = { card -> update { it.moveIntoGroup(key, card) } },
             onCustomize = { styling = key },
+            onCustomizeMember = { member -> styling = member.key },
+            onMemberSize = { size ->
+                update { sections ->
+                    sections.mapCard(key) { group ->
+                        group.copy(
+                            memberSize = size.takeIf { it != TileSize.Regular },
+                            cards =
+                                group.cards.map {
+                                    it.copy(size = null, wide = false, cols = null, rows = null)
+                                },
+                        )
+                    }
+                }
+            },
             canCreate = canWriteHome && online,
             hasTiles = hasTiles,
             // New tiles go straight into the group, as + does for a section.

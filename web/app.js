@@ -2292,7 +2292,7 @@ function groupPanel(card, origin) {
   const queuedShortcuts = queuedShortcutIds();
   for (const member of groupMembers(card)) {
     const element = homeLayoutTile(member, queued, queuedShortcuts);
-    if (element) grid.append(sizeHomeTile(element, {...member, cols: 2, rows: 1}, {}));
+    if (element) grid.append(sizeHomeTile(element, member, groupSection(card)));
   }
   body.append(head, grid.children.length ? grid : node("p", "No tiles in this group yet.", "muted group-panel-empty"));
   dialog.append(body);
@@ -2310,6 +2310,10 @@ function groupPanel(card, origin) {
     dialog.style.transformOrigin = `${from.left + from.width / 2 - dialog.offsetLeft}px ${from.top + from.height / 2 - dialog.offsetTop}px`;
   }
 }
+
+/** A group as a section for its members' sizes: its `memberSize` as the section's size
+    (regular, 2×2, unless set), so members size in the folder as tiles on Home. */
+const groupSection = card => ({size: card.memberSize ?? "regular", cards: card.cards ?? []});
 
 /** A group's editor: its name, its tiles (add, reorder, take out), look and Ungroup. */
 function groupEditor(card, section) {
@@ -2335,7 +2339,24 @@ function groupEditor(card, section) {
     render();
   });
   const list = node("div", null, "group-members");
-  const changed = () => { scheduleHomeSave(); render(); drawMembers(); };
+  const changed = () => { scheduleHomeSave(); render(); drawMembers(); drawSize(); };
+  // Its tiles' size, as a section's: large (2×2) or small (2×1); each tile can still have
+  // its own size (Customize), and switching resets them all to this one.
+  const sizeRow = node("div", null, "group-size");
+  const drawSize = () => {
+    const compact = card.memberSize === "compact";
+    sizeRow.replaceChildren(node("span", "Tile size", "group-size-label"));
+    for (const [value, label, glyph] of [["regular", "Large", "tiles-large"], ["compact", "Small", "tiles-small"]]) {
+      const choice = button(label, () => {
+        if (value === "regular") delete card.memberSize; else card.memberSize = value;
+        for (const member of card.cards) { delete member.size; delete member.cols; delete member.rows; }
+        changed();
+      }, "group-size-choice", glyph);
+      choice.setAttribute("aria-pressed", String(compact === (value === "compact")));
+      sizeRow.append(choice);
+    }
+  };
+  drawSize();
   const drawMembers = () => {
     list.replaceChildren();
     card.cards.forEach((member, index) => {
@@ -2361,7 +2382,12 @@ function groupEditor(card, section) {
         section.cards.splice(section.cards.indexOf(card) + 1, 0, member);
         changed();
       });
-      row.append(glyph, node("span", title, "group-member-title"), up, down, remove);
+      const span = homeCardSpan(member, groupSection(card));
+      const customize = iconButton("mdi:palette-outline", `Customize ${title}`, () => {
+        const sheet = homeCardLookDialog(member, groupSection(card));
+        sheet.addEventListener("close", () => drawMembers(), {once: true});
+      });
+      row.append(glyph, node("span", title, "group-member-title"), node("span", `${span.cols} × ${span.rows}`, "group-member-size"), customize, up, down, remove);
       list.append(row);
     });
     if (!card.cards.length) list.append(node("p", "No tiles in this group yet.", "muted"));
@@ -2377,7 +2403,7 @@ function groupEditor(card, section) {
   }, "button ghost", "mdi:folder-remove-outline");
   const actions = node("div", null, "sheet-actions group-editor-actions");
   actions.append(add, look, ungroup);
-  body.append(head, nameField, node("h3", "Tiles"), list, actions);
+  body.append(head, nameField, sizeRow, node("h3", "Tiles"), list, actions);
   dialog.append(body);
   dialog.addEventListener("close", () => dialog.remove(), {once: true});
   dialog.addEventListener("click", event => { if (event.target === dialog) dialog.close(); });
@@ -3528,6 +3554,7 @@ function homeCardLookDialog(card, section) {
   dialog.addEventListener("click", event => { if (event.target === dialog) dialog.close(); });
   document.body.append(dialog);
   dialog.showModal();
+  return dialog;
 }
 
 function openHomeCard(card, section) {

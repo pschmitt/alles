@@ -1808,3 +1808,11 @@ svg.icon.mdi { fill: currentColor; stroke: none; }
 .shortcut.is-cover:not(.is-compact):has(.cover-actions) .glyph { width: 2.5rem; height: 2.5rem; border-radius: .85rem; }
 .shortcut.is-cover:not(.is-compact):has(.cover-actions) > span:not(.glyph):not(.state):not(.spinner) { margin-top: auto; }
 .shortcut.is-cover:not(.is-compact) .cover-action { min-height: 2.25rem; }
+/* A group's tiles size as on Home: a 4-unit grid, rows as high as Home's, a wider panel. */
+.sheet.group-panel { width: min(100% - 1.5rem, 34rem); }
+.group-panel-cards > .is-mini { min-height: 0; }
+.group-size { display: flex; align-items: center; gap: .35rem; margin: .75rem 0 .25rem; }
+.group-size-label { flex: 1; color: var(--muted); font-weight: 600; }
+.group-size-choice { display: inline-flex; align-items: center; gap: .4rem; min-height: 2.25rem; padding: 0 .85rem; border: 0; border-radius: 999px; background: var(--surface-high); color: var(--soft); font-weight: 600; }
+.group-size-choice[aria-pressed="true"] { background: var(--accent, var(--lime)); color: var(--ink); }
+.group-member-size { color: var(--muted); font-size: .8rem; font-variant-numeric: tabular-nums; }

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.LibraryAdd
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -55,10 +57,12 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.pschmitt.alles.net.HomeLayoutCard
+import dev.pschmitt.alles.net.TileSize
 import dev.pschmitt.alles.ui.components.AppIcon
 import dev.pschmitt.alles.ui.components.CloseButton
 import dev.pschmitt.alles.ui.components.allesFieldColors
 import dev.pschmitt.alles.ui.components.iconFor
+import dev.pschmitt.alles.ui.components.pressable
 import dev.pschmitt.alles.ui.theme.Alles
 import kotlinx.coroutines.delay
 
@@ -94,6 +98,10 @@ internal fun GroupEditorSheet(
     onNewTile: () -> Unit = {},
     onNewTiles: () -> Unit = {},
     onNewSensor: () -> Unit = {},
+    /** Its tiles' size, as a section's: resets every member's own size. */
+    onMemberSize: (TileSize) -> Unit = {},
+    /** A member's Customize sheet (its label, icon, color and size in the folder). */
+    onCustomizeMember: (HomeLayoutCard) -> Unit = {},
 ) {
     var name by remember(group.key) { mutableStateOf(group.title.orEmpty()) }
     fun commit() {
@@ -144,6 +152,33 @@ internal fun GroupEditorSheet(
                 colors = allesFieldColors(),
                 modifier = Modifier.fillMaxWidth(),
             )
+            // Its tiles' size, as a section's on Home: large (2×2) or small (2×1); each tile can
+            // still have its own (Customize), and switching resets them all to this one.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text("Tile size", color = Alles.Muted, modifier = Modifier.weight(1f))
+                val current = group.memberSize ?: TileSize.Regular
+                listOf(TileSize.Regular to "Large", TileSize.Compact to "Small").forEach {
+                    (size, label) ->
+                    val chosen = current == size
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier =
+                            Modifier.clip(CircleShape)
+                                .background(if (chosen) Alles.Lime else Alles.SurfaceHigh)
+                                .pressable(label = "$label tiles", onClick = { onMemberSize(size) })
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                    ) {
+                        Text(
+                            label,
+                            color = if (chosen) Alles.Ink else Alles.TextSoft,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
+            }
             if (group.cards.isEmpty()) {
                 Text("No tiles in this group yet.", color = Alles.Muted)
             }
@@ -175,6 +210,24 @@ internal fun GroupEditorSheet(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
+                        val span = member.spanIn(group.asSection)
+                        Text(
+                            "${span.columns} × ${span.rows}",
+                            color = Alles.Muted,
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                        IconButton(
+                            onClick = {
+                                commit()
+                                onCustomizeMember(member)
+                            }
+                        ) {
+                            Icon(
+                                Icons.Rounded.Palette,
+                                "Customize $memberTitle",
+                                tint = Alles.TextSoft,
+                            )
+                        }
                         IconButton(onClick = { onMove(member, -1) }, enabled = index > 0) {
                             Icon(
                                 Icons.Rounded.KeyboardArrowUp,

@@ -109,7 +109,9 @@ choose **Done** when you are finished.
   it and its tiles open in a panel, where each works as on Home (tap to run,
   hold for its menu). Tap a group in edit mode, or the pencil in its panel
   (which opens only the group's editor, without putting Home in edit mode),
-  to rename it, **Add tile** to it (a new bookmark, page, Home Assistant or
+  to rename it, set its **Tile size** (Large, 2×2, or Small, as a section's;
+  switching resets every tile to it), **Customize** a tile in it (its size there
+  too, any width and height as on Home, such as 3×2), **Add tile** to it (a new bookmark, page, Home Assistant or
   sensor tile made right there, tiles not on Home yet, or ones already on
   Home, which move in; the search field filters them by name), reorder or take tiles out (they go back onto Home after the
   group), **Customize** its color and size, or **Ungroup** it. Removing a

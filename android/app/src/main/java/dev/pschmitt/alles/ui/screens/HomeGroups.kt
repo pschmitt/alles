@@ -3,6 +3,8 @@ package dev.pschmitt.alles.ui.screens
 import dev.pschmitt.alles.net.HomeCardKind
 import dev.pschmitt.alles.net.HomeLayoutCard
 import dev.pschmitt.alles.net.HomeLayoutSection
+import dev.pschmitt.alles.net.HomeSectionKind
+import dev.pschmitt.alles.net.TileSize
 import java.util.UUID
 
 /*
@@ -177,3 +179,18 @@ internal fun HomeLayoutCard.kindNote(): String =
         HomeCardKind.Sensor -> "Sensor"
         HomeCardKind.Group -> "Group"
     }
+
+/**
+ * A group as a section for its members' sizes, as on the web: its [HomeLayoutCard.memberSize] is
+ * the section's size, so members size in the folder as tiles on Home (regular, 2×2, by default).
+ */
+internal val HomeLayoutCard.asSection: HomeLayoutSection
+    get() =
+        HomeLayoutSection(
+            id = key,
+            kind = HomeSectionKind.Cards,
+            title = groupName,
+            visible = true,
+            cards = cards,
+            size = memberSize ?: TileSize.Regular,
+        )

@@ -833,11 +833,8 @@ fun TodayScreen(
                 openGroup = null
                 return@let
             }
-            val members =
-                group.cards
-                    .filter { it.visible && cardAvailable(it) }
-                    // The folder lays its members out itself: their own size is ignored.
-                    .map { it.copy(size = null, wide = false, cols = null, rows = null) }
+            // Members size in the folder as tiles on Home: their own size, else the group's.
+            val members = group.cards.filter { it.visible && cardAvailable(it) }
             GroupPanel(
                 title = group.groupName,
                 onEdit =
@@ -854,14 +851,8 @@ fun TodayScreen(
                 if (members.isEmpty()) {
                     Text("No tiles in this group yet.", color = Alles.Muted)
                 } else {
-                    TileGrid(members.map { TileSpan(2, 1) }, Modifier.fillMaxWidth()) {
-                        for (member in members) {
-                            key(member.key) {
-                                Box(propagateMinConstraints = true) {
-                                    HomeCard(member, TileSize.Compact, live = true)
-                                }
-                            }
-                        }
+                    HomeTileGrid(members, group.asSection) { card, size ->
+                        HomeCard(card, size, live = true)
                     }
                 }
             }
