@@ -4016,8 +4016,17 @@ function askTile(shortcut) {
 }
 
 function homeShortcutTile(shortcut, queued, {holdForControls = true} = {}) {
-  const tileButton = node("button", null, "shortcut");
-  tileButton.type = "button";
+  // A cover with Open/Close gets Up, Stop and Down on the tile itself: the tile is then a
+  // group of buttons, and tapping the rest of it opens its sheet.
+  const coverButtons = canWrite("home") && coverState(shortcut)
+    ? [["open", "up", "Up"], ["stop", "stop", "Stop"], ["close", "down", "Down"]]
+      .filter(([id]) => shortcut.controls?.some(control => control.id === id))
+    : [];
+  const tileButton = coverButtons.length ? node("div", null, "shortcut") : node("button", null, "shortcut");
+  if (coverButtons.length) {
+    tileButton.tabIndex = 0;
+    tileButton.setAttribute("role", "group");
+  } else tileButton.type = "button";
   tileButton.dataset.slot = shortcut.color;
   const glyph = node("span", null, "glyph");
   glyph.append(icon(tileIcon(shortcut)));
@@ -4030,7 +4039,20 @@ function homeShortcutTile(shortcut, queued, {holdForControls = true} = {}) {
     tileButton.classList.add("is-cover");
     tileButton.append(node("span", cover.label, "state"));
     tileButton.dataset.on = String(cover.open);
-    if (cover.position != null) {
+    if (coverButtons.length) {
+      const actions = node("div", null, "cover-actions");
+      for (const [id, glyph, label] of coverButtons) {
+        const press = iconButton(glyph, `${label}: ${shortcut.title}`, () => {
+          navigator.vibrate?.(10);
+          enqueue("tile_control", {shortcutId: shortcut.id, entityId: shortcut.controlEntity, control: id});
+        }, "cover-action");
+        // The tile's own tap (its sheet) and hold stay off these.
+        press.addEventListener("click", event => event.stopPropagation());
+        press.addEventListener("pointerdown", event => event.stopPropagation());
+        actions.append(press);
+      }
+      tileButton.append(actions);
+    } else if (cover.position != null) {
       // How far it is open, along the bottom of the tile.
       const level = node("span", null, "cover-level");
       level.style.setProperty("--position", `${cover.position}%`);
@@ -4047,6 +4069,16 @@ function homeShortcutTile(shortcut, queued, {holdForControls = true} = {}) {
   }
   tileButton.setAttribute("aria-label", [shortcut.title, shortcut.subtitle, shortcut.state?.state].filter(Boolean).join(", "));
   if (holdForControls) attachTileControls(tileButton, shortcut);
+  if (coverButtons.length) {
+    tileButton.onclick = () => showTileControls(shortcut, tileButton);
+    tileButton.onkeydown = event => {
+      if (event.target === tileButton && (event.key === "Enter" || event.key === " ")) {
+        event.preventDefault();
+        showTileControls(shortcut, tileButton);
+      }
+    };
+    return tileButton;
+  }
   tileButton.onclick = async event => {
     const box = tileButton.getBoundingClientRect();
     const x = event.clientX ? event.clientX - box.left : box.width / 2;

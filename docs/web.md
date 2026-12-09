@@ -151,8 +151,9 @@ color presets (and any other color), or a color temperature slider. A cover show
 window whose blind follows its position: drag the blind (or tap where it should
 stop, or use the arrow keys) and the position is sent when you let go. Open,
 Stop and Close sit beside it and Closed / 25% / 50% / 75% / Open presets below.
-On Home a cover tile shows how far it is open ("40%", "Open", "Closing…") and a
-bar along its bottom. Drag anywhere on a slider; the value is sent when you let
+On Home a cover tile shows how far it is open ("40%", "Open", "Closing…") and
+**Up**, **Stop** and **Down** buttons along its bottom (small ones on the right of
+a compact tile); tapping the rest of the tile opens this sheet. Drag anywhere on a slider; the value is sent when you let
 go. **Edit tile** opens the tile's
 settings. These controls require write access to Home.
 

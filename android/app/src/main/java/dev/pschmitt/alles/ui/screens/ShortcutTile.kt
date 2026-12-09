@@ -20,7 +20,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -35,6 +38,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -58,9 +63,20 @@ internal fun ShortcutTile(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
     compact: Boolean = false,
+    /** Sends a cover's open/stop/close: given, a cover tile shows Up, Stop and Down. */
+    coverControl: ((Shortcut, String) -> Unit)? = null,
 ) {
-    // A cover shows how far it is open, as its label and as a bar.
+    // A cover shows how far it is open, as its label and as a bar (or its buttons).
     val cover = shortcut.coverState()
+    val buttons =
+        if (cover == null || coverControl == null) emptyList()
+        else
+            listOf(
+                    Triple("open", Icons.Rounded.KeyboardArrowUp, "Up"),
+                    Triple("stop", Icons.Rounded.Stop, "Stop"),
+                    Triple("close", Icons.Rounded.KeyboardArrowDown, "Down"),
+                )
+                .filter { (id) -> shortcut.controls.any { it.id == id } }
     // A toggle that is on (a cover that is open) lights up in lime, whatever its configured colour.
     val slot = if (shortcut.isOn || cover?.open == true) "lime" else shortcut.color
     val subtitle =
@@ -80,7 +96,14 @@ internal fun ShortcutTile(
         onClick,
         onLongClick,
         compact,
-        level = cover?.position?.let { it / 100f },
+        level = cover?.position?.takeIf { buttons.isEmpty() }?.let { it / 100f },
+        actions =
+            if (buttons.isEmpty() || coverControl == null) null
+            else {
+                { tint ->
+                    CoverButtons(buttons, compact, tint) { coverControl(shortcut, it) }
+                }
+            },
     )
 }
 
@@ -98,6 +121,8 @@ internal fun DashboardTile(
     leading: (@Composable () -> Unit)? = null,
     /** A level from 0 to 1 as a thin bar under the text, such as how far a cover is open. */
     level: Float? = null,
+    /** Buttons on the tile (a cover's Up, Stop, Down), given the tile's content color. */
+    actions: (@Composable (Color) -> Unit)? = null,
 ) {
     var showMenu by remember { mutableStateOf(false) }
     ItemMenu(showMenu, { showMenu = false }, title, menu)
@@ -153,6 +178,7 @@ internal fun DashboardTile(
                 }
                 level?.let { LevelBar(it, content, Modifier.padding(top = 4.dp)) }
             }
+            actions?.invoke(content)
         }
         return
     }
@@ -200,6 +226,7 @@ internal fun DashboardTile(
                     }
                 }
                 level?.let { LevelBar(it, content, Modifier.padding(top = 8.dp)) }
+                actions?.let { Box(Modifier.padding(top = 8.dp)) { it(content) } }
             }
         } else {
             Column {
@@ -217,6 +244,41 @@ internal fun DashboardTile(
                     )
                 }
                 level?.let { LevelBar(it, content, Modifier.padding(top = 8.dp)) }
+                actions?.let { Box(Modifier.padding(top = 8.dp)) { it(content) } }
+            }
+        }
+    }
+}
+
+/** A cover's Up, Stop and Down on its tile: a full-width row, or small ones on a compact tile. */
+@Composable
+private fun CoverButtons(
+    buttons: List<Triple<String, ImageVector, String>>,
+    compact: Boolean,
+    tint: Color,
+    send: (String) -> Unit,
+) {
+    val haptics = LocalHapticFeedback.current
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp),
+        modifier = if (compact) Modifier else Modifier.fillMaxWidth(),
+    ) {
+        buttons.forEach { (id, glyph, label) ->
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier =
+                    (if (compact) Modifier.size(34.dp) else Modifier.weight(1f).height(32.dp))
+                        .clip(CircleShape)
+                        .background(tint.copy(alpha = 0.14f))
+                        .pressable(
+                            label = label,
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                send(id)
+                            },
+                        ),
+            ) {
+                Icon(glyph, label, tint = tint, modifier = Modifier.size(20.dp))
             }
         }
     }

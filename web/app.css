@@ -1788,3 +1788,23 @@ svg.icon.mdi { fill: currentColor; stroke: none; }
 .cover-preset { flex: 1; min-height: 2.5rem; border: 0; border-radius: 999px; background: transparent; color: var(--soft); font-weight: 600; transition: background .2s, color .2s; }
 .cover-preset:hover { background: var(--surface-top); color: var(--text); }
 .cover-preset:active { background: var(--accent); color: var(--ink); }
+/* A cover's Up, Stop and Down on its tile: a row along the bottom, or small ones on the right
+   of a compact tile. */
+.shortcut.is-cover { cursor: pointer; }
+.cover-actions { display: flex; gap: .35rem; align-self: stretch; }
+.cover-action {
+  display: grid; flex: 1; place-items: center; min-height: 2.5rem; border: 0; border-radius: 999px;
+  background: var(--surface-top); color: var(--soft); transition: background .2s, color .2s, transform .15s var(--ease-out);
+}
+.cover-action svg.icon { width: 1.25rem; height: 1.25rem; }
+.cover-action:hover { background: color-mix(in srgb, var(--accent) 22%, var(--surface-top)); color: var(--text); }
+.cover-action:active { transform: scale(.92); background: var(--accent); color: var(--ink); }
+:is(.shortcut.is-compact, .is-compact > .shortcut) .cover-actions { flex: none; align-self: center; gap: .25rem; }
+:is(.shortcut.is-compact, .is-compact > .shortcut) .cover-action { flex: none; width: 2.1rem; min-height: 2.1rem; }
+:is(.shortcut.is-compact, .is-compact > .shortcut).is-cover .state { display: none; }
+/* A large cover tile: its icon on top, then its name and the buttons at the bottom; a little
+   tighter so the row fits a regular tile's height. */
+.shortcut.is-cover:not(.is-compact):has(.cover-actions) { gap: .6rem; }
+.shortcut.is-cover:not(.is-compact):has(.cover-actions) .glyph { width: 2.5rem; height: 2.5rem; border-radius: .85rem; }
+.shortcut.is-cover:not(.is-compact):has(.cover-actions) > span:not(.glyph):not(.state):not(.spinner) { margin-top: auto; }
+.shortcut.is-cover:not(.is-compact) .cover-action { min-height: 2.25rem; }

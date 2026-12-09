@@ -98,6 +98,7 @@ import dev.pschmitt.alles.net.HomeSectionKind
 import dev.pschmitt.alles.net.OverviewCard
 import dev.pschmitt.alles.net.Profile
 import dev.pschmitt.alles.net.ProfileUpdate
+import dev.pschmitt.alles.net.Shortcut
 import dev.pschmitt.alles.net.Snapshot
 import dev.pschmitt.alles.net.Tile
 import dev.pschmitt.alles.net.TileSize
@@ -349,6 +350,13 @@ fun TodayScreen(
     val openControls: (String) -> Unit = { id ->
         controlTarget = id
     }
+    // A cover tile's Up, Stop and Down, sent like its sheet's buttons.
+    val coverControl: ((Shortcut, String) -> Unit)? =
+        if (canManageHome) {
+            { shortcut, control ->
+                shortcut.controlEntity?.let { onTileControl(shortcut.id, it, control, null) }
+            }
+        } else null
     var editing by rememberSaveable(username) { mutableStateOf(false) }
     // A tile menu's Edit: into edit mode, straight to that tile's Customize sheet.
     var styleOnEdit by remember(username) { mutableStateOf<String?>(null) }
@@ -692,6 +700,7 @@ fun TodayScreen(
                                     onShortcut,
                                     openControls,
                                     compact,
+                                    coverControl,
                                 )
                             else
                                 ShortcutTile(
@@ -1073,6 +1082,7 @@ fun TodayScreen(
                                             wide = false,
                                             onShortcut,
                                             openControls,
+                                            coverControl = coverControl,
                                         )
                                     }
                             },
@@ -1142,7 +1152,14 @@ fun TodayScreen(
                         val pinned = snapshot.shortcuts.firstOrNull { it.pinned }
                         if (pinned != null) {
                             item(key = "shortcut:${pinned.id}") {
-                                TodayShortcut(pinned, state, wide = true, onShortcut, openControls)
+                                TodayShortcut(
+                                    pinned,
+                                    state,
+                                    wide = true,
+                                    onShortcut,
+                                    openControls,
+                                    coverControl = coverControl,
+                                )
                             }
                         }
                         items(
@@ -1158,6 +1175,7 @@ fun TodayScreen(
                                             wide = false,
                                             onShortcut,
                                             openControls,
+                                            coverControl = coverControl,
                                         )
                                     }
                                 }
@@ -1287,17 +1305,21 @@ private fun TodayShortcut(
     onShortcut: (String) -> Unit,
     openControls: (String) -> Unit,
     compact: Boolean = false,
+    coverControl: ((dev.pschmitt.alles.net.Shortcut, String) -> Unit)? = null,
 ) {
     val run = { onShortcut(shortcut.id) }
+    // A cover with buttons on its tile: a tap on the rest of it opens its sheet.
+    val coverButtons = coverControl != null && shortcut.coverState() != null
     ShortcutTile(
         shortcut,
         queued = shortcut.id in state.pendingShortcutIds,
         wide = wide,
         menu =
             listOf(MenuEntry(shortcut.actionLabel, iconFor(shortcut.displayIcon), onClick = run)),
-        onClick = run,
+        onClick = if (coverButtons) ({ openControls(shortcut.id) }) else run,
         onLongClick = LocalCardMenu.current ?: { openControls(shortcut.id) },
         compact = compact,
+        coverControl = coverControl,
     )
 }
 
