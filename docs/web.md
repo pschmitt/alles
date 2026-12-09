@@ -108,8 +108,9 @@ choose **Done** when you are finished.
   Android home screen. The group tile shows its first four tiles' icons; tap
   it and its tiles open in a panel, where each works as on Home (tap to run,
   hold for its menu). Tap a group in edit mode (or the pencil in its panel)
-  to rename it, **Add tile** to it (new ones, or ones already on Home, which
-  move in), reorder or take tiles out (they go back onto Home after the
+  to rename it, **Add tile** to it (a new bookmark, page, Home Assistant or
+  sensor tile made right there, tiles not on Home yet, or ones already on
+  Home, which move in; the search field filters them by name), reorder or take tiles out (they go back onto Home after the
   group), **Customize** its color and size, or **Ungroup** it. Removing a
   group with its minus badge also puts its tiles back on Home.
 - **Sensor tiles** show one reading (temperature, power, a door, ...). Tap one

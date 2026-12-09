@@ -18,12 +18,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -44,12 +50,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.pschmitt.alles.net.HomeLayoutCard
 import dev.pschmitt.alles.ui.components.AppIcon
 import dev.pschmitt.alles.ui.components.CloseButton
 import dev.pschmitt.alles.ui.components.allesFieldColors
+import dev.pschmitt.alles.ui.components.iconFor
 import dev.pschmitt.alles.ui.theme.Alles
 import kotlinx.coroutines.delay
 
@@ -77,6 +85,13 @@ internal fun GroupEditorSheet(
     onCustomize: () -> Unit,
     onUngroup: () -> Unit,
     onDismiss: () -> Unit,
+    canCreate: Boolean = false,
+    hasTiles: Boolean = false,
+    onNewBookmark: () -> Unit = {},
+    onNewApp: () -> Unit = {},
+    onNewPage: () -> Unit = {},
+    onNewTile: () -> Unit = {},
+    onNewSensor: () -> Unit = {},
 ) {
     var name by remember(group.key) { mutableStateOf(group.title.orEmpty()) }
     fun commit() {
@@ -210,6 +225,59 @@ internal fun GroupEditorSheet(
     }
     if (picking) {
         GroupPickerSheet(
+            heading = "Add to ${name.trim().ifEmpty { "Group" }}",
+            create = {
+                if (canCreate) {
+                    val close = { picking = false }
+                    AddTileRow(
+                        Icons.AutoMirrored.Rounded.OpenInNew,
+                        Alles.Sky,
+                        "New bookmark",
+                        "A link to any web page",
+                    ) {
+                        close()
+                        onNewBookmark()
+                    }
+                    AddTileRow(
+                        Icons.Rounded.Apps,
+                        Alles.Sky,
+                        "New app",
+                        "Opens an app on this phone",
+                    ) {
+                        close()
+                        onNewApp()
+                    }
+                    AddTileRow(
+                        Icons.Rounded.Explore,
+                        Alles.Sky,
+                        "New page",
+                        "Opens a page of Alles",
+                    ) {
+                        close()
+                        onNewPage()
+                    }
+                    if (hasTiles) {
+                        AddTileRow(
+                            iconFor("si:homeassistant"),
+                            HomeAssistantBlue,
+                            "New Home Assistant tile",
+                            "A light, switch, scene or script",
+                        ) {
+                            close()
+                            onNewTile()
+                        }
+                        AddTileRow(
+                            Icons.Rounded.Thermostat,
+                            Alles.Sun,
+                            "New sensor tile",
+                            "A reading with its history",
+                        ) {
+                            close()
+                            onNewSensor()
+                        }
+                    }
+                }
+            },
             candidates = candidates,
             onHome = onHome,
             title = title,
@@ -228,6 +296,9 @@ internal fun GroupEditorSheet(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun GroupPickerSheet(
+    heading: String,
+    /** Rows that make a new tile straight into the group; hidden while searching. */
+    create: @Composable () -> Unit,
     candidates: List<HomeLayoutCard>,
     onHome: List<HomeLayoutCard>,
     title: (HomeLayoutCard) -> String,
@@ -246,14 +317,37 @@ private fun GroupPickerSheet(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Add tile",
+                    heading,
                     style = MaterialTheme.typography.headlineSmall,
                     color = Alles.Text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
                 CloseButton(onDismiss)
             }
             Spacer(Modifier.height(12.dp))
+            // A search over both lists: every word must match the tile's name or kind.
+            var query by remember { mutableStateOf("") }
+            OutlinedTextField(
+                query,
+                { query = it.take(80) },
+                placeholder = { Text("Search tiles") },
+                leadingIcon = { Icon(Icons.Rounded.Search, null, tint = Alles.Muted) },
+                singleLine = true,
+                keyboardOptions =
+                    KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
+                colors = allesFieldColors(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(8.dp))
+            val words = query.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+            val matches = { card: HomeLayoutCard ->
+                val text = "${title(card)} ${card.kindNote()}".lowercase()
+                words.all { it in text }
+            }
+            val shownCandidates = candidates.filter(matches)
+            val shownOnHome = onHome.filter(matches)
             Column(
                 Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -270,15 +364,24 @@ private fun GroupPickerSheet(
                         onPick(card)
                     }
                 }
-                candidates.forEach { row(it) }
-                if (onHome.isNotEmpty()) {
+                if (words.isEmpty()) create()
+                shownCandidates.forEach { row(it) }
+                if (shownOnHome.isNotEmpty()) {
                     Text(
                         "On Home",
                         style = MaterialTheme.typography.titleSmall,
                         color = Alles.Text,
                         modifier = Modifier.padding(top = 12.dp, bottom = 4.dp, start = 8.dp),
                     )
-                    onHome.forEach { row(it) }
+                    shownOnHome.forEach { row(it) }
+                }
+                if (shownCandidates.isEmpty() && shownOnHome.isEmpty()) {
+                    Text(
+                        if (words.isEmpty()) "Everything is in a group already."
+                        else "No matching tiles.",
+                        color = Alles.Muted,
+                        modifier = Modifier.padding(8.dp),
+                    )
                 }
             }
         }

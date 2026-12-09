@@ -2386,9 +2386,56 @@ function groupAddSheet(card, onChange) {
     const text = node("span");
     text.append(node("strong", homeCardTitle(member)), node("small", note));
     element.append(glyph, text, icon("plus"));
+    element.dataset.search = `${homeCardTitle(member)} ${note ?? ""}`.toLowerCase();
     element.onclick = () => { onClick(); dialog.close(); onChange(); };
     return element;
   };
+  // A search over both lists: every word must match the tile's name or kind.
+  const field = node("label", null, "composer-line search-line");
+  const search = node("input");
+  search.type = "search";
+  search.placeholder = "Search tiles";
+  search.setAttribute("aria-label", "Search tiles");
+  search.autocomplete = "off";
+  search.enterKeyHint = "search";
+  field.append(icon("search"), search);
+  const none = node("p", "No matching tiles.", "muted");
+  none.hidden = true;
+  search.addEventListener("input", () => {
+    const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+    let shown = 0;
+    for (const list of body.querySelectorAll(".home-add-list")) {
+      let inList = 0;
+      for (const entry of list.children) {
+        entry.hidden = !words.every(word => entry.dataset.search?.includes(word));
+        if (!entry.hidden) inList++;
+      }
+      list.hidden = !inList;
+      if (list.previousElementSibling?.tagName === "H3") list.previousElementSibling.hidden = !inList;
+      shown += inList;
+    }
+    none.hidden = shown > 0;
+  });
+  // New tiles go straight into the group, as + does for a section.
+  const addRow = (glyphIcon, slot, title, note, onClick) => {
+    const element = node("button", null, "home-add-row");
+    element.type = "button";
+    const glyph = node("span", null, "glyph");
+    glyph.dataset.slot = slot;
+    glyph.append(icon(glyphIcon));
+    const text = node("span");
+    text.append(node("strong", title), node("small", note));
+    element.append(glyph, text, icon("plus"));
+    element.dataset.search = `${title} ${note}`.toLowerCase();
+    element.onclick = onClick;
+    return element;
+  };
+  const create = node("div", null, "home-add-list home-add-create");
+  create.append(...homeCreateRows(card, addRow, () => dialog.close(), placed, entry => {
+    card.cards.push({...entry, visible: true});
+    onChange();
+  }, onChange));
+  if (create.children.length) body.append(create);
   const fresh = homeAvailableCards().filter(entry => !placed.has(homeCardKey(entry)));
   const onHome = edit.draft.flatMap(section => section.cards
     .filter(entry => entry.kind !== "group" && homeCardTitle(entry))
@@ -2409,11 +2456,16 @@ function groupAddSheet(card, onChange) {
     body.append(node("h3", "On Home"), list);
   }
   if (!fresh.length && !onHome.length) body.append(node("p", "Everything is in a group already.", "muted"));
+  else {
+    head.after(field);
+    body.append(none);
+  }
   dialog.append(body);
   dialog.addEventListener("close", () => dialog.remove(), {once: true});
   dialog.addEventListener("click", event => { if (event.target === dialog) dialog.close(); });
   document.body.append(dialog);
   dialog.showModal();
+  search.focus();
 }
 
 const onStates = new Set(["on", "open", "playing", "home", "unlocked", "heat", "cool", "auto"]);
@@ -3512,6 +3564,60 @@ function homeEditAddTile(section) {
   return add;
 }
 
+/** The rows that make a new bookmark, page, Home Assistant or sensor tile and place it in
+    `holder` (a section, or a group); `onPlaced` runs once it is there. */
+function homeCreateRows(holder, addRow, close, placed, place, onPlaced = () => {}) {
+  const edit = homeEdit;
+  const rows = [];
+  // New bookmarks and tiles need the server; placing existing ones works offline.
+  if (canWrite("home") && online()) {
+    const bookmark = addRow("external", "sky", "New bookmark", "A link to any web page", () => {
+      close();
+      editBookmark(null, {onSave: next => {
+        holder.cards.push({kind: "bookmark", id: next.id, visible: true});
+        return persistHome(edit, {bookmarks: [...(snapshot.bookmarks ?? []), next]}).then(result => { onPlaced(); return result; }, error => {
+          holder.cards = holder.cards.filter(card => card.id !== next.id || card.kind !== "bookmark");
+          throw error;
+        });
+      }});
+    });
+    bookmark.disabled = (snapshot.bookmarks?.length ?? 0) >= 100;
+    rows.push(bookmark);
+    // A tile that opens a page or dialog of Alles (Tasks, a chat, a TV item...).
+    const pageRow = addRow("mdi:compass-outline", "sky", "New page", "Opens a page of Alles", () => {
+      close();
+      editBookmark(null, {kind: "page", onSave: next => {
+        holder.cards.push({kind: "bookmark", id: next.id, visible: true});
+        return persistHome(edit, {bookmarks: [...(snapshot.bookmarks ?? []), next]}).then(result => { onPlaced(); return result; }, error => {
+          holder.cards = holder.cards.filter(card => card.id !== next.id || card.kind !== "bookmark");
+          throw error;
+        });
+      }});
+    });
+    pageRow.disabled = bookmark.disabled;
+    rows.push(pageRow);
+    if (snapshot.user.connectors.homeAssistant) {
+      const tile = addRow("si:homeassistant", "ha", "New Home Assistant tile", "A light, switch, scene or script", () => {
+        close();
+        editTile({user: edit.user, admin: snapshot.user.admin, onSave: next => {
+          holder.cards.push({kind: "shortcut", id: next.id, visible: true});
+          return persistHome(edit, {shortcuts: [...snapshot.shortcuts.map(bareTile), next]}).then(result => { onPlaced(); return result; }, error => {
+            holder.cards = holder.cards.filter(card => card.id !== next.id || card.kind !== "shortcut");
+            throw error;
+          });
+        }});
+      });
+      tile.disabled = snapshot.shortcuts.length >= 100;
+      rows.push(tile);
+      rows.push(addRow("thermometer", "sun", "New sensor tile", "A reading with its history", () => {
+        close();
+        sensorPicker(placed, id => place({kind: "sensor", id}));
+      }));
+    }
+  }
+  return rows;
+}
+
 /** What + offers: tiles not on Home yet, or a new bookmark or Home Assistant tile. */
 function homeAddSheet(section) {
   const edit = homeEdit;
@@ -3544,52 +3650,7 @@ function homeAddSheet(section) {
     return row;
   };
   const create = node("div", null, "home-add-list home-add-create");
-  // New bookmarks and tiles need the server; placing existing ones works offline.
-  if (canWrite("home") && online()) {
-    const bookmark = addRow("external", "sky", "New bookmark", "A link to any web page", () => {
-      dialog.close();
-      editBookmark(null, {onSave: next => {
-        section.cards.push({kind: "bookmark", id: next.id, visible: true});
-        return persistHome(edit, {bookmarks: [...(snapshot.bookmarks ?? []), next]}).catch(error => {
-          section.cards = section.cards.filter(card => card.id !== next.id || card.kind !== "bookmark");
-          throw error;
-        });
-      }});
-    });
-    bookmark.disabled = (snapshot.bookmarks?.length ?? 0) >= 100;
-    create.append(bookmark);
-    // A tile that opens a page or dialog of Alles (Tasks, a chat, a TV item...).
-    const pageRow = addRow("mdi:compass-outline", "sky", "New page", "Opens a page of Alles", () => {
-      dialog.close();
-      editBookmark(null, {kind: "page", onSave: next => {
-        section.cards.push({kind: "bookmark", id: next.id, visible: true});
-        return persistHome(edit, {bookmarks: [...(snapshot.bookmarks ?? []), next]}).catch(error => {
-          section.cards = section.cards.filter(card => card.id !== next.id || card.kind !== "bookmark");
-          throw error;
-        });
-      }});
-    });
-    pageRow.disabled = bookmark.disabled;
-    create.append(pageRow);
-    if (snapshot.user.connectors.homeAssistant) {
-      const tile = addRow("si:homeassistant", "ha", "New Home Assistant tile", "A light, switch, scene or script", () => {
-        dialog.close();
-        editTile({user: edit.user, admin: snapshot.user.admin, onSave: next => {
-          section.cards.push({kind: "shortcut", id: next.id, visible: true});
-          return persistHome(edit, {shortcuts: [...snapshot.shortcuts.map(bareTile), next]}).catch(error => {
-            section.cards = section.cards.filter(card => card.id !== next.id || card.kind !== "shortcut");
-            throw error;
-          });
-        }});
-      });
-      tile.disabled = snapshot.shortcuts.length >= 100;
-      create.append(tile);
-      create.append(addRow("thermometer", "sun", "New sensor tile", "A reading with its history", () => {
-        dialog.close();
-        sensorPicker(placed, id => place({kind: "sensor", id}));
-      }));
-    }
-  }
+  create.append(...homeCreateRows(section, addRow, () => dialog.close(), placed, place));
   // A group is only layout: it can be made offline too.
   if (canWrite("home")) {
     create.append(addRow("mdi:folder-outline", "surface", "New group", "A folder of tiles", () => {

@@ -1441,6 +1441,29 @@ internal fun HomeEditMode(
             onMove = { member, delta -> update { it.moveMember(key, member.key, delta) } },
             onAdd = { card -> update { it.moveIntoGroup(key, card) } },
             onCustomize = { styling = key },
+            canCreate = canWriteHome && online,
+            hasTiles = hasTiles,
+            // New tiles go straight into the group, as + does for a section.
+            onNewBookmark = {
+                groupEditing = null
+                editing = Editing.NewBookmark(key)
+            },
+            onNewApp = {
+                groupEditing = null
+                editing = Editing.NewBookmark(key, app = true)
+            },
+            onNewPage = {
+                groupEditing = null
+                editing = Editing.NewBookmark(key, page = true)
+            },
+            onNewTile = {
+                groupEditing = null
+                editing = Editing.NewTile(key)
+            },
+            onNewSensor = {
+                groupEditing = null
+                pickingSensor = key
+            },
             onUngroup = {
                 groupEditing = null
                 update { it.ungroup(key) }
@@ -1464,9 +1487,9 @@ internal fun HomeEditMode(
             exclude = placedSensors,
         ) { entity ->
             pickingSensor = null
-            updateSection(target) {
-                it.copy(cards = it.cards + HomeLayoutCard(HomeCardKind.Sensor, entity.entityId))
-            }
+            val sensor = HomeLayoutCard(HomeCardKind.Sensor, entity.entityId)
+            if (':' in target) update { it.moveIntoGroup(target, sensor) }
+            else updateSection(target) { it.copy(cards = it.cards + sensor) }
         }
     }
 
@@ -1482,8 +1505,12 @@ internal fun HomeEditMode(
         val previous = draft
         val entry = HistoryEntry(previous, current.bookmarks, current.shortcuts)
         record(entry)
-        place?.let { (sectionId, card) ->
-            draft = draft.map { if (it.id == sectionId) it.copy(cards = it.cards + card) else it }
+        // The target is a section's ID or, for a tile made from a group's picker, the
+        // group's key (`Group:group-…`; section IDs have no colon).
+        place?.let { (target, card) ->
+            draft =
+                if (':' in target) draft.moveIntoGroup(target, card)
+                else draft.map { if (it.id == target) it.copy(cards = it.cards + card) else it }
         }
         drop?.let { draft = withoutCard(draft, it) }
         scope.launch {
@@ -2463,7 +2490,7 @@ private fun AddTileSheet(
 }
 
 /** Home Assistant's own blue, for its logo. */
-private val HomeAssistantBlue = Color(0xFF18BCF2)
+internal val HomeAssistantBlue = Color(0xFF18BCF2)
 
 /** A row of the Add tile sheet: glyph, name and what it is, and a +. */
 @Composable
