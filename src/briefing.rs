@@ -75,7 +75,7 @@ pub fn classify(
     let local: Option<jiff::civil::DateTime> = if due.ends_with('Z') {
         due.parse::<jiff::Timestamp>()
             .ok()
-            .map(|ts| ts.to_zoned(tz.clone()).datetime())
+            .map(|ts| ts.to_zoned_datetime(tz.clone()).datetime())
     } else if due.len() > 10 {
         due.parse::<jiff::civil::DateTime>().ok()
     } else {
@@ -105,7 +105,7 @@ fn greeting(hour: i8, name: &str) -> String {
 }
 
 pub async fn build(state: &AppState, username: &str, tasks: &[Task]) -> Briefing {
-    let now = jiff::Zoned::now().with_time_zone(state.timezone.clone());
+    let now = jiff::ZonedDateTime::now().with_time_zone(state.timezone.clone());
     let today = now.date();
     let display_name = state
         .config
