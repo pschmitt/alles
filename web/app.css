@@ -397,14 +397,18 @@ a.tile:active { transform: scale(.98); }
 .chat-list { display: flex; flex-direction: column; gap: .5rem; min-height: 0; }
 .chat-list .button { justify-content: flex-start; }
 .conversations { flex: 1; min-height: 0; overflow-y: auto; list-style: none; margin: .5rem 0 0; padding: 0; scrollbar-width: thin; }
-.chat-list-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.chat-list-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: 0 .1rem 0 .8rem; }
+.chat-list-actions { display: flex; align-items: center; gap: .25rem; }
 .chat-list-head .page-title { margin: 0; font: 800 1.6rem/1.1 var(--display); letter-spacing: -.02em; }
-.chat-list-head .new-chat { color: var(--lime); background: var(--surface-high); }
-.conversations a { display: flex; align-items: baseline; gap: .75rem; padding: .6rem .8rem; border-radius: var(--radius-s); text-decoration: none; color: var(--soft); transition: background .2s, color .2s; }
+.chat-list-head .new-chat { color: var(--lime); }
+.chat-list-head .new-chat:hover { background: var(--surface-high); }
+.conversations { display: flex; flex-direction: column; gap: 2px; }
+.conversations a { position: relative; display: flex; flex-direction: column; gap: .2rem; padding: .6rem .8rem; border-radius: var(--radius-s); text-decoration: none; color: var(--soft); transition: background .2s, color .2s; }
 .conversations a:hover { background: var(--surface); color: var(--text); }
 .conversations a[aria-current="true"] { background: var(--surface-high); color: var(--text); }
-.conversations .conversation-title { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.conversations time { flex: none; font-size: .8rem; color: var(--muted); }
+.conversations a[aria-current="true"]::before { content: ""; position: absolute; left: 0; top: .65rem; bottom: .65rem; width: 3px; border-radius: 3px; background: var(--lime); }
+.conversations .conversation-title { font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.conversations time { font-size: .75rem; color: var(--muted); }
 /* The conversation is not framed: one slim header, then the messages. */
 .thread { position: relative; display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--outline); }
 .thread-head { display: flex; align-items: center; gap: .25rem; min-height: 3.25rem; padding: .25rem .5rem .25rem 1.25rem; }
@@ -830,7 +834,7 @@ button.task-body:hover .task-content { color: var(--lime); }
 .has-menu { -webkit-touch-callout: none; }
 .shortcut.has-menu, .chip-button.has-menu, .person.has-menu { user-select: none; -webkit-user-select: none; }
 .archived { margin-top: .5rem; }
-.archived summary { cursor: pointer; padding: .5rem .9rem; color: var(--muted); font-size: .85rem; font-weight: 600; border-radius: var(--radius-s); }
+.archived summary { cursor: pointer; padding: .5rem .8rem; color: var(--muted); font-size: .85rem; font-weight: 600; border-radius: var(--radius-s); }
 .archived summary:hover { color: var(--text); background: var(--surface); }
 .archived .conversations { margin-top: .25rem; }
 

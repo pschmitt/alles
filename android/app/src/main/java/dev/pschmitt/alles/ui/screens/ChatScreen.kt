@@ -26,10 +26,12 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -829,36 +831,47 @@ private fun ConversationsSheet(
                 items(conversations, key = { it.id }) { conversation ->
                     var menu by remember { mutableStateOf(false) }
                     ItemMenu(menu, { menu = false }, conversation.title, menuFor(conversation))
+                    val selected = conversation.id == current
+                    // The title over up to two lines, its date below; the open one gets
+                    // a lime bar on the left, as on the web.
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
                         modifier =
                             Modifier.fillMaxWidth()
+                                .padding(vertical = 1.dp)
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(
-                                    if (conversation.id == current) Alles.SurfaceHigh
-                                    else Color.Transparent
-                                )
+                                .background(if (selected) Alles.SurfaceHigh else Color.Transparent)
                                 .pressable(
                                     onClick = { onOpen(conversation.id) },
                                     label = conversation.title,
                                     onLongClick = { menu = true },
                                 )
-                                .padding(horizontal = 10.dp, vertical = 11.dp),
+                                .height(IntrinsicSize.Min)
                     ) {
-                        Text(
-                            conversation.title,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = Alles.Text,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
+                        Box(
+                            Modifier.padding(vertical = 10.dp)
+                                .width(3.dp)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(if (selected) Alles.Lime else Color.Transparent)
                         )
-                        Spacer(Modifier.width(12.dp))
-                        Text(
-                            shortDate(conversation.updatedAt),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Alles.Muted,
-                        )
+                        Column(
+                            Modifier.weight(1f)
+                                .padding(start = 7.dp, end = 10.dp, top = 9.dp, bottom = 9.dp)
+                        ) {
+                            Text(
+                                conversation.title,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = if (selected) Alles.Text else Alles.TextSoft,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                shortDate(conversation.updatedAt),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Alles.Muted,
+                                modifier = Modifier.padding(top = 2.dp),
+                            )
+                        }
                     }
                 }
                 if (conversations.isEmpty()) {

@@ -4693,6 +4693,22 @@ async function renderChat() {
   const data = await loadChat();
   if (data) drawChat(data);
 }
+/** One row of the chat list: the title over up to two lines, its date below. */
+function conversationEntry(item, active) {
+  const entry = node("li");
+  const link = node("a");
+  link.href = `/chat/${item.id}`;
+  link.dataset.route = "";
+  if (item.id === active) link.setAttribute("aria-current", "true");
+  const title = item.title || "Untitled";
+  const time = node("time", shortDate(item.updatedAt));
+  if (item.updatedAt) time.dateTime = new Date(item.updatedAt).toISOString();
+  link.title = title;
+  link.append(node("span", title, "conversation-title"), time);
+  attachMenu(link, () => chatMenu(item), title);
+  entry.append(link);
+  return entry;
+}
 function drawChat({active, conversations, items}) {
   chatThumbnailObserver?.disconnect();
   chatThumbnailObserver = new IntersectionObserver(entries => {
@@ -4719,21 +4735,13 @@ function drawChat({active, conversations, items}) {
     setRoute("/chat");
     return renderChat();
   };
-  listHead.append(node("h1", "Chats", "page-title"), iconButton("edit", "New chat", newChat, "icon-button new-chat"),
+  const listActions = node("div", null, "chat-list-actions");
+  listActions.append(iconButton("edit", "New chat", newChat, "icon-button new-chat"),
     iconButton("collapse", "Hide chats", () => setChatList(panel, true), "icon-button chat-list-toggle"));
+  listHead.append(node("h1", "Chats", "page-title"), listActions);
   sidebar.append(listHead);
   const list = node("ul", null, "conversations");
-  for (const item of conversations) {
-    const entry = node("li");
-    const link = node("a");
-    link.href = `/chat/${item.id}`;
-    link.dataset.route = "";
-    if (item.id === active) link.setAttribute("aria-current", "true");
-    link.append(node("span", item.title || "Untitled", "conversation-title"), node("time", shortDate(item.updatedAt)));
-    attachMenu(link, () => chatMenu(item), item.title || "Untitled");
-    entry.append(link);
-    list.append(entry);
-  }
+  for (const item of conversations) list.append(conversationEntry(item, active));
   if (!conversations.length) list.append(node("li", "No conversations yet.", "muted"));
   // Archived conversations, folded away below the list.
   const archived = node("details", null, "archived");
@@ -4743,16 +4751,7 @@ function drawChat({active, conversations, items}) {
     archived.dataset.loaded = "1";
     void json("/chat/conversations?archived=true").then(items => {
       const inner = node("ul", null, "conversations");
-      for (const item of items) {
-        const entry = node("li");
-        const link = node("a");
-        link.href = `/chat/${item.id}`;
-        link.dataset.route = "";
-        link.append(node("span", item.title || "Untitled", "conversation-title"), node("time", shortDate(item.updatedAt)));
-        attachMenu(link, () => chatMenu(item), item.title || "Untitled");
-        entry.append(link);
-        inner.append(entry);
-      }
+      for (const item of items) inner.append(conversationEntry(item, active));
       if (!items.length) inner.append(node("li", "Nothing archived.", "muted"));
       archived.append(inner);
     }).catch(error => archived.append(node("p", error.message, "muted")));
