@@ -79,9 +79,9 @@ when the network returns.
   and resume, and keeps them in app storage for offline playback.
   [TV](docs/tv.md)
 - **Files**: your own Nextcloud files in a tab of their own. Browse with
-  thumbnails, open, download or share, upload (drop files on the web), create
-  folders, rename and delete to the trash bin. Every user signs in with their
-  own Nextcloud account. [Files](docs/files.md)
+  thumbnails, search all subfolders, open, download or share, upload (drop
+  files on the web), create folders, rename and delete to the trash bin. Every
+  user signs in with their own Nextcloud account. [Files](docs/files.md)
 - **Private Stash library**. Search, preview, play, and download scenes in a separate tab.
   Manage Whisparr transfers, arrange the sections, and use optional Android biometric locks. [Stash](docs/stash.md)
 - **Tabs and access**: an admin decides per user which tabs they get and

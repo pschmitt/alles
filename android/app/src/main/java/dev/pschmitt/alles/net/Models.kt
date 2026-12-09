@@ -56,6 +56,14 @@ data class FileListing(
     val entries: List<FileEntry> = emptyList(),
 )
 
+/** Matches under a folder, recently changed ones first. */
+@Serializable
+data class FileSearchResults(
+    val path: String,
+    val entries: List<FileEntry> = emptyList(),
+    val truncated: Boolean = false,
+)
+
 @Serializable
 data class StashScene(
     val id: String,

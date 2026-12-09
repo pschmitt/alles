@@ -6035,6 +6035,7 @@ function filesPath() {
 }
 const filesRoute = path => `/files${path.split("/").filter(Boolean).map(part => `/${encodeURIComponent(part)}`).join("")}`;
 const filesJoin = (folder, name) => `${folder.replace(/\/$/, "")}/${name}`;
+const filesParent = path => path.split("/").slice(0, -1).join("/") || "/";
 const fileQuery = path => `path=${encodeURIComponent(path)}`;
 // Listings by folder, so going back shows the folder at once while it refreshes.
 const filesCache = new Map();
@@ -6188,17 +6189,23 @@ function fileMenu(entry, folder) {
     {label: "Rename", icon: "edit", disabled: !writable, run: async () => {
       const name = await fileNameDialog(`Rename ${entry.dir ? "folder" : "file"}`, entry.name, "Rename");
       if (!name || name === entry.name) return;
-      await api("/files/move", {method: "POST", body: {from: entry.path, to: filesJoin(folder, name)}});
+      await api("/files/move", {method: "POST", body: {from: entry.path, to: filesJoin(filesParent(entry.path), name)}});
       toast("Renamed");
-      await loadFiles(folder);
+      await refreshFiles(folder);
     }},
     {label: "Delete", icon: "trash", disabled: !writable, run: async () => {
       if (!await confirmDialog(`Delete ${entry.name}?`, "It goes to your Nextcloud trash bin, where you can restore it.", "Delete")) return;
       await api(`/files?${fileQuery(entry.path)}`, {method: "DELETE"});
       toast("Moved to the trash bin");
-      await loadFiles(folder);
+      await refreshFiles(folder);
     }},
   ];
+}
+
+/** Reloads the folder, and the search results when a search is showing. */
+async function refreshFiles(folder) {
+  await loadFiles(folder);
+  await $("#view .files-view")?.search?.();
 }
 
 function goFiles(path) {
@@ -6254,14 +6261,24 @@ function renderFiles(content) {
     crumbs.append(link);
   });
 
-  const filter = node("input", null, "files-filter");
+  // Searches this folder and every folder under it: matches in this folder show at once,
+  // the rest once Nextcloud answers.
+  const field = node("label", null, "composer-line search-line files-search");
+  const filter = node("input");
   filter.type = "search";
-  filter.placeholder = "Filter this folder";
-  filter.setAttribute("aria-label", "Filter this folder");
+  filter.placeholder = `Search ${parts.length ? parts.at(-1) : "your files"}`;
+  filter.setAttribute("aria-label", filter.placeholder);
+  filter.autocomplete = "off";
+  filter.enterKeyHint = "search";
+  field.append(icon("search"), filter);
   const list = node("div", null, "files-list");
   list.setAttribute("role", "list");
   const status = node("div");
-  panel.append(head, crumbs, filter, status, list);
+  panel.append(head, crumbs, field, status, list);
+  // The search's words, and its results from all subfolders once they are in.
+  let found = null;
+  let searching = null;
+  const words = () => filter.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
   content.append(panel);
 
   panel.draw = listing => {
@@ -6269,10 +6286,15 @@ function renderFiles(content) {
     upload.hidden = folder.hidden = !writable;
     title.textContent = parts.length ? parts.at(-1) : "Files";
     status.replaceChildren();
-    const words = filter.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const shown = listing.entries.filter(entry => words.every(word => entry.name.toLowerCase().includes(word)));
-    if (!listing.entries.length) status.append(empty("folder", "This folder is empty.", writable ? "Upload files or drop them here." : null));
-    else if (!shown.length) status.append(empty("search", "Nothing matches.", "Try other words."));
+    const query = words();
+    const local = listing.entries.filter(entry => query.every(word => entry.name.toLowerCase().includes(word)));
+    const deep = query.length && found?.query === query.join(" ") ? found.entries : null;
+    // This folder's matches first, then those further down.
+    const shown = deep ? [...local, ...deep.filter(entry => filesParent(entry.path) !== path)] : local;
+    if (!listing.entries.length && !query.length) status.append(empty("folder", "This folder is empty.", writable ? "Upload files or drop them here." : null));
+    else if (query.length && searching) status.append(node("p", "Searching subfolders…", "muted files-searching"));
+    else if (query.length && !shown.length) status.append(empty("search", "Nothing matches.", deep ? "Not in this folder or any folder under it." : "Try other words."));
+    else if (deep && found.truncated) status.append(node("p", `Showing the ${deep.length} most recently changed matches. Add words to narrow it down.`, "muted files-searching"));
     list.replaceChildren(...shown.map(entry => {
       const row = node(entry.dir ? "a" : "button", null, "files-row");
       row.setAttribute("role", "listitem");
@@ -6287,7 +6309,9 @@ function renderFiles(content) {
       glyph.append(icon(fileIcon(entry)));
       if (entry.preview && entry.fileId) watchPreview(glyph, entry);
       const text = node("span", null, "files-text");
-      const meta = [entry.dir ? null : bytes(entry.size), entry.modified ? shortDate(entry.modified) : null].filter(Boolean).join(" · ");
+      // A match from a subfolder says where it is.
+      const place = filesParent(entry.path) === path ? null : filesParent(entry.path).slice(path.length).replace(/^\//, "") || null;
+      const meta = [place, entry.dir ? null : bytes(entry.size), entry.modified ? shortDate(entry.modified) : null].filter(Boolean).join(" · ");
       text.append(node("strong", entry.name), node("small", meta || (entry.dir ? "Folder" : "")));
       if (entry.favorite) text.querySelector("strong").append(icon("mdi:star"));
       const more = iconButton("more", `More for ${entry.name}`, event => {
@@ -6301,7 +6325,38 @@ function renderFiles(content) {
       return row;
     }));
   };
-  filter.oninput = () => { const listing = filesCache.get(path); if (listing) panel.draw(listing); };
+  const redraw = () => { const listing = filesCache.get(path); if (listing) panel.draw(listing); };
+  let timer;
+  panel.search = async () => {
+    const query = words();
+    if (!query.length || query.some(word => word.length < 2) || !online()) {
+      searching = null;
+      redraw();
+      return;
+    }
+    const key = query.join(" ");
+    const request = searching = {key};
+    redraw();
+    try {
+      const results = await json(`/files/search?${fileQuery(path)}&q=${encodeURIComponent(key)}`);
+      if (searching !== request) return;
+      found = {query: key, entries: results.entries, truncated: results.truncated};
+    } catch (error) {
+      if (searching !== request) return;
+      toast(error.message || "Couldn't search your files.", "error", [], {key: "files"});
+    }
+    searching = null;
+    if (panel.isConnected) redraw();
+  };
+  filter.oninput = () => {
+    clearTimeout(timer);
+    const query = words();
+    // Shows "Searching…" rather than "Nothing matches" until the answer is in.
+    searching = query.length && query.every(word => word.length >= 2) && online() ? {key: null} : null;
+    redraw();
+    timer = setTimeout(() => void panel.search(), 300);
+  };
+  filter.onkeydown = event => { if (event.key === "Escape" && filter.value) { event.stopPropagation(); filter.value = ""; filter.oninput(); } };
 
   // Drop files anywhere on the tab to upload them here.
   panel.addEventListener("dragover", event => {

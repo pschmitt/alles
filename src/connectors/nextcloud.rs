@@ -22,6 +22,9 @@ const PROPFIND: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
   </d:prop>
 </d:propfind>"#;
 
+/// The most search results returned at once.
+pub const SEARCH_LIMIT: usize = 200;
+
 pub struct Nextcloud {
     /// The server's base URL, ending in `/`.
     url: url::Url,
@@ -65,6 +68,16 @@ pub struct Listing {
     pub path: String,
     pub writable: bool,
     pub entries: Vec<Entry>,
+}
+
+/// Search results under a folder.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchResults {
+    pub path: String,
+    pub entries: Vec<Entry>,
+    /// More matched than [`SEARCH_LIMIT`].
+    pub truncated: bool,
 }
 
 /// What Nextcloud said no to, in words the app can show.
@@ -183,6 +196,43 @@ impl Nextcloud {
         })
     }
 
+    /// Files and folders under `folder`, at any depth, whose name contains
+    /// every one of `words` (ignoring case); recently changed ones first.
+    pub async fn search(
+        &self,
+        login: &Login,
+        folder: &str,
+        words: &[String],
+    ) -> anyhow::Result<SearchResults> {
+        let response = self
+            .client
+            .request(
+                Method::from_bytes(b"SEARCH").expect("valid method"),
+                self.url
+                    .join("remote.php/dav/")
+                    .expect("fixed relative route"),
+            )
+            .basic_auth(&login.user, Some(&login.password))
+            .header(reqwest::header::CONTENT_TYPE, "text/xml; charset=utf-8")
+            .body(search_request(&login.user, folder, words, SEARCH_LIMIT + 1))
+            .timeout(Duration::from_secs(30))
+            .send()
+            .await
+            .map_err(|e| e.without_url())?;
+        let response = checked(response)?;
+        let body = response.text().await.map_err(|e| e.without_url())?;
+        let root = self.dav(login, "/");
+        let mut entries = parse_multistatus(&body, root.path())?;
+        entries.retain(|entry| entry.path != folder);
+        let truncated = entries.len() > SEARCH_LIMIT;
+        entries.truncate(SEARCH_LIMIT);
+        Ok(SearchResults {
+            path: folder.to_owned(),
+            entries,
+            truncated,
+        })
+    }
+
     /// The file's content, passing a `Range` through.
     pub async fn download(
         &self,
@@ -296,6 +346,56 @@ fn checked(response: reqwest::Response) -> anyhow::Result<reqwest::Response> {
         StatusCode::UNAUTHORIZED => anyhow!("Nextcloud refused the user's app password"),
         _ => anyhow!("Nextcloud answered {status}"),
     })
+}
+
+/// A WebDAV SEARCH (RFC 5323) for names containing every word, as Nextcloud
+/// understands it: the scope is the unencoded path of the folder.
+fn search_request(user: &str, folder: &str, words: &[String], limit: usize) -> String {
+    let likes: String = words
+        .iter()
+        .map(|word| {
+            format!(
+                "<d:like><d:prop><d:displayname/></d:prop><d:literal>%{}%</d:literal></d:like>",
+                escape_xml(word)
+            )
+        })
+        .collect();
+    let condition = if words.len() > 1 {
+        format!("<d:and>{likes}</d:and>")
+    } else {
+        likes
+    };
+    let scope = escape_xml(&format!("/files/{user}{}", folder.trim_end_matches('/')));
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<d:searchrequest xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns">
+ <d:basicsearch>
+  <d:select><d:prop>
+   <d:getlastmodified/><d:getcontentlength/><d:getcontenttype/><d:resourcetype/>
+   <oc:fileid/><oc:size/><oc:favorite/><oc:permissions/><nc:has-preview/>
+  </d:prop></d:select>
+  <d:from><d:scope><d:href>{scope}</d:href><d:depth>infinity</d:depth></d:scope></d:from>
+  <d:where>{condition}</d:where>
+  <d:orderby><d:order><d:prop><d:getlastmodified/></d:prop><d:descending/></d:order></d:orderby>
+  <d:limit><d:nresults>{limit}</d:nresults></d:limit>
+ </d:basicsearch>
+</d:searchrequest>"#
+    )
+}
+
+fn escape_xml(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => escaped.push_str("&amp;"),
+            '<' => escaped.push_str("&lt;"),
+            '>' => escaped.push_str("&gt;"),
+            '"' => escaped.push_str("&quot;"),
+            '\'' => escaped.push_str("&apos;"),
+            c => escaped.push(c),
+        }
+    }
+    escaped
 }
 
 /// The entries of a PROPFIND answer; `root` is the encoded URL path of the
@@ -414,6 +514,24 @@ mod tests {
    <oc:permissions>RGDNVCK</oc:permissions></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>
  </d:response>
 </d:multistatus>"#;
+
+    #[test]
+    fn builds_search_requests() {
+        let body = search_request(
+            "anna b",
+            "/Tax & Bills/",
+            &["inv<".into(), "2026".into()],
+            201,
+        );
+        assert!(body.contains("<d:href>/files/anna b/Tax &amp; Bills</d:href>"));
+        assert!(body.contains("<d:and><d:like>"));
+        assert!(body.contains("<d:literal>%inv&lt;%</d:literal>"));
+        assert!(body.contains("<d:nresults>201</d:nresults>"));
+        let single = search_request("anna", "/", &["x".into()], 5);
+        assert!(single.contains("<d:href>/files/anna</d:href>"));
+        assert!(!single.contains("<d:and>"));
+        roxmltree::Document::parse(&body).unwrap();
+    }
 
     #[test]
     fn parses_listings() {

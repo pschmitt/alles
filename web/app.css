@@ -1826,7 +1826,8 @@ svg.icon.mdi { fill: currentColor; stroke: none; }
 a.files-crumb:hover { color: var(--text); text-decoration: underline; }
 .files-crumb[aria-current] { color: var(--text); font-weight: 600; }
 .files-crumb-separator { color: var(--faint); }
-.files-filter { width: 100%; margin-bottom: 1rem; }
+.files-search { margin-bottom: 1rem; }
+.files-searching { margin: -.25rem 0 .75rem; font-size: .875rem; }
 .files-list { display: grid; gap: .35rem; }
 .files-row { display: flex; align-items: center; gap: .85rem; width: 100%; min-height: 3.5rem; padding: .45rem .5rem .45rem .55rem; border: 0; border-radius: var(--radius-m); background: var(--surface); color: var(--text); text-align: left; text-decoration: none; font: inherit; cursor: pointer; transition: background .15s; }
 .files-row:hover, .files-row:focus-visible { background: var(--surface-high); }

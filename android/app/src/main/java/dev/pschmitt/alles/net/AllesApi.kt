@@ -240,6 +240,12 @@ class AllesApi(private val session: SessionStore) {
 
     suspend fun files(path: String): FileListing = get("/api/v1/files?${pathQuery(path)}")
 
+    /** Names containing every word of [query], in [path] and every folder under it. */
+    suspend fun searchFiles(path: String, query: String): FileSearchResults =
+        get(
+            "/api/v1/files/search?${pathQuery(path)}&q=${java.net.URLEncoder.encode(query, "UTF-8")}"
+        )
+
     /** The file into [target]; returns its type. */
     suspend fun downloadFile(path: String, target: File): String =
         streamingExecute(

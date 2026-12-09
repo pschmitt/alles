@@ -29,6 +29,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
@@ -42,6 +44,7 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Upload
@@ -59,6 +62,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -76,6 +80,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -85,6 +90,7 @@ import dev.pschmitt.alles.net.AllesApi
 import dev.pschmitt.alles.net.ApiException
 import dev.pschmitt.alles.net.FileEntry
 import dev.pschmitt.alles.net.FileListing
+import dev.pschmitt.alles.net.FileSearchResults
 import dev.pschmitt.alles.ui.components.allesFieldColors
 import dev.pschmitt.alles.ui.components.pressable
 import dev.pschmitt.alles.ui.theme.Alles
@@ -97,6 +103,7 @@ import java.time.format.DateTimeFormatter
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -127,6 +134,10 @@ fun FilesScreen(
     var replacing by remember { mutableStateOf<Pair<String, CompletableDeferred<Boolean>>?>(null) }
     var busy by remember { mutableStateOf<String?>(null) }
     val listing = listings[path]
+    // Matches from this folder and every folder under it, for the search's words.
+    var found by remember(path) { mutableStateOf<Pair<String, FileSearchResults>?>(null) }
+    var searching by remember { mutableStateOf(false) }
+    var searchRevision by remember { mutableIntStateOf(0) }
 
     suspend fun load(target: String = path) {
         loading = true
@@ -162,6 +173,26 @@ fun FilesScreen(
     }
 
     LaunchedEffect(path, online) { if (online) load(path) }
+    val query = filter.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    val searchKey = query.joinToString(" ")
+    val searchable = query.isNotEmpty() && query.all { it.length >= 2 } && online
+    LaunchedEffect(path, searchKey, searchable, searchRevision) {
+        if (!searchable) {
+            searching = false
+            return@LaunchedEffect
+        }
+        searching = true
+        delay(300)
+        try {
+            found = searchKey to api.searchFiles(path, searchKey)
+        } catch (failure: ApiException) {
+            onMessage(failure.readable)
+        } catch (failure: IOException) {
+            onMessage(failure.message ?: "Couldn't search your files.")
+        }
+        // Not in a finally: a newer search that cancels this one keeps the flag.
+        searching = false
+    }
     BackHandler(enabled = path != "/") { path = parentOf(path) }
 
     val picker =
@@ -191,11 +222,14 @@ fun FilesScreen(
         }
 
     val writable = write && online && listing?.writable != false
-    val words = filter.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
-    val shown =
+    val local =
         listing?.entries.orEmpty().filter { entry ->
-            words.all { entry.name.lowercase().contains(it) }
+            query.all { entry.name.lowercase().contains(it) }
         }
+    val deep = found?.takeIf { query.isNotEmpty() && it.first == searchKey }?.second
+    // This folder's matches first, then those further down.
+    val shown =
+        if (deep == null) local else local + deep.entries.filter { parentOf(it.path) != path }
     val parts = path.split('/').filter { it.isNotEmpty() }
 
     LazyColumn(
@@ -264,11 +298,16 @@ fun FilesScreen(
         }
         if (listing != null && listing.entries.isNotEmpty()) {
             item {
+                // Searches this folder and every folder under it.
                 OutlinedTextField(
                     filter,
                     { filter = it.take(100) },
-                    label = { Text("Filter this folder") },
+                    placeholder = { Text("Search ${parts.lastOrNull() ?: "your files"}") },
+                    leadingIcon = { Icon(Icons.Rounded.Search, null, tint = Alles.Muted) },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = {}),
+                    shape = RoundedCornerShape(50),
                     colors = allesFieldColors(),
                     modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
                 )
@@ -280,13 +319,36 @@ fun FilesScreen(
             listing == null && error != null ->
                 item { Text("Couldn't load your files. $error", color = Alles.Muted) }
             listing == null -> {}
-            listing.entries.isEmpty() -> item { Text("This folder is empty.", color = Alles.Muted) }
-            shown.isEmpty() -> item { Text("Nothing matches.", color = Alles.Muted) }
+            listing.entries.isEmpty() && query.isEmpty() ->
+                item { Text("This folder is empty.", color = Alles.Muted) }
+            query.isNotEmpty() && searching ->
+                item { Text("Searching subfolders…", color = Alles.Muted) }
+            shown.isEmpty() ->
+                item {
+                    Text(
+                        if (deep != null)
+                            "Nothing matches, not in this folder or any folder under it."
+                        else "Nothing matches.",
+                        color = Alles.Muted,
+                    )
+                }
+            deep?.truncated == true ->
+                item {
+                    Text(
+                        "Showing the ${deep.entries.size} most recently changed matches. Add words to narrow it down.",
+                        color = Alles.Muted,
+                    )
+                }
         }
         items(shown, key = { it.path }) { entry ->
+            val parent = parentOf(entry.path)
             FileRow(
                 entry = entry,
                 api = api,
+                // A match from a subfolder says where it is.
+                place =
+                    if (parent == path) null
+                    else parent.removePrefix(path).trimStart('/').ifEmpty { null },
                 writable = write && online && entry.writable,
                 onOpen = {
                     if (entry.dir) path = entry.path
@@ -322,9 +384,10 @@ fun FilesScreen(
                 }
             } else if (name != entry.name) {
                 act("Renaming…") {
-                    api.moveFile(entry.path, join(folder, name))
+                    api.moveFile(entry.path, join(parentOf(entry.path), name))
                     onMessage("Renamed")
                     load(folder)
+                    searchRevision += 1
                 }
             }
         }
@@ -343,6 +406,7 @@ fun FilesScreen(
                             api.deleteFile(entry.path)
                             onMessage("Moved to the trash bin")
                             load(folder)
+                            searchRevision += 1
                         }
                     }
                 ) {
@@ -378,6 +442,7 @@ private data class Naming(val entry: FileEntry?, val name: String)
 private fun FileRow(
     entry: FileEntry,
     api: AllesApi,
+    place: String?,
     writable: Boolean,
     onOpen: () -> Unit,
     onShare: () -> Unit,
@@ -414,6 +479,7 @@ private fun FileRow(
             }
             val meta =
                 listOfNotNull(
+                        place,
                         if (entry.dir) null else formatBytes(entry.size),
                         entry.modified?.let(::shortDate),
                     )

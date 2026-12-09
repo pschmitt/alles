@@ -11,7 +11,7 @@ use serde::Deserialize;
 
 use crate::access::{Access, Tab};
 use crate::auth::CurrentUser;
-use crate::connectors::nextcloud::{Listing, Login, Nextcloud, Refused};
+use crate::connectors::nextcloud::{Listing, Login, Nextcloud, Refused, SearchResults};
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 
@@ -26,6 +26,7 @@ pub fn routes() -> Router<AppState> {
                 .put(upload)
                 .layer(axum::extract::DefaultBodyLimit::disable()),
         )
+        .route("/files/search", get(search))
         .route("/files/preview", get(preview))
         .route("/files/folder", post(create_folder))
         .route("/files/move", post(rename))
@@ -121,6 +122,46 @@ async fn list(
     let (nextcloud, login) = authorized(&state, &user, Access::Read).await?;
     let path = clean(&query.path)?;
     Ok(Json(nextcloud.list(login, &path).await.map_err(failed)?))
+}
+
+#[derive(Deserialize)]
+struct SearchQuery {
+    #[serde(default = "root")]
+    path: String,
+    q: String,
+}
+
+/// The words of a search: at least one, none shorter than two characters.
+fn search_words(query: &str) -> ApiResult<Vec<String>> {
+    let words: Vec<String> = query
+        .split_whitespace()
+        .take(8)
+        .map(|word| word.chars().take(100).collect())
+        .collect();
+    if words.is_empty() || words.iter().any(|word: &String| word.chars().count() < 2) {
+        return Err(ApiError::BadRequest(
+            "Search for words of two or more letters.".into(),
+        ));
+    }
+    Ok(words)
+}
+
+/// `GET /api/v1/files/search?path=/Photos&q=beach`: matching names in the
+/// folder and everything under it.
+async fn search(
+    State(state): State<AppState>,
+    user: CurrentUser,
+    Query(query): Query<SearchQuery>,
+) -> ApiResult<Json<SearchResults>> {
+    let (nextcloud, login) = authorized(&state, &user, Access::Read).await?;
+    let path = clean(&query.path)?;
+    let words = search_words(&query.q)?;
+    Ok(Json(
+        nextcloud
+            .search(login, &path, &words)
+            .await
+            .map_err(failed)?,
+    ))
 }
 
 #[derive(Deserialize)]
@@ -336,6 +377,13 @@ async fn remove(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn splits_search_words() {
+        assert_eq!(search_words("  beach  2026 ").unwrap(), ["beach", "2026"]);
+        assert!(search_words("   ").is_err());
+        assert!(search_words("a beach").is_err());
+    }
 
     #[test]
     fn cleans_paths() {

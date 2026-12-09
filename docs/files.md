@@ -5,9 +5,15 @@ person signs in to Nextcloud with their own account, so each sees only their
 files, and Nextcloud records every change under their name.
 
 - **Browse**: tap a folder to open it, or tap a part of the path above the list
-  to go back up. On Android, Back also goes up one folder. **Filter this folder**
-  narrows the list as you type. Nextcloud's thumbnails show for photos and
-  other files it can preview, and a star marks your favorites.
+  to go back up. On Android, Back also goes up one folder. Nextcloud's
+  thumbnails show for photos and other files it can preview, and a star marks
+  your favorites.
+- **Search**: the search box finds names in the folder you are in and in every
+  folder under it; search at the top to search all your files. Matches in the
+  current folder show as you type, those further down a moment later, with
+  their folder next to the size. Every word must appear in the name, in any
+  case, and each word needs two or more letters. Nextcloud returns at most 200
+  matches, the most recently changed first.
 - **Open**: on the web, a file opens in a preview with a **Download** button.
   On Android, a file opens in the app that handles its type. **Share** sends it
   to another app.
