@@ -485,10 +485,10 @@ impl Pusher {
         ) else {
             return Delivery::Gone;
         };
-        if auth.len() != 16 {
+        let Ok(auth) = Auth::try_from(auth) else {
             return Delivery::Gone;
-        }
-        let Ok(request) = WebPushBuilder::new(uri, ua_public, Auth::clone_from_slice(auth))
+        };
+        let Ok(request) = WebPushBuilder::new(uri, ua_public, auth)
             .with_valid_duration(ttl)
             .build(body.to_vec())
         else {
