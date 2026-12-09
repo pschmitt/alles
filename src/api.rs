@@ -79,6 +79,7 @@ pub fn router(state: AppState) -> Router {
         .merge(crate::tv::stream_routes())
         .layer(TraceLayer::new_for_http())
         .nest("/api/v1", crate::stash::routes())
+        .nest("/api/v1", crate::files::routes())
         .merge(crate::stash::stream_routes())
         .with_state(state)
 }

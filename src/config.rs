@@ -2,7 +2,7 @@
 //! credential is a `*_file` path (systemd credentials, SOPS secrets).
 //!
 //! Connectors are named credential sets (`[home_assistant.<name>]`,
-//! `[todoist.<name>]`, `[hermes.<name>]`, `[media.<name>]`). Each user maps to the sets they
+//! `[todoist.<name>]`, `[hermes.<name>]`, `[media.<name>]`, `[nextcloud.<name>]`). Each user maps to the sets they
 //! use, so every user gets their own experience and the app never holds or
 //! chooses upstream credentials.
 
@@ -52,6 +52,10 @@ pub struct Config {
     /// Sonarr, Radarr; each optional).
     #[serde(default)]
     pub media: BTreeMap<String, MediaConfig>,
+    /// Named Nextcloud servers for the Files tab; every user signs in with
+    /// their own account.
+    #[serde(default)]
+    pub nextcloud: BTreeMap<String, NextcloudConfig>,
     pub stash: Option<StashConfig>,
     #[serde(default)]
     pub shortcuts: Vec<Shortcut>,
@@ -110,6 +114,13 @@ pub struct UserConfig {
     /// The user's Jellyfin (and Seerr) account name; defaults to the
     /// username. What they watch and request is theirs.
     pub jellyfin_user: Option<String>,
+    /// Name of the `[nextcloud.<name>]` server behind the user's Files tab.
+    pub nextcloud: Option<String>,
+    /// The user's Nextcloud account name; defaults to the username.
+    pub nextcloud_user: Option<String>,
+    /// An app password of the user's own Nextcloud account (Settings →
+    /// Security → Devices & sessions). Required with `nextcloud`.
+    pub nextcloud_password_file: Option<PathBuf>,
     /// The user's own `person.*` entity, for presence in briefings.
     pub person: Option<String>,
     /// `weather.*` entity for this user's briefing.
@@ -182,6 +193,14 @@ pub struct TransmissionConfig {
     pub url: url::Url,
     pub username_file: Option<PathBuf>,
     pub password_file: Option<PathBuf>,
+}
+
+/// A Nextcloud server. It holds no credentials: users bring their own.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NextcloudConfig {
+    /// Where alles reaches it, e.g. `https://cloud.example.org`.
+    pub url: url::Url,
 }
 
 #[derive(Debug, Clone, Deserialize)]

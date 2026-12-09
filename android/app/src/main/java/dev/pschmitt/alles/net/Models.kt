@@ -24,7 +24,36 @@ data class Connectors(
     val todoist: Boolean = false,
     val hermes: Boolean = false,
     val media: Boolean = false,
+    /** The user's own Nextcloud, for the Files tab. */
+    val files: Boolean = false,
     val stash: Boolean = false,
+)
+
+/** A file or folder in the user's Nextcloud. */
+@Serializable
+data class FileEntry(
+    val name: String,
+    /** From the user's root, starting with `/`. */
+    val path: String,
+    val dir: Boolean,
+    val size: Long = 0,
+    /** Last change, Unix milliseconds. */
+    val modified: Long? = null,
+    val mime: String? = null,
+    val fileId: Long? = null,
+    /** Nextcloud can draw a thumbnail of it. */
+    val preview: Boolean = false,
+    val favorite: Boolean = false,
+    /** The user may rename or delete it. */
+    val writable: Boolean = true,
+)
+
+/** A folder and what is in it: folders first, then files, by name. */
+@Serializable
+data class FileListing(
+    val path: String,
+    val writable: Boolean = true,
+    val entries: List<FileEntry> = emptyList(),
 )
 
 @Serializable
@@ -73,7 +102,7 @@ data class Snapshot(
 data class TabInfo(val id: String, val access: String = "write", val hidden: Boolean = false)
 
 /** The tab ids, the same as the server's and the web app's. */
-val TAB_IDS = listOf("home", "tasks", "chat", "tv", "stash")
+val TAB_IDS = listOf("home", "tasks", "chat", "tv", "files", "stash")
 
 val TAB_LABELS =
     mapOf(
@@ -81,6 +110,7 @@ val TAB_LABELS =
         "tasks" to "Tasks",
         "chat" to "Chat",
         "tv" to "TV",
+        "files" to "Files",
         "stash" to "Stash",
     )
 
@@ -101,6 +131,7 @@ fun Snapshot?.tabInfo(id: String): TabInfo? {
             "tasks" -> user.connectors.todoist
             "chat" -> user.connectors.hermes
             "tv" -> user.connectors.media
+            "files" -> user.connectors.files
             "stash" -> user.connectors.stash
             else -> false
         }

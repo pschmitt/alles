@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.Coffee
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Lock
@@ -113,6 +114,7 @@ enum class Tab(val route: String, val label: String, val icon: ImageVector) {
     Tasks("tasks", "Tasks", Icons.Rounded.CheckBox),
     Chat("chat", "Chat", Icons.Rounded.ChatBubble),
     Tv("tv", "TV", Icons.Rounded.Tv),
+    Files("files", "Files", Icons.Rounded.Folder),
     Stash("stash", "Stash", Icons.Rounded.Movie),
     Admin("admin", "Admin", Icons.Rounded.Shield);
 

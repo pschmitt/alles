@@ -52,6 +52,13 @@ All `/api/v1` routes except `/auth/token` need `Authorization: Bearer
 | `POST` | `/api/v1/tv/play/{token}/progress` | `{positionMs, stopped}`: save the position in Jellyfin; `stopped` ends the stream |
 | `GET` | `/tv/stream/{token}/...` | No bearer token: the stream's video, playlists, segments and subtitles, with range requests |
 | `DELETE` | `/api/v1/tv/downloads/{id}` | TV write access: remove a labeled TV torrent; `?deleteData=true` deletes its files too |
+| `GET` | `/api/v1/files?path=/` | Files read access: a folder of the user's Nextcloud, `{path, writable, entries: [{name, path, dir, size, modified, mime, fileId, preview, favorite, writable}]}`, folders first |
+| `GET` | `/api/v1/files/content?path=…` | Files read access: the file, with `Range` support; `&download=true` asks to save it |
+| `PUT` | `/api/v1/files/content?path=…` | Files write access: the body becomes the file; 409 when one is there, unless `&overwrite=true` |
+| `GET` | `/api/v1/files/preview?id=…&size=256` | Files read access: Nextcloud's square thumbnail of the file with that `fileId` |
+| `POST` | `/api/v1/files/folder` | Files write access: `{path}` creates a folder |
+| `POST` | `/api/v1/files/move` | Files write access: `{from, to}` renames or moves; never replaces |
+| `DELETE` | `/api/v1/files?path=…` | Files write access: moves it to the user's Nextcloud trash bin |
 | `GET` | `/api/v1/stash/downloads` | Stash read access: Whisparr-labeled Transmission transfers with labels and progress |
 | `GET` | `/api/v1/stash/downloads/{id}` | Stash read access: Whisparr transfer details and file progress |
 | `POST` | `/api/v1/stash/downloads/{id}/start` | Stash write access: resume a Whisparr transfer (`/stop` pauses it) |

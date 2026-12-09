@@ -192,6 +192,7 @@ fun paletteItems(
         if (has(Tab.Tasks)) add(Triple(Tab.Tasks, Icons.Rounded.CheckBox, "Tasks"))
         if (has(Tab.Chat)) add(Triple(Tab.Chat, Icons.Rounded.ChatBubble, "Chat"))
         if (has(Tab.Tv)) add(Triple(Tab.Tv, Icons.Rounded.Tv, "TV"))
+        if (has(Tab.Files)) add(Triple(Tab.Files, Tab.Files.icon, "Files"))
         if (user?.admin == true) add(Triple(Tab.Admin, Icons.Rounded.Shield, "Admin"))
     }
     pages.forEach { (tab, icon, title) ->

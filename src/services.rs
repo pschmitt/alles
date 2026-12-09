@@ -123,6 +123,10 @@ async fn services(
         let (name, media) = (name.clone(), media.clone());
         probes.push(Box::pin(async move { media.probe(&name).await }));
     }
+    for (name, nextcloud) in state.nextclouds.iter() {
+        let (name, nextcloud) = (name.clone(), nextcloud.clone());
+        probes.push(Box::pin(async move { vec![nextcloud.probe(&name).await] }));
+    }
     if let Some(stash) = state.stash.clone() {
         probes.push(Box::pin(async move { vec![stash.probe().await] }));
     }

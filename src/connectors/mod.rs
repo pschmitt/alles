@@ -4,6 +4,7 @@
 pub mod hermes;
 pub mod home_assistant;
 pub mod media;
+pub mod nextcloud;
 pub mod todoist;
 
 use serde::Serialize;

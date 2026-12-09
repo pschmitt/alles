@@ -39,7 +39,8 @@ and the app never holds or chooses an upstream credential.
 | `[todoist.<set>]` | A Todoist account with `token_file` and optional `groceries_project_id` |
 | `[hermes.<set>]` | An OpenAI-compatible endpoint: `base_url`, `api_key_file`, `model` (`briefing` and the `[briefing]` section are ignored: the briefing no longer asks Hermes) |
 | `[media.<set>]` | A media stack for the TV tab: Jellyfin, Seerr, Sonarr, Radarr, Transmission and `headers_file`, see [tv.md](tv.md) |
-| `[users.<name>]` | Who may sign in (matched on `preferred_username`): `display_name`, optional `admin`, the `home_assistant`, `todoist`, `hermes` and `media` sets they use, `jellyfin_user`, `home_assistant_token_file` (a token of their own Home Assistant user), their `person` entity, `weather_entity`, `highlights`, extra `people` |
+| `[nextcloud.<set>]` | A Nextcloud server (`url`) for the Files tab; users bring their own accounts, see [files.md](files.md) |
+| `[users.<name>]` | Who may sign in (matched on `preferred_username`): `display_name`, optional `admin`, the `home_assistant`, `todoist`, `hermes`, `media` and `nextcloud` sets they use, `jellyfin_user`, `nextcloud_user` and `nextcloud_password_file` (an app password of their own Nextcloud account), `home_assistant_token_file` (a token of their own Home Assistant user), their `person` entity, `weather_entity`, `highlights`, extra `people` |
 | `users_file` | More `[<name>]` user tables from a separate file read at start, to keep names out of the main config |
 | `[push]` | VAPID subject, `allowed_hosts` for push endpoints, `service_token_file` for `/notify` |
 | `[[shortcuts]]` | Starting Home tiles: `id`, `title`, `icon`, `color`, `pinned`, `confirm` (ask before running), `users`, `state_entity`, `action` |
@@ -86,7 +87,8 @@ on location sharing; an admin can turn it off.
 
 Home is always there. Its bookmarks and Home Assistant tiles use the
 **Home controls** access level, stored under the existing `home` ID.
-Tasks, Chat and TV need Todoist, Hermes and a media stack respectively.
+Tasks, Chat, TV and Files need Todoist, Hermes, a media stack and the user's
+own Nextcloud account respectively.
 The profile's `tabs` section holds:
 
 - `access`, set only by admins: per tab `off`, `read` or `write` (the

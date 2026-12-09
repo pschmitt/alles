@@ -32,6 +32,8 @@ const icons = {
   plus: "M12 5v14M5 12h14",
   send: "M12 19V5M5 12l7-7 7 7",
   trash: "M3 6h18M8 6V4h8v2M6 6l1 14a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-14",
+  folder: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
+  upload: "M12 16V4M7 9l5-5 5 5M4 20h16",
   check: "M5 12.5 10 17.5 19 7",
   pin: "M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21zM9.5 9.5a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0",
   back: "M15 18l-6-6 6-6",
@@ -310,19 +312,19 @@ let pendingChatMessage;
 let homeEdit = null;
 /** Edit mode of Tasks or the media page: {page, draft, hidden, status}. */
 let pageEdit = null;
-const views = {"/": "today", "/tasks": "tasks", "/chat": "chat", "/tv": "tv", "/stash": "stash", "/admin": "admin", "/settings": "settings"};
+const views = {"/": "today", "/tasks": "tasks", "/chat": "chat", "/tv": "tv", "/stash": "stash", "/files": "files", "/admin": "admin", "/settings": "settings"};
 
 /* ---------- Tabs and access (set per user by an admin) ---------- */
-const tabIds = ["tasks", "chat", "tv", "stash"];
-const tabLabels = {home: "Home controls", tasks: "Tasks", chat: "Chat", tv: "TV", stash: "Stash"};
-const tabIcons = {home: "home", tasks: "tasks", chat: "chat", tv: "tv", stash: "film"};
+const tabIds = ["tasks", "chat", "tv", "files", "stash"];
+const tabLabels = {home: "Home controls", tasks: "Tasks", chat: "Chat", tv: "TV", files: "Files", stash: "Stash"};
+const tabIcons = {home: "home", tasks: "tasks", chat: "chat", tv: "tv", files: "folder", stash: "film"};
 // {id, access: "read"|"write", hidden} for a tab the user has, else null.
 // Snapshots from before access levels have no `tabs`: every connected tab, read and write.
 function tabInfo(id) {
   if (!snapshot) return null;
   if (!snapshot.tabs) {
     const connectors = snapshot.user.connectors;
-    const on = {home: connectors.homeAssistant, tasks: connectors.todoist, chat: connectors.hermes, tv: connectors.media, stash: connectors.stash}[id];
+    const on = {home: connectors.homeAssistant, tasks: connectors.todoist, chat: connectors.hermes, tv: connectors.media, files: connectors.files, stash: connectors.stash}[id];
     return on ? {id, access: "write", hidden: false} : null;
   }
   return snapshot.tabs.find(tab => tab.id === id) ?? null;
@@ -400,6 +402,7 @@ function readRoute(path) {
   if (task) return {path, view: "tasks", task: task[1]};
   if (typeof path === "string" && tvDetailPath.test(path)) return {path, view: "tv"};
   if (typeof path === "string" && stashDownloadPath.test(path)) return {path, view: "stash"};
+  if (typeof path === "string" && /^\/files(\/|$)/.test(path)) return {path: path.replace(/\/+$/, "") || "/files", view: "files"};
   const manage = typeof path === "string" && path.match(managePath);
   if (manage) return {path, view: "manage", managed: decodeURIComponent(manage[1])};
   return Object.hasOwn(views, path) ? {path, view: views[path]} : {path: "/", view: "today"};
@@ -1089,6 +1092,8 @@ function renderView(content) {
     void run(renderChat);
     return;
   }
+  // The Files tab keeps its folder on a snapshot refresh; it reloads when the folder changes.
+  if (view === "files" && tabInfo("files") && content.querySelector(".files-view")?.dataset.path === filesPath()) return;
   if (view === "stash" && tabInfo("stash") && pageEdit?.page !== "stash") {
     const current = content.querySelector(".stash-library");
     const sameLayout = current?.dataset.layout === JSON.stringify(snapshot?.settings?.stashSections ?? null);
@@ -1103,6 +1108,7 @@ function renderView(content) {
   else if (view === "tasks") renderTasks(content);
   else if (view === "tv") renderTv(content);
   else if (view === "stash") renderStash(content);
+  else if (view === "files") renderFiles(content);
   else if (view === "settings") renderSettings(content);
   else if (view === "manage") {
     if (snapshot.user.admin) void run(() => renderManage(content));
@@ -6020,6 +6026,314 @@ const openExternal = url => window.open(url, "_blank", "noopener,noreferrer");
 let stashDialog;
 let stashPlayer;
 let stopStashPreview;
+
+/* ---------- Files (the user's own Nextcloud) ---------- */
+/** The folder the address shows: `/files/Photos/2026` is `/Photos/2026`. */
+function filesPath() {
+  const parts = location.pathname.replace(/^\/files\/?/, "").split("/").filter(Boolean);
+  try { return `/${parts.map(decodeURIComponent).join("/")}`; } catch { return "/"; }
+}
+const filesRoute = path => `/files${path.split("/").filter(Boolean).map(part => `/${encodeURIComponent(part)}`).join("")}`;
+const filesJoin = (folder, name) => `${folder.replace(/\/$/, "")}/${name}`;
+const fileQuery = path => `path=${encodeURIComponent(path)}`;
+// Listings by folder, so going back shows the folder at once while it refreshes.
+const filesCache = new Map();
+// Thumbnails by file id and size, as object URLs.
+const filePreviews = new Map();
+let filesPreviewObserver;
+
+function fileIcon(entry) {
+  if (entry.dir) return "folder";
+  if (entry.mime?.startsWith("image/")) return "mdi:file-image-outline";
+  if (entry.mime?.startsWith("video/")) return "mdi:file-video-outline";
+  if (entry.mime?.startsWith("audio/")) return "mdi:file-music-outline";
+  if (entry.mime === "application/pdf") return "mdi:file-pdf-box";
+  if (/zip|tar|compressed|rar|7z/.test(entry.mime ?? "")) return "mdi:folder-zip-outline";
+  return "file";
+}
+
+async function fileBlob(path, signal) {
+  return (await api(`/files/content?${fileQuery(path)}`, {signal})).blob();
+}
+
+async function saveFile(entry) {
+  toast(`Downloading ${entry.name}…`, "info", [], {key: "files"});
+  const url = URL.createObjectURL(await fileBlob(entry.path));
+  const link = node("a");
+  link.href = url;
+  link.download = entry.name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  toast(`Downloaded ${entry.name}`, "success", [], {key: "files"});
+}
+
+function openFile(entry) {
+  return showChatAttachment({name: entry.name, type: entry.mime ?? "application/octet-stream"},
+    signal => fileBlob(entry.path, signal));
+}
+
+/** Loads a file's thumbnail once it scrolls into view. */
+function watchPreview(holder, entry) {
+  const key = `${entry.fileId}:96`;
+  const show = url => {
+    const image = node("img");
+    image.alt = "";
+    image.src = url;
+    holder.replaceChildren(image);
+    holder.classList.add("has-preview");
+  };
+  if (filePreviews.has(key)) { show(filePreviews.get(key)); return; }
+  filesPreviewObserver ??= new IntersectionObserver(entries => {
+    for (const seen of entries) {
+      if (!seen.isIntersecting) continue;
+      filesPreviewObserver.unobserve(seen.target);
+      seen.target.loadPreview?.();
+    }
+  }, {rootMargin: "200px"});
+  holder.loadPreview = async () => {
+    try {
+      const blob = await (await api(`/files/preview?id=${entry.fileId}&size=96`)).blob();
+      const url = URL.createObjectURL(blob);
+      filePreviews.set(key, url);
+      if (filePreviews.size > 400) {
+        const [oldest, old] = filePreviews.entries().next().value;
+        filePreviews.delete(oldest);
+        URL.revokeObjectURL(old);
+      }
+      if (holder.isConnected) show(url);
+    } catch {}
+  };
+  filesPreviewObserver.observe(holder);
+}
+
+/** Uploads into `folder`; asks before replacing a file of the same name. */
+async function uploadFiles(folder, files) {
+  const list = [...files];
+  if (!list.length) return;
+  let done = 0;
+  for (const file of list) {
+    toast(list.length > 1 ? `Uploading ${done + 1} of ${list.length}…` : `Uploading ${file.name}…`, "info", [], {key: "files", sticky: true});
+    const put = overwrite => fetch(`/api/v1/files/content?${fileQuery(filesJoin(folder, file.name))}${overwrite ? "&overwrite=true" : ""}`, {
+      method: "PUT",
+      headers: {Authorization: `Bearer ${token}`, "Content-Type": file.type || "application/octet-stream"},
+      body: file,
+    });
+    let response = await put(false);
+    if (response.status === 409) {
+      if (!await confirmDialog(`Replace ${file.name}?`, "A file with this name is already in this folder.", "Replace")) continue;
+      response = await put(true);
+    }
+    if (!response.ok) {
+      const detail = await response.json().catch(() => ({}));
+      toast(detail.message || `Couldn't upload ${file.name}.`, "error", [], {key: "files"});
+      continue;
+    }
+    done += 1;
+  }
+  if (done) toast(done > 1 ? `Uploaded ${done} files` : "Uploaded", "success", [], {key: "files"});
+  else $("#toasts .toast[data-key=files]")?.remove();
+  await loadFiles(folder);
+}
+
+/** Asks for a name: a new folder's, or a new one for `entry`. */
+function fileNameDialog(title, value, action) {
+  return new Promise(resolve => {
+    const dialog = node("dialog", null, "sheet files-name");
+    dialog.setAttribute("aria-label", title);
+    const body = node("form", null, "sheet-body");
+    body.method = "dialog";
+    const head = node("div", null, "sheet-head");
+    head.append(node("h2", title), closeButton(() => dialog.close()));
+    const field = node("input");
+    field.value = value;
+    field.maxLength = 250;
+    field.required = true;
+    field.setAttribute("aria-label", "Name");
+    const actions = node("div", null, "sheet-actions");
+    const ok = node("button", action, "button primary");
+    ok.type = "submit";
+    actions.append(node("span", null, "spacer"), ok);
+    let result = null;
+    body.onsubmit = event => {
+      event.preventDefault();
+      const name = field.value.trim();
+      if (!name || name === "." || name === ".." || name.includes("/")) {
+        field.setCustomValidity("Use a name without /.");
+        field.reportValidity();
+        return;
+      }
+      result = name;
+      dialog.close();
+    };
+    field.oninput = () => field.setCustomValidity("");
+    body.append(head, field, actions);
+    dialog.append(body);
+    dialog.addEventListener("close", () => { dialog.remove(); resolve(result); }, {once: true});
+    document.body.append(dialog);
+    dialog.showModal();
+    const dot = value.lastIndexOf(".");
+    field.focus();
+    field.setSelectionRange(0, dot > 0 ? dot : value.length);
+  });
+}
+
+function fileMenu(entry, folder) {
+  const writable = canWrite("files") && entry.writable && online();
+  return [
+    {label: "Open", icon: entry.dir ? "folder" : "file", run: () => entry.dir ? goFiles(entry.path) : openFile(entry)},
+    ...(entry.dir ? [] : [{label: "Download", icon: "download", run: () => saveFile(entry)}]),
+    "-",
+    {label: "Rename", icon: "edit", disabled: !writable, run: async () => {
+      const name = await fileNameDialog(`Rename ${entry.dir ? "folder" : "file"}`, entry.name, "Rename");
+      if (!name || name === entry.name) return;
+      await api("/files/move", {method: "POST", body: {from: entry.path, to: filesJoin(folder, name)}});
+      toast("Renamed");
+      await loadFiles(folder);
+    }},
+    {label: "Delete", icon: "trash", disabled: !writable, run: async () => {
+      if (!await confirmDialog(`Delete ${entry.name}?`, "It goes to your Nextcloud trash bin, where you can restore it.", "Delete")) return;
+      await api(`/files?${fileQuery(entry.path)}`, {method: "DELETE"});
+      toast("Moved to the trash bin");
+      await loadFiles(folder);
+    }},
+  ];
+}
+
+function goFiles(path) {
+  setRoute(filesRoute(path));
+  return renderRoute();
+}
+
+async function loadFiles(path) {
+  const listing = await json(`/files?${fileQuery(path)}`);
+  filesCache.set(path, listing);
+  const view = $("#view .files-view");
+  if (view?.dataset.path === path) view.draw(listing);
+  return listing;
+}
+
+function renderFiles(content) {
+  const path = filesPath();
+  const panel = node("section", null, "files-view");
+  panel.dataset.path = path;
+  const head = node("div", null, "page-head");
+  const title = node("h1", "Files", "page-title");
+  const actions = node("div", null, "files-actions");
+  const picker = node("input");
+  picker.type = "file";
+  picker.multiple = true;
+  picker.hidden = true;
+  picker.onchange = () => { const files = [...picker.files]; picker.value = ""; void run(() => uploadFiles(path, files)); };
+  const upload = button("Upload", () => picker.click(), "button", "upload");
+  const folder = button("New folder", async () => {
+    const name = await fileNameDialog("New folder", "", "Create");
+    if (!name) return;
+    await api("/files/folder", {method: "POST", body: {path: filesJoin(path, name)}});
+    toast("Folder created");
+    await loadFiles(path);
+  }, "button ghost", "plus");
+  actions.append(picker, folder, upload);
+  head.append(title, actions);
+
+  const crumbs = node("nav", null, "files-crumbs");
+  crumbs.setAttribute("aria-label", "Folder");
+  const parts = path.split("/").filter(Boolean);
+  [["Files", "/"], ...parts.map((part, index) => [part, `/${parts.slice(0, index + 1).join("/")}`])].forEach(([label, target], index, all) => {
+    if (index) crumbs.append(node("span", "/", "files-crumb-separator"));
+    if (index === all.length - 1) {
+      const current = node("span", label, "files-crumb");
+      current.setAttribute("aria-current", "page");
+      crumbs.append(current);
+      return;
+    }
+    const link = node("a", label, "files-crumb");
+    link.href = filesRoute(target);
+    link.dataset.route = "";
+    crumbs.append(link);
+  });
+
+  const filter = node("input", null, "files-filter");
+  filter.type = "search";
+  filter.placeholder = "Filter this folder";
+  filter.setAttribute("aria-label", "Filter this folder");
+  const list = node("div", null, "files-list");
+  list.setAttribute("role", "list");
+  const status = node("div");
+  panel.append(head, crumbs, filter, status, list);
+  content.append(panel);
+
+  panel.draw = listing => {
+    const writable = canWrite("files") && listing.writable && online();
+    upload.hidden = folder.hidden = !writable;
+    title.textContent = parts.length ? parts.at(-1) : "Files";
+    status.replaceChildren();
+    const words = filter.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const shown = listing.entries.filter(entry => words.every(word => entry.name.toLowerCase().includes(word)));
+    if (!listing.entries.length) status.append(empty("folder", "This folder is empty.", writable ? "Upload files or drop them here." : null));
+    else if (!shown.length) status.append(empty("search", "Nothing matches.", "Try other words."));
+    list.replaceChildren(...shown.map(entry => {
+      const row = node(entry.dir ? "a" : "button", null, "files-row");
+      row.setAttribute("role", "listitem");
+      if (entry.dir) {
+        row.href = filesRoute(entry.path);
+        row.dataset.route = "";
+      } else {
+        row.type = "button";
+        row.onclick = () => run(() => openFile(entry));
+      }
+      const glyph = node("span", null, `files-glyph${entry.dir ? " is-folder" : ""}`);
+      glyph.append(icon(fileIcon(entry)));
+      if (entry.preview && entry.fileId) watchPreview(glyph, entry);
+      const text = node("span", null, "files-text");
+      const meta = [entry.dir ? null : bytes(entry.size), entry.modified ? shortDate(entry.modified) : null].filter(Boolean).join(" · ");
+      text.append(node("strong", entry.name), node("small", meta || (entry.dir ? "Folder" : "")));
+      if (entry.favorite) text.querySelector("strong").append(icon("mdi:star"));
+      const more = iconButton("more", `More for ${entry.name}`, event => {
+        event.preventDefault();
+        event.stopPropagation();
+        const box = more.getBoundingClientRect();
+        contextMenu(box.right, box.bottom, fileMenu(entry, path), entry.name);
+      }, "icon-button small files-more");
+      row.append(glyph, text, more);
+      attachMenu(row, () => fileMenu(entry, path), entry.name);
+      return row;
+    }));
+  };
+  filter.oninput = () => { const listing = filesCache.get(path); if (listing) panel.draw(listing); };
+
+  // Drop files anywhere on the tab to upload them here.
+  panel.addEventListener("dragover", event => {
+    if (!canWrite("files") || !event.dataTransfer?.types.includes("Files")) return;
+    event.preventDefault();
+    panel.classList.add("is-dropping");
+  });
+  panel.addEventListener("dragleave", event => { if (!panel.contains(event.relatedTarget)) panel.classList.remove("is-dropping"); });
+  panel.addEventListener("drop", event => {
+    panel.classList.remove("is-dropping");
+    if (!canWrite("files") || !event.dataTransfer?.files.length) return;
+    event.preventDefault();
+    void run(() => uploadFiles(path, event.dataTransfer.files));
+  });
+
+  const cached = filesCache.get(path);
+  if (cached) panel.draw(cached);
+  else { upload.hidden = folder.hidden = true; status.append(loading()); }
+  if (!online()) {
+    if (!cached) status.replaceChildren(offlineNotice());
+    return;
+  }
+  void loadFiles(path).catch(error => {
+    if (panel.dataset.path !== filesPath() || !panel.isConnected) return;
+    if (error.status === 404 && path !== "/") {
+      toast("That folder no longer exists.", "error");
+      void goFiles(path.split("/").slice(0, -1).join("/") || "/");
+      return;
+    }
+    if (!cached) status.replaceChildren(empty("alert", "Couldn't load your files.", error.message));
+  });
+}
 
 function renderStash(content) {
   if (pageEdit?.page === "stash") {

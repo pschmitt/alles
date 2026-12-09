@@ -129,6 +129,22 @@ class AllesApi(private val session: SessionStore) {
         )
     }
 
+    /** Like [execute], without a read timeout: large files take a while. */
+    private suspend fun streamingExecute(request: Request): Response =
+        suspendCancellableCoroutine { cont ->
+            val call = streamingClient.newCall(request)
+            cont.invokeOnCancellation { call.cancel() }
+            call.enqueue(
+                object : Callback {
+                    override fun onFailure(call: Call, e: IOException) =
+                        cont.resumeWith(Result.failure(e))
+
+                    override fun onResponse(call: Call, response: Response) =
+                        cont.resumeWith(Result.success(response))
+                }
+            )
+        }
+
     private suspend fun body(request: Request): String =
         execute(request).use { response ->
             val text = withContext(Dispatchers.IO) { response.body.string() }
@@ -217,6 +233,89 @@ class AllesApi(private val session: SessionStore) {
 
     suspend fun stashDownload(id: String): TvDownloadLink =
         post("/api/v1/stash/scenes/$id/download", JsonObject(emptyMap()))
+
+    // --- Files (the user's own Nextcloud) ----------------------------------------
+
+    private fun pathQuery(path: String) = "path=${java.net.URLEncoder.encode(path, "UTF-8")}"
+
+    suspend fun files(path: String): FileListing = get("/api/v1/files?${pathQuery(path)}")
+
+    /** The file into [target]; returns its type. */
+    suspend fun downloadFile(path: String, target: File): String =
+        streamingExecute(
+                Request.Builder().url(url("/api/v1/files/content?${pathQuery(path)}")).build()
+            )
+            .use { response ->
+                if (!response.isSuccessful) {
+                    val text = withContext(Dispatchers.IO) { response.body.string() }
+                    throw ApiException.from(response.code, text)
+                }
+                withContext(Dispatchers.IO) {
+                    target.outputStream().use { output ->
+                        response.body.byteStream().use { it.copyTo(output) }
+                    }
+                }
+                response.body.contentType()?.let { "${it.type}/${it.subtype}" }
+                    ?: "application/octet-stream"
+            }
+
+    /** Nextcloud's square thumbnail of a file. */
+    suspend fun filePreview(fileId: Long, size: Int): ByteArray =
+        execute(Request.Builder().url(url("/api/v1/files/preview?id=$fileId&size=$size")).build())
+            .use { response ->
+                if (!response.isSuccessful) throw ApiException(response.code, "No preview.")
+                withContext(Dispatchers.IO) {
+                    val source = response.body.source()
+                    if (source.request(2 * 1024 * 1024 + 1L)) throw IOException("Too large.")
+                    source.readByteArray()
+                }
+            }
+
+    /** Writes [body] to [path]; throws [ApiException] 409 when a file is there already. */
+    suspend fun uploadFile(path: String, body: RequestBody, overwrite: Boolean) {
+        streamingExecute(
+                Request.Builder()
+                    .url(
+                        url(
+                            "/api/v1/files/content?${pathQuery(path)}" +
+                                if (overwrite) "&overwrite=true" else ""
+                        )
+                    )
+                    .put(body)
+                    .build()
+            )
+            .use { response ->
+                if (!response.isSuccessful) {
+                    val text = withContext(Dispatchers.IO) { response.body.string() }
+                    throw ApiException.from(response.code, text)
+                }
+            }
+    }
+
+    suspend fun createFolder(path: String) {
+        body(
+            Request.Builder()
+                .url(url("/api/v1/files/folder"))
+                .post(json.encodeToString(mapOf("path" to path)).toRequestBody(jsonType))
+                .build()
+        )
+    }
+
+    suspend fun moveFile(from: String, to: String) {
+        body(
+            Request.Builder()
+                .url(url("/api/v1/files/move"))
+                .post(
+                    json.encodeToString(mapOf("from" to from, "to" to to)).toRequestBody(jsonType)
+                )
+                .build()
+        )
+    }
+
+    /** To the user's Nextcloud trash bin. */
+    suspend fun deleteFile(path: String) {
+        body(Request.Builder().url(url("/api/v1/files?${pathQuery(path)}")).delete().build())
+    }
 
     // --- TV ----------------------------------------------------------------------
 

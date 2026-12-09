@@ -146,6 +146,8 @@ pub(crate) mod tests {
             hermeses: Default::default(),
             todoists: Default::default(),
             medias: Default::default(),
+            nextclouds: Default::default(),
+            nextcloud_logins: Default::default(),
             stash: None,
             service_token: None,
         }

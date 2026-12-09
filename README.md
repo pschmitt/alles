@@ -78,6 +78,10 @@ when the network returns.
   Android downloads originals in the background, with a progress notification
   and resume, and keeps them in app storage for offline playback.
   [TV](docs/tv.md)
+- **Files**: your own Nextcloud files in a tab of their own. Browse with
+  thumbnails, open, download or share, upload (drop files on the web), create
+  folders, rename and delete to the trash bin. Every user signs in with their
+  own Nextcloud account. [Files](docs/files.md)
 - **Private Stash library**. Search, preview, play, and download scenes in a separate tab.
   Manage Whisparr transfers, arrange the sections, and use optional Android biometric locks. [Stash](docs/stash.md)
 - **Tabs and access**: an admin decides per user which tabs they get and
@@ -150,6 +154,7 @@ services, with no extra app or background service.
 | [Push](docs/push.md) | Live events, push delivery, rich notifications, device targeting, and deep links |
 | [Web and admin](docs/web.md) | Browser app, dashboard customization, Home Assistant tile controls, bookmarks, chat previews and upload progress, admin access, impersonation, location requests, and Ask a phone |
 | [TV](docs/tv.md) | Playback, downloads, episode thumbnails, Seerr request details, and labeled torrent controls |
+| [Files](docs/files.md) | The Files tab: your own Nextcloud files, and the per-user Nextcloud setup |
 | [Stash](docs/stash.md) | Private scene search, playback, Whisparr controls, layout editing, and Android biometric locks |
 | [Android app](docs/android.md) | Building, signing, releases, F-Droid |
 

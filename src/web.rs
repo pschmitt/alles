@@ -147,6 +147,8 @@ pub fn routes() -> Router<AppState> {
         .route("/home", get(index))
         .route("/tv", get(index))
         .route("/stash", get(index))
+        .route("/files", get(index))
+        .route("/files/{*path}", get(index))
         .route("/stash/downloads/{id}", get(index))
         .route("/tv/items/{id}", get(index))
         .route("/tv/downloads/{id}", get(index))

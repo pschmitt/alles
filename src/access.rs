@@ -1,7 +1,7 @@
 //! Which tabs a user gets, and whether they may change things there.
 //!
 //! A tab needs its service (Home Assistant for Home, Todoist for Tasks,
-//! Hermes for Chat, a media stack for TV). On top of that an admin can set
+//! Hermes for Chat, a media stack for TV, Nextcloud for Files). On top of that an admin can set
 //! each tab to `off`, `read` or `write` for a user (default: `write`), and
 //! the user can hide tabs they don't use. The server enforces `off` and
 //! `read`; hiding is only about what the app shows.
@@ -20,11 +20,19 @@ pub enum Tab {
     Tasks,
     Chat,
     Tv,
+    Files,
     Stash,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 5] = [Tab::Home, Tab::Tasks, Tab::Chat, Tab::Tv, Tab::Stash];
+    pub const ALL: [Tab; 6] = [
+        Tab::Home,
+        Tab::Tasks,
+        Tab::Chat,
+        Tab::Tv,
+        Tab::Files,
+        Tab::Stash,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -32,6 +40,7 @@ impl Tab {
             Tab::Tasks => "Tasks",
             Tab::Chat => "Chat",
             Tab::Tv => "TV",
+            Tab::Files => "Files",
             Tab::Stash => "Stash",
         }
     }
@@ -77,6 +86,7 @@ pub fn connected(state: &AppState, username: &str, tab: Tab) -> bool {
         Tab::Tasks => state.todoist_for(username).is_some(),
         Tab::Chat => state.hermes_for(username).is_some(),
         Tab::Tv => state.media_for(username).is_some(),
+        Tab::Files => state.nextcloud_for(username).is_some(),
         Tab::Stash => crate::stash::enabled(state, username),
     }
 }
@@ -147,7 +157,14 @@ mod tests {
         assert_eq!(ordered(&[]), Tab::ALL.to_vec());
         assert_eq!(
             ordered(&[Tab::Tv, Tab::Home, Tab::Tv]),
-            vec![Tab::Tv, Tab::Home, Tab::Tasks, Tab::Chat, Tab::Stash]
+            vec![
+                Tab::Tv,
+                Tab::Home,
+                Tab::Tasks,
+                Tab::Chat,
+                Tab::Files,
+                Tab::Stash
+            ]
         );
     }
 

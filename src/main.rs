@@ -23,6 +23,7 @@ mod diagnostics;
 mod entities;
 mod error;
 mod events;
+mod files;
 mod icons;
 mod profile;
 mod push;

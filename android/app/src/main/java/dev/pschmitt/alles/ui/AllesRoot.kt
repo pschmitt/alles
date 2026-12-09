@@ -80,6 +80,7 @@ import dev.pschmitt.alles.ui.player.PlayerActivity
 import dev.pschmitt.alles.ui.screens.AdminScreen
 import dev.pschmitt.alles.ui.screens.AppTopBar
 import dev.pschmitt.alles.ui.screens.ChatScreen
+import dev.pschmitt.alles.ui.screens.FilesScreen
 import dev.pschmitt.alles.ui.screens.SettingsScreen
 import dev.pschmitt.alles.ui.screens.SignInScreen
 import dev.pschmitt.alles.ui.screens.StashScreen
@@ -735,6 +736,15 @@ private fun Main(
                                 online = state.online,
                                 write = snapshot.canWrite("stash"),
                                 sections = snapshot.settings.stashSections,
+                                onMessage = { scope.launch { snackbar.showSnackbar(it) } },
+                            )
+                    Tab.Files ->
+                        if (snapshot.tabInfo("files") != null)
+                            FilesScreen(
+                                topBar = topBar,
+                                api = repository.api,
+                                online = state.online,
+                                write = snapshot.canWrite("files"),
                                 onMessage = { scope.launch { snackbar.showSnackbar(it) } },
                             )
                     Tab.Tv ->

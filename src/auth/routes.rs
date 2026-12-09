@@ -299,6 +299,7 @@ pub struct Connectors {
     pub todoist: bool,
     pub hermes: bool,
     pub media: bool,
+    pub files: bool,
     pub stash: bool,
 }
 
@@ -317,6 +318,7 @@ pub async fn me_for(state: &AppState, username: &str) -> ApiResult<Me> {
             todoist: state.todoist_for(username).is_some(),
             hermes: state.hermes_for(username).is_some(),
             media: state.media_for(username).is_some(),
+            files: state.nextcloud_for(username).is_some(),
             stash: crate::stash::enabled(state, username),
         },
         avatar: crate::avatar::url_for(state, username).await?,

@@ -7,7 +7,11 @@ use sqlx::SqlitePool;
 use crate::auth::{HandoffStore, oidc::Provider};
 use crate::config::{Config, read_secret};
 use crate::connectors::{
-    hermes::Hermes, home_assistant::HomeAssistant, media::Media, todoist::Todoist,
+    hermes::Hermes,
+    home_assistant::HomeAssistant,
+    media::Media,
+    nextcloud::{Login, Nextcloud},
+    todoist::Todoist,
 };
 use crate::events::Hub;
 use crate::push::Pusher;
@@ -28,6 +32,9 @@ pub struct AppState {
     pub hermeses: Arc<HashMap<String, Arc<Hermes>>>,
     pub todoists: Arc<HashMap<String, Arc<Todoist>>>,
     pub medias: Arc<HashMap<String, Arc<Media>>>,
+    pub nextclouds: Arc<HashMap<String, Arc<Nextcloud>>>,
+    /// Users' own Nextcloud accounts.
+    pub nextcloud_logins: Arc<HashMap<String, Arc<Login>>>,
     pub stash: Option<Arc<crate::stash::Stash>>,
     pub service_token: Option<Arc<str>>,
 }
@@ -101,6 +108,36 @@ impl AppState {
                 "users.{username}: Jellyfin username does not match the media stack login"
             );
         }
+        let mut nextclouds = HashMap::new();
+        for (name, n) in &config.nextcloud {
+            nextclouds.insert(
+                name.clone(),
+                Arc::new(Nextcloud::new(n).with_context(|| format!("nextcloud.{name}"))?),
+            );
+        }
+        let mut nextcloud_logins = HashMap::new();
+        for (username, user) in &config.users {
+            let Some(name) = &user.nextcloud else {
+                continue;
+            };
+            anyhow::ensure!(
+                nextclouds.contains_key(name),
+                "users.{username}: no [nextcloud.{name}]"
+            );
+            let file = user.nextcloud_password_file.as_ref().with_context(|| {
+                format!("users.{username}: nextcloud needs nextcloud_password_file")
+            })?;
+            nextcloud_logins.insert(
+                username.clone(),
+                Arc::new(Login {
+                    user: user
+                        .nextcloud_user
+                        .clone()
+                        .unwrap_or_else(|| username.clone()),
+                    password: read_secret(file)?,
+                }),
+            );
+        }
         let service_token = config
             .push
             .service_token_file
@@ -127,6 +164,8 @@ impl AppState {
             hermeses: Arc::new(hermeses),
             todoists: Arc::new(todoists),
             medias: Arc::new(medias),
+            nextclouds: Arc::new(nextclouds),
+            nextcloud_logins: Arc::new(nextcloud_logins),
             service_token,
         })
     }
@@ -178,6 +217,15 @@ impl AppState {
             .users
             .get(username)
             .is_some_and(|user| user.todoist_groceries_only)
+    }
+
+    /// The user's Nextcloud server and their own login there.
+    pub fn nextcloud_for(&self, username: &str) -> Option<(&Arc<Nextcloud>, &Arc<Login>)> {
+        let name = self.config.users.get(username)?.nextcloud.as_ref()?;
+        Some((
+            self.nextclouds.get(name)?,
+            self.nextcloud_logins.get(username)?,
+        ))
     }
 
     pub fn media_for(&self, username: &str) -> Option<&Arc<Media>> {
