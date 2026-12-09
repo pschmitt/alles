@@ -4737,7 +4737,7 @@ function drawChat({active, conversations, items}) {
   };
   const listActions = node("div", null, "chat-list-actions");
   listActions.append(iconButton("edit", "New chat", newChat, "icon-button new-chat"),
-    iconButton("collapse", "Hide chats", () => setChatList(panel, true), "icon-button chat-list-toggle"));
+    iconButton("collapse", "Hide chats", () => setChatList(panel, !panel.classList.contains("list-collapsed")), "icon-button chat-list-toggle"));
   listHead.append(node("h1", "Chats", "page-title"), listActions);
   sidebar.append(listHead);
   const list = node("ul", null, "conversations");
@@ -4765,7 +4765,7 @@ function drawChat({active, conversations, items}) {
     composingChat = false;
     setRoute("/chat");
     return renderChat();
-  }, "icon-button back"), iconButton("collapse", "Show chats", () => setChatList(panel, false), "icon-button chat-list-show"));
+  }, "icon-button back"));
   const heading = node("div", null, "thread-title");
   heading.append(node("h2", current?.title || (active ? "Conversation" : "New chat")), node("small", "Hermes"));
   head.append(heading);
@@ -4792,6 +4792,7 @@ function drawChat({active, conversations, items}) {
   }
   thread.append(head, messages, canWrite("chat") ? chatComposer(messages, active) : node("p", readOnlyText("chat"), "muted chat-readonly"));
   panel.append(sidebar, thread);
+  labelChatListToggle(panel);
 
   if (switched && !reducedMotion.matches) messages.classList.add("swap");
   disposeLocationMaps(content);
@@ -8717,10 +8718,18 @@ const chatListKey = "alles.chatList";
 function chatListCollapsed() {
   try { return store.getItem(chatListKey) === "collapsed"; } catch { return false; }
 }
+/** Fold the chat list to a slim rail (expand + New chat) or open it again. */
 function setChatList(panel, collapsed) {
   panel.classList.toggle("list-collapsed", collapsed);
   try { store.setItem(chatListKey, collapsed ? "collapsed" : "expanded"); } catch {}
-  panel.querySelector(collapsed ? ".chat-list-show" : ".chat-list-toggle")?.focus();
+  labelChatListToggle(panel);
+}
+function labelChatListToggle(panel) {
+  const toggle = panel.querySelector(".chat-list-toggle");
+  if (!toggle) return;
+  const label = panel.classList.contains("list-collapsed") ? "Show chats" : "Hide chats";
+  toggle.setAttribute("aria-label", label);
+  toggle.title = label;
 }
 
 const railKey = "alles.rail";

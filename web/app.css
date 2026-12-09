@@ -386,14 +386,19 @@ a.tile:active { transform: scale(.98); }
 
 /* ---------- Chat ---------- */
 .chat { display: grid; grid-template-columns: 17rem minmax(0, 1fr); gap: 1.5rem; height: calc(100dvh - 6.75rem); padding-top: .5rem; transition: grid-template-columns .3s var(--ease-out), gap .3s var(--ease-out); }
-/* The list folds to nothing; the thread head offers it back. */
-.chat.list-collapsed { grid-template-columns: 0 minmax(0, 1fr); gap: 0; }
-.chat.list-collapsed .chat-list { visibility: hidden; overflow: hidden; }
-.chat-list { transition: visibility .3s; }
 .chat-list-toggle { color: var(--muted); }
-.chat-list-show { display: none; color: var(--muted); }
-.chat-list-show svg.icon { transform: scaleX(-1); }
-.chat.list-collapsed .chat-list-show { display: inline-grid; }
+.chat-list-toggle svg.icon { transition: transform .3s var(--ease-out); }
+/* Collapsed, the list folds to a slim rail: expand on top, New chat below. */
+@media (min-width: 861px) {
+  .chat.list-collapsed { grid-template-columns: 2.75rem minmax(0, 1fr); gap: .75rem; }
+  .chat.list-collapsed .chat-list-head { flex-direction: column; justify-content: flex-start; padding: .25rem 0 0; }
+  .chat.list-collapsed .chat-list-actions { flex-direction: column-reverse; gap: .5rem; }
+  .chat.list-collapsed .chat-list-head .new-chat { background: var(--surface-high); }
+  .chat.list-collapsed .chat-list-toggle svg.icon { transform: scaleX(-1); }
+  .chat.list-collapsed .chat-list .page-title,
+  .chat.list-collapsed .conversations,
+  .chat.list-collapsed .archived { display: none; }
+}
 .chat-list { display: flex; flex-direction: column; gap: .5rem; min-height: 0; }
 .chat-list .button { justify-content: flex-start; }
 .conversations { flex: 1; min-height: 0; overflow-y: auto; list-style: none; margin: .5rem 0 0; padding: 0; scrollbar-width: thin; }
@@ -1074,9 +1079,7 @@ video::cue { font: 500 clamp(1rem, 2.6vw, 1.6rem)/1.35 var(--body); color: #fff;
   .chat[data-pane="list"] .thread, .chat[data-pane="thread"] .chat-list { display: none; }
   .thread-head .back { display: inline-grid; }
   /* Phones show the list or the thread, never both: nothing to fold. */
-  .chat-list-toggle, .chat.list-collapsed .chat-list-show { display: none; }
-  .chat.list-collapsed { grid-template-columns: minmax(0, 1fr); }
-  .chat.list-collapsed .chat-list { visibility: visible; overflow: visible; }
+  .chat-list-toggle { display: none; }
   .thread { margin-inline: calc(var(--gutter) * -1); border-left: 0; }
   .thread-head { padding-inline: .25rem; }
   .thread-title { text-align: center; }
