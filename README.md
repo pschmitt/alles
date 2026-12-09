@@ -61,7 +61,8 @@ when the network returns.
   [API](docs/api.md)
 - **Editable dashboard**. Edit Home in place: drag tiles and sections, rename
   sections inline, add, change, hide or remove tiles, and mix small, large and
-  wide tiles in one section. Your layout syncs
+  wide tiles in one section. Group tiles into folders that open in a panel,
+  as on an Android home screen. Your layout syncs
   between web and Android. A search tile finds and controls any Home
   Assistant entity; sensor tiles open a graph and recent activity. Tiles call
   Home Assistant directly, so they keep working while alles is down. Sections

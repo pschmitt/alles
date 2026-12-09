@@ -1701,6 +1701,8 @@ function homeCardMenu(card, element) {
         if (!await askCard(card)) return;
         if (bookmark.kind === "page") openRoute(notificationAppPath(bookmark.target) ?? "/"); else openExternal(bookmark.target);
       }});
+  } else if (card.kind === "group") {
+    entries.push({label: "Open", icon: "mdi:folder-open-outline", run: () => groupPanel(card, element)});
   } else if (card.kind === "sensor") {
     entries.push({label: "History", icon: "clock", run: () => sensorDialog(card.id)});
   } else if (card.kind === "person") {
@@ -2116,6 +2118,8 @@ function homeLayoutTile(card, queued, queuedShortcuts) {
   if (element && card.confirm && confirmable(card)) guardCard(element, card);
   if (!element || !customizable(card)) return element;
   if (card.color) element.dataset.slot = card.color;
+  // A group draws its own name and members' icons.
+  if (card.kind === "group") return element;
   // Next up: the icon goes before its label (its own icon is the check button).
   if (card.icon && element.classList.contains("next-up")) element.querySelector(".next-up-label")?.prepend(icon(card.icon));
   else if (card.icon) element.querySelector("svg.icon")?.replaceWith(icon(card.icon));
@@ -2129,6 +2133,7 @@ function homeLayoutTile(card, queued, queuedShortcuts) {
 }
 
 function homeLayoutTileBase(card, queued, queuedShortcuts) {
+  if (card.kind === "group") return groupTile(card);
   if (card.kind === "overview") return overviewTile(card.id, queued);
   if (card.kind === "person") {
     const person = homePerson(card.id);
@@ -2186,6 +2191,229 @@ function highlightTile(item) {
   element.append(glyph, text);
   element.setAttribute("aria-label", `${item.label}: ${item.value}`);
   return element;
+}
+
+/** A tile's icon and color as it shows them: for the add sheet and a group's preview. */
+function homeCardGlyph(card) {
+  const own = customizable(card) && card.icon && card.icon !== "auto" ? card.icon : null;
+  const item = card.kind === "bookmark" || card.kind === "shortcut" ? dashboardItemData(card) : null;
+  const name = own ?? (card.kind === "overview" ? overviewIcons[card.id] ?? "blank"
+    : card.kind === "bookmark" ? (item?.kind === "page" ? pageIcon(item.target) : "external")
+    : card.kind === "person" ? "users"
+    : card.kind === "highlight" ? homeHighlight(card.id)?.icon || "bolt"
+    : card.kind === "sensor" ? sensorIcon(homeSensor(card.id))
+    : card.kind === "group" ? "mdi:folder-outline"
+    : item ? tileIcon(item) : "bulb");
+  const slot = (customizable(card) && card.color) || (card.kind === "shortcut" ? item?.color ?? "lime"
+    : card.kind === "bookmark" || card.id === "haSearch" ? "sky"
+    : card.kind === "person" ? "lime" : card.kind === "group" ? "surface" : "sun");
+  return {icon: name, slot};
+}
+
+const groupTitle = card => card.title || "Group";
+const groupCount = count => count === 0 ? "Empty" : count === 1 ? "1 tile" : `${count} tiles`;
+/** A group's tiles that can show: placed visible and still existing. */
+const groupMembers = card => (card.cards ?? []).filter(member => member.visible !== false && homeCardTitle(member));
+
+/** A folder of tiles, like on an Android home screen: its first four tiles' icons in a
+    little grid, its name and how many it holds. Tapping it opens the folder. */
+function groupTile(card) {
+  const members = groupMembers(card);
+  const element = node("button", null, "shortcut group-tile");
+  element.type = "button";
+  element.dataset.slot = card.color ?? "surface";
+  const glyph = node("span", null, "glyph folder-preview");
+  if (members.length) {
+    for (const member of members.slice(0, 4)) {
+      const look = homeCardGlyph(member);
+      const dot = node("span", null, "folder-dot");
+      dot.dataset.slot = look.slot;
+      dot.append(icon(look.icon));
+      glyph.append(dot);
+    }
+  } else {
+    glyph.classList.add("is-empty");
+    glyph.append(icon(card.icon && card.icon !== "auto" ? card.icon : "mdi:folder-outline"));
+  }
+  const text = node("span");
+  text.append(node("span", groupTitle(card), "title"), node("span", groupCount(members.length), "subtitle"));
+  element.append(glyph, text);
+  element.setAttribute("aria-label", `${groupTitle(card)}, group, ${groupCount(members.length)}`);
+  element.setAttribute("aria-haspopup", "dialog");
+  element.onclick = () => { if (!homeEdit) groupPanel(card, element); };
+  return element;
+}
+
+/** An open group: its tiles in a rounded panel that grows out of the tile, each working
+    as it does on Home (tap to run, hold for its menu). */
+function groupPanel(card, origin) {
+  const dialog = node("dialog", null, "sheet group-panel");
+  dialog.setAttribute("aria-label", groupTitle(card));
+  const body = node("div", null, "sheet-body");
+  const head = node("div", null, "group-panel-head");
+  head.append(node("h2", groupTitle(card)));
+  if (canWrite("home")) {
+    head.append(iconButton("edit", "Edit group", () => {
+      dialog.close();
+      if (!homeEdit) startHomeEdit();
+      render();
+      const placed = homeCardPlacement(card);
+      if (placed) groupEditor(placed.card, placed.section);
+    }));
+  }
+  head.append(closeButton(() => dialog.close()));
+  const grid = node("div", null, "group-panel-cards");
+  const queued = queuedTaskIds();
+  const queuedShortcuts = queuedShortcutIds();
+  for (const member of groupMembers(card)) {
+    const element = homeLayoutTile(member, queued, queuedShortcuts);
+    if (element) grid.append(sizeHomeTile(element, {...member, cols: 2, rows: 1}, {}));
+  }
+  body.append(head, grid.children.length ? grid : node("p", "No tiles in this group yet.", "muted group-panel-empty"));
+  dialog.append(body);
+  dialog.addEventListener("close", () => dialog.remove(), {once: true});
+  dialog.addEventListener("click", event => {
+    // Tapping beside the panel closes it, and so does opening a page or link from it.
+    if (event.target === dialog || event.target.closest("a[href]")) dialog.close();
+  });
+  document.body.append(dialog);
+  dialog.showModal();
+  // Grow out of the tile that was tapped.
+  const from = origin?.isConnected && origin.getBoundingClientRect();
+  if (from) {
+    // The panel's own box, untransformed (it starts scaled down).
+    dialog.style.transformOrigin = `${from.left + from.width / 2 - dialog.offsetLeft}px ${from.top + from.height / 2 - dialog.offsetTop}px`;
+  }
+}
+
+/** A group's editor: its name, its tiles (add, reorder, take out), look and Ungroup. */
+function groupEditor(card, section) {
+  const edit = homeEdit;
+  if (!edit) return;
+  card.cards ??= [];
+  const dialog = node("dialog", null, "sheet group-editor");
+  dialog.setAttribute("aria-label", "Edit group");
+  const body = node("div", null, "sheet-body");
+  const head = node("div", null, "sheet-head");
+  head.append(node("h2", "Edit group"), closeButton(() => dialog.close()));
+  const nameField = node("label", null, "field");
+  const name = node("input");
+  name.value = card.title ?? "";
+  name.placeholder = "Group";
+  name.maxLength = 80;
+  name.autocomplete = "off";
+  nameField.append(node("span", "Name"), name);
+  name.addEventListener("change", () => {
+    const value = name.value.trim();
+    if (value) card.title = value; else delete card.title;
+    scheduleHomeSave();
+    render();
+  });
+  const list = node("div", null, "group-members");
+  const changed = () => { scheduleHomeSave(); render(); drawMembers(); };
+  const drawMembers = () => {
+    list.replaceChildren();
+    card.cards.forEach((member, index) => {
+      const title = homeCardTitle(member) || "Unavailable tile";
+      const look = homeCardGlyph(member);
+      const row = node("div", null, "group-member");
+      const glyph = node("span", null, "glyph");
+      glyph.dataset.slot = look.slot;
+      glyph.append(icon(look.icon));
+      const up = iconButton("mdi:chevron-up", `Move ${title} up`, () => {
+        card.cards.splice(index - 1, 0, ...card.cards.splice(index, 1));
+        changed();
+      });
+      up.disabled = index === 0;
+      const down = iconButton("mdi:chevron-down", `Move ${title} down`, () => {
+        card.cards.splice(index + 1, 0, ...card.cards.splice(index, 1));
+        changed();
+      });
+      down.disabled = index === card.cards.length - 1;
+      const remove = iconButton("minus", `Remove ${title} from the group`, () => {
+        // Back onto Home, right after the group: taking a tile out never deletes it.
+        card.cards.splice(index, 1);
+        section.cards.splice(section.cards.indexOf(card) + 1, 0, member);
+        changed();
+      });
+      row.append(glyph, node("span", title, "group-member-title"), up, down, remove);
+      list.append(row);
+    });
+    if (!card.cards.length) list.append(node("p", "No tiles in this group yet.", "muted"));
+  };
+  drawMembers();
+  const add = button("Add tile", () => groupAddSheet(card, changed), "button", "plus");
+  const look = button("Customize", () => homeCardLookDialog(card, section), "button ghost", "mdi:palette-outline");
+  const ungroup = button("Ungroup", () => {
+    ungroupCard(card, section);
+    dialog.close();
+    scheduleHomeSave();
+    render();
+  }, "button ghost", "mdi:folder-remove-outline");
+  const actions = node("div", null, "sheet-actions group-editor-actions");
+  actions.append(add, look, ungroup);
+  body.append(head, nameField, node("h3", "Tiles"), list, actions);
+  dialog.append(body);
+  dialog.addEventListener("close", () => dialog.remove(), {once: true});
+  dialog.addEventListener("click", event => { if (event.target === dialog) dialog.close(); });
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
+/** Puts a group's tiles where the group was, in order. */
+function ungroupCard(card, section) {
+  const at = section.cards.indexOf(card);
+  if (at >= 0) section.cards.splice(at, 1, ...(card.cards ?? []));
+}
+
+/** Tiles a group can take: ones not on Home, and ones on Home outside any group. */
+function groupAddSheet(card, onChange) {
+  const edit = homeEdit;
+  const placed = new Set(homeCardsDeep(edit.draft).map(homeCardKey));
+  const dialog = node("dialog", null, "sheet home-add-sheet");
+  dialog.setAttribute("aria-label", `Add to ${groupTitle(card)}`);
+  const body = node("div", null, "sheet-body");
+  const head = node("div", null, "sheet-head");
+  head.append(node("h2", `Add to ${groupTitle(card)}`), closeButton(() => dialog.close()));
+  body.append(head);
+  const row = (member, note, onClick) => {
+    const look = homeCardGlyph(member);
+    const element = node("button", null, "home-add-row");
+    element.type = "button";
+    const glyph = node("span", null, "glyph");
+    glyph.dataset.slot = look.slot;
+    glyph.append(icon(look.icon));
+    const text = node("span");
+    text.append(node("strong", homeCardTitle(member)), node("small", note));
+    element.append(glyph, text, icon("plus"));
+    element.onclick = () => { onClick(); dialog.close(); onChange(); };
+    return element;
+  };
+  const fresh = homeAvailableCards().filter(entry => !placed.has(homeCardKey(entry)));
+  const onHome = edit.draft.flatMap(section => section.cards
+    .filter(entry => entry.kind !== "group" && homeCardTitle(entry))
+    .map(entry => ({section, entry})));
+  if (fresh.length) {
+    const list = node("div", null, "home-add-list");
+    for (const entry of fresh) list.append(row(entry, homeKindLabels[entry.kind], () => card.cards.push({...entry, visible: true})));
+    body.append(list);
+  }
+  if (onHome.length) {
+    const list = node("div", null, "home-add-list");
+    for (const {section, entry} of onHome) {
+      list.append(row(entry, homeSectionName(section), () => {
+        section.cards.splice(section.cards.indexOf(entry), 1);
+        card.cards.push(entry);
+      }));
+    }
+    body.append(node("h3", "On Home"), list);
+  }
+  if (!fresh.length && !onHome.length) body.append(node("p", "Everything is in a group already.", "muted"));
+  dialog.append(body);
+  dialog.addEventListener("close", () => dialog.remove(), {once: true});
+  dialog.addEventListener("click", event => { if (event.target === dialog) dialog.close(); });
+  document.body.append(dialog);
+  dialog.showModal();
 }
 
 const onStates = new Set(["on", "open", "playing", "home", "unlocked", "heat", "cool", "auto"]);
@@ -2350,6 +2578,19 @@ const dashboardLabels = {
   shortcuts: "Home Assistant tiles",
 };
 
+const overviewIcons = {announcements: "mdi:bullhorn", resume: "play", briefing: "sun", nextUp: "check", weather: "sun", tasks: "tasks", peopleAtHome: "home", overdue: "alert", groceries: "cart", haSearch: "search"};
+const homeKindLabels = {overview: "Overview", bookmark: "Bookmark", shortcut: "Home Assistant", person: "Person", highlight: "Highlight", sensor: "Sensor", group: "Group"};
+/** Every card in the sections, with the tiles inside groups. */
+const homeCardsDeep = sections => (sections ?? []).flatMap(section => section.cards.flatMap(card => [card, ...(card.cards ?? [])]));
+/** Tiles that could go on Home, placed or not. */
+function homeAvailableCards() {
+  return [
+    ...Object.keys(overviewLabels).map(id => ({kind: "overview", id})),
+    ...snapshot.briefing.people.filter(person => person.entityId).map(person => ({kind: "person", id: person.entityId})),
+    ...snapshot.briefing.highlights.filter(item => item.entityId).map(item => ({kind: "highlight", id: item.entityId})),
+    ...dashboardItems().map(({kind, id}) => ({kind, id})),
+  ].filter(card => homeCardTitle(card));
+}
 const overviewLabels = {announcements: "Announcements", resume: "Resume watching", nextUp: "Next up", weather: "Weather", tasks: "Tasks", peopleAtHome: "People at home", overdue: "Overdue tasks", groceries: "Groceries", haSearch: "Search Home Assistant"};
 
 function overviewCards() {
@@ -2538,6 +2779,10 @@ function homeCardPlacement(card, sections = homeEdit?.draft ?? (snapshot?.homeLa
   for (const section of sections ?? []) {
     const found = section.cards.find(entry => homeCardKey(entry) === key);
     if (found) return {section, card: found};
+    for (const group of section.cards.filter(entry => entry.kind === "group")) {
+      const member = group.cards?.find(entry => homeCardKey(entry) === key);
+      if (member) return {section, card: member, group};
+    }
   }
   return null;
 }
@@ -2584,6 +2829,7 @@ const homePerson = id => snapshot.briefing.people.find(person => person.entityId
 const homeHighlight = id => snapshot.briefing.highlights.find(item => item.entityId === id);
 
 function homeCardTitle(card) {
+  if (card.kind === "group") return groupTitle(card);
   if (card.title && customizable(card)) return card.title;
   if (card.kind === "overview") return overviewLabels[card.id];
   if (card.kind === "person") return homePerson(card.id)?.name;
@@ -3052,7 +3298,9 @@ function homeEditCard(card, section, queued, queuedShortcuts) {
   remove.title = "Remove from Home";
   remove.onclick = event => {
     event.stopPropagation();
-    section.cards.splice(section.cards.indexOf(card), 1);
+    // A group's tiles stay on Home where the group was.
+    if (card.kind === "group") ungroupCard(card, section);
+    else section.cards.splice(section.cards.indexOf(card), 1);
     scheduleHomeSave();
     element.classList.add("leaving");
     setTimeout(() => render(), reducedMotion.matches ? 0 : 160);
@@ -3213,6 +3461,10 @@ function openHomeCard(card, section) {
     render();
     return;
   }
+  if (card.kind === "group") {
+    if (canWrite("home")) groupEditor(card, section);
+    return;
+  }
   if (customizable(card) && card.kind !== "bookmark") {
     if (canWrite("home")) homeCardLookDialog(card, section);
     return;
@@ -3224,8 +3476,10 @@ function openHomeCard(card, section) {
     return;
   }
   const dropCard = () => {
+    const other = entry => homeCardKey(entry) !== homeCardKey(card);
     for (const candidate of edit.draft) {
-      candidate.cards = candidate.cards.filter(entry => homeCardKey(entry) !== homeCardKey(card));
+      candidate.cards = candidate.cards.filter(other);
+      for (const group of candidate.cards) if (group.cards) group.cards = group.cards.filter(other);
     }
   };
   if (card.kind === "bookmark") {
@@ -3261,13 +3515,8 @@ function homeEditAddTile(section) {
 /** What + offers: tiles not on Home yet, or a new bookmark or Home Assistant tile. */
 function homeAddSheet(section) {
   const edit = homeEdit;
-  const placed = new Set(edit.draft.flatMap(entry => entry.cards.map(homeCardKey)));
-  const available = [
-    ...Object.keys(overviewLabels).map(id => ({kind: "overview", id})),
-    ...snapshot.briefing.people.filter(person => person.entityId).map(person => ({kind: "person", id: person.entityId})),
-    ...snapshot.briefing.highlights.filter(item => item.entityId).map(item => ({kind: "highlight", id: item.entityId})),
-    ...dashboardItems().map(({kind, id}) => ({kind, id})),
-  ].filter(card => !placed.has(homeCardKey(card)) && homeCardTitle(card));
+  const placed = new Set(homeCardsDeep(edit.draft).map(homeCardKey));
+  const available = homeAvailableCards().filter(card => !placed.has(homeCardKey(card)));
   const dialog = node("dialog", null, "sheet home-add-sheet");
   dialog.setAttribute("aria-label", `Add to ${homeSectionName(section)}`);
   const body = node("div", null, "sheet-body");
@@ -3281,11 +3530,6 @@ function homeAddSheet(section) {
     scheduleHomeSave();
     render();
   };
-  const kindLabel = {overview: "Overview", bookmark: "Bookmark", shortcut: "Home Assistant", person: "Person", highlight: "Highlight", sensor: "Sensor"};
-  const kindIcon = card => card.kind === "overview" ? {announcements: "mdi:bullhorn", resume: "play", briefing: "sun", nextUp: "check", weather: "sun", tasks: "tasks", peopleAtHome: "home", overdue: "alert", groceries: "cart", haSearch: "search"}[card.id]
-    : card.kind === "bookmark" ? "external" : card.kind === "person" ? "users"
-    : card.kind === "highlight" ? homeHighlight(card.id)?.icon || "bolt"
-    : card.kind === "sensor" ? sensorIcon(homeSensor(card.id)) : dashboardItemData(card)?.icon ?? "bulb";
   // One row style for everything: new tiles first, then the ones not on Home yet.
   const addRow = (glyphIcon, slot, title, note, onClick) => {
     const row = node("button", null, "home-add-row");
@@ -3346,13 +3590,23 @@ function homeAddSheet(section) {
       }));
     }
   }
+  // A group is only layout: it can be made offline too.
+  if (canWrite("home")) {
+    create.append(addRow("mdi:folder-outline", "surface", "New group", "A folder of tiles", () => {
+      const group = {kind: "group", id: `group-${crypto.randomUUID().slice(0, 8)}`, visible: true, title: "Group", cards: []};
+      section.cards.push(group);
+      dialog.close();
+      scheduleHomeSave();
+      render();
+      groupEditor(group, section);
+    }));
+  }
   if (create.children.length) body.append(create);
   if (available.length) {
     const list = node("div", null, "home-add-list");
     for (const card of available) {
-      const slot = card.kind === "shortcut" ? dashboardItemData(card)?.color ?? "lime"
-        : card.kind === "bookmark" || card.id === "haSearch" ? "sky" : card.kind === "person" ? "lime" : "sun";
-      list.append(addRow(kindIcon(card), slot, homeCardTitle(card), kindLabel[card.kind], () => place(card)));
+      const look = homeCardGlyph(card);
+      list.append(addRow(look.icon, look.slot, homeCardTitle(card), homeKindLabels[card.kind], () => place(card)));
     }
     body.append(list);
   } else {

@@ -245,6 +245,10 @@ struct HomeLayoutCard {
     /// bookmark's open. Home Assistant tiles keep theirs on the tile.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     confirm: bool,
+    /// A group's tiles, shown in a folder when it is tapped. One level deep:
+    /// a group holds no groups, and every tile is still placed once on Home.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    cards: Vec<HomeLayoutCard>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
@@ -259,6 +263,8 @@ enum HomeCardKind {
     Highlight,
     /// Any Home Assistant sensor the user picked; it opens its history.
     Sensor,
+    /// A folder of other tiles; the ID is the client's own (`group-…`).
+    Group,
 }
 
 impl HomeLayoutCard {
@@ -285,6 +291,48 @@ impl HomeLayoutCard {
             // change: keep any well-formed entity, clients skip missing ones.
             HomeCardKind::Person => self.id.starts_with("person.") && is_entity_id(&self.id),
             HomeCardKind::Highlight | HomeCardKind::Sensor => is_entity_id(&self.id),
+            HomeCardKind::Group => {
+                !self.id.is_empty()
+                    && self.id.len() <= 80
+                    && self
+                        .id
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+            }
+        }
+    }
+
+    /// Its label trimmed (an empty one is none), its icon and color known ones.
+    fn validate_look(&mut self) -> ApiResult<()> {
+        if let Some(title) = &mut self.title {
+            *title = title.trim().to_owned();
+            if title.chars().count() > 80 {
+                return Err(ApiError::BadRequest(
+                    "A tile label can have up to 80 characters.".into(),
+                ));
+            }
+        }
+        if self.title.as_deref() == Some("") {
+            self.title = None;
+        }
+        if self.icon.as_deref().is_some_and(|icon| !valid_icon(icon)) {
+            return Err(ApiError::BadRequest("Unknown tile icon.".into()));
+        }
+        if self
+            .color
+            .as_deref()
+            .is_some_and(|color| !COLORS.contains(&color))
+        {
+            return Err(ApiError::BadRequest("Unknown tile color.".into()));
+        }
+        Ok(())
+    }
+
+    /// Drops the tiles that no longer exist, here and in a group.
+    fn retain_existing(cards: &mut Vec<Self>, bookmarks: &[Bookmark], shortcuts: &[Tile]) {
+        cards.retain(|card| card.exists(bookmarks, shortcuts));
+        for card in cards {
+            Self::retain_existing(&mut card.cards, bookmarks, shortcuts);
         }
     }
 }
@@ -317,40 +365,27 @@ fn is_entity_id(id: &str) -> bool {
 }
 
 impl HomeLayout {
-    /// The entities of the sensor tiles, which Home Assistant must keep live.
-    pub fn sensor_entities(&self) -> impl Iterator<Item = &str> {
+    /// Every card on Home: the sections' and those inside groups.
+    fn all_cards(&self) -> impl Iterator<Item = &HomeLayoutCard> {
         self.0
             .iter()
             .flat_map(|section| &section.cards)
+            .flat_map(|card| std::iter::once(card).chain(&card.cards))
+    }
+
+    /// The entities of the sensor tiles, which Home Assistant must keep live.
+    pub fn sensor_entities(&self) -> impl Iterator<Item = &str> {
+        self.all_cards()
             .filter(|card| card.kind == HomeCardKind::Sensor)
             .map(|card| card.id.as_str())
     }
 
     fn validate(&mut self, bookmarks: &[Bookmark], shortcuts: &[Tile]) -> ApiResult<()> {
         // Custom looks first: labels trimmed (an empty one is none), known icons and colors.
-        for section in &mut self.0 {
-            for card in &mut section.cards {
-                if let Some(title) = &mut card.title {
-                    *title = title.trim().to_owned();
-                    if title.chars().count() > 80 {
-                        return Err(ApiError::BadRequest(
-                            "A tile label can have up to 80 characters.".into(),
-                        ));
-                    }
-                }
-                if card.title.as_deref() == Some("") {
-                    card.title = None;
-                }
-                if card.icon.as_deref().is_some_and(|icon| !valid_icon(icon)) {
-                    return Err(ApiError::BadRequest("Unknown tile icon.".into()));
-                }
-                if card
-                    .color
-                    .as_deref()
-                    .is_some_and(|color| !COLORS.contains(&color))
-                {
-                    return Err(ApiError::BadRequest("Unknown tile color.".into()));
-                }
+        for card in self.0.iter_mut().flat_map(|section| &mut section.cards) {
+            card.validate_look()?;
+            for member in &mut card.cards {
+                member.validate_look()?;
             }
         }
         let mut ids = HashSet::new();
@@ -379,9 +414,27 @@ impl HomeLayout {
                     "Use a unique ID for each dashboard section.".into(),
                 ));
             }
+            // A group holds tiles but no groups; other tiles hold nothing.
             if section.cards.iter().any(|card| {
-                !card.exists(bookmarks, shortcuts) || !cards.insert((card.kind, card.id.as_str()))
+                (card.kind != HomeCardKind::Group && !card.cards.is_empty())
+                    || card.cards.len() > MAX_TILES
+                    || card.cards.iter().any(|member| {
+                        member.kind == HomeCardKind::Group || !member.cards.is_empty()
+                    })
             }) {
+                return Err(ApiError::BadRequest(
+                    "A group holds tiles, not other groups.".into(),
+                ));
+            }
+            if section
+                .cards
+                .iter()
+                .flat_map(|card| std::iter::once(card).chain(&card.cards))
+                .any(|card| {
+                    !card.exists(bookmarks, shortcuts)
+                        || !cards.insert((card.kind, card.id.as_str()))
+                })
+            {
                 return Err(ApiError::BadRequest(
                     "Use each existing dashboard card at most once.".into(),
                 ));
@@ -899,9 +952,7 @@ pub async fn save(
     }
     if let Some(layout) = &mut next.home_layout {
         for section in &mut layout.0 {
-            section
-                .cards
-                .retain(|card| card.exists(&next.bookmarks, &next.shortcuts));
+            HomeLayoutCard::retain_existing(&mut section.cards, &next.bookmarks, &next.shortcuts);
         }
         let newly_added = next
             .bookmarks
@@ -928,9 +979,7 @@ pub async fn save(
             );
         for (kind, id, default_section) in newly_added {
             if layout
-                .0
-                .iter()
-                .flat_map(|section| &section.cards)
+                .all_cards()
                 .any(|card| card.kind == kind && card.id == *id)
             {
                 continue;
@@ -952,6 +1001,7 @@ pub async fn save(
                     icon: None,
                     color: None,
                     confirm: false,
+                    cards: Vec::new(),
                 });
             }
         }
@@ -1456,6 +1506,62 @@ mod tests {
     }
 
     #[test]
+    fn home_layout_groups_hold_tiles_once_and_no_groups() {
+        let bookmark = Bookmark {
+            id: "docs".into(),
+            title: "Documentation".into(),
+            kind: BookmarkKind::Website,
+            target: "https://example.com/".into(),
+        };
+        let shortcut = tile(ShortcutAction::Script {
+            entity_id: "script.bedtime".into(),
+        });
+        let group = |cards: serde_json::Value| {
+            serde_json::from_value::<HomeLayout>(serde_json::json!([
+                {"id":"main","kind":"cards","title":"","visible":true,"cards":[
+                    {"kind":"group","id":"group-1a2b","visible":true,"title":" Evening ","cards":cards},
+                    {"kind":"overview","id":"weather","visible":true}
+                ]}
+            ]))
+            .unwrap()
+        };
+        let bookmarks = [bookmark];
+        let shortcuts = [shortcut.clone()];
+        let mut layout = group(serde_json::json!([
+            {"kind":"shortcut","id":shortcut.id,"visible":true},
+            {"kind":"bookmark","id":"docs","visible":true,"title":"  Docs "},
+            {"kind":"sensor","id":"sensor.power","visible":true}
+        ]));
+        assert!(layout.validate(&bookmarks, &shortcuts).is_ok());
+        assert_eq!(layout.0[0].cards[0].title.as_deref(), Some("Evening"));
+        assert_eq!(layout.0[0].cards[0].cards[1].title.as_deref(), Some("Docs"));
+        assert_eq!(
+            layout.sensor_entities().collect::<Vec<_>>(),
+            ["sensor.power"]
+        );
+        let json = serde_json::to_string(&layout).unwrap();
+        assert_eq!(layout, serde_json::from_str::<HomeLayout>(&json).unwrap());
+        // A member placed twice (in the group and beside it) is a duplicate.
+        assert!(
+            group(serde_json::json!([{"kind":"overview","id":"weather","visible":true}]))
+                .validate(&bookmarks, &shortcuts)
+                .is_err()
+        );
+        // No groups in groups.
+        assert!(
+            group(serde_json::json!([
+                {"kind":"group","id":"group-2","visible":true,"cards":[]}
+            ]))
+            .validate(&bookmarks, &shortcuts)
+            .is_err()
+        );
+        // Members that are gone drop out with the rest.
+        let mut gone = layout.0[0].cards.clone();
+        HomeLayoutCard::retain_existing(&mut gone, &bookmarks, &[]);
+        assert_eq!(gone[0].cards.len(), 2);
+    }
+
+    #[test]
     fn home_layout_keeps_people_highlights_and_compact_sections() {
         let mut layout: HomeLayout = serde_json::from_value(serde_json::json!([
             {"id":"house","kind":"cards","title":"","visible":true,"size":"compact","cards":[
@@ -1483,6 +1589,7 @@ mod tests {
             icon: None,
             color: None,
             confirm: false,
+            cards: Vec::new(),
         });
         assert!(layout.validate(&[], &[]).is_err());
     }

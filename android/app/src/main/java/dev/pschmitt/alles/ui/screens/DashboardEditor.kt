@@ -50,6 +50,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.People
@@ -277,6 +278,7 @@ internal fun Snapshot.cardTitle(card: HomeLayoutCard, profile: Profile? = null):
             HomeCardKind.Person -> briefing.people.find { it.entityId == card.id }?.name
             HomeCardKind.Highlight -> briefing.highlights.find { it.entityId == card.id }?.label
             HomeCardKind.Sensor -> sensors.find { it.entityId == card.id }?.name ?: card.id
+            HomeCardKind.Group -> "Group"
         }
 
 /**
@@ -336,7 +338,7 @@ private fun Snapshot.normalizePanels(sections: List<HomeLayoutSection>): List<Ho
         else emptyList()
     val moved = (quick + house).mapTo(mutableSetOf()) { it.key }
     return sections.map { section ->
-        val cards = section.cards.filter { it.key !in moved }
+        val cards = section.cards.withoutKeys(moved)
         when (section.kind) {
             HomeSectionKind.QuickActions ->
                 section.copy(
@@ -399,6 +401,7 @@ private fun Snapshot.defaultCardGlyph(
                 .let {
                     entityGlyph(card.id, it?.deviceClass, it?.icon)
                 } to "sun"
+        HomeCardKind.Group -> Icons.Rounded.Folder to "surface"
     }
 
 /** A tile's own size, else its section's. */
@@ -605,6 +608,8 @@ internal fun HomeEditMode(
     panel: @Composable (HomeSectionKind) -> Unit,
     /** A tile's key to open its Customize sheet right away (a tile menu's Edit). */
     startStyling: String? = null,
+    /** A group's key to open its editor right away (a group's pencil). */
+    startGroup: String? = null,
 ) {
     val username = snapshot.user.username
     val scope = rememberCoroutineScope()
@@ -625,6 +630,7 @@ internal fun HomeEditMode(
     var adding by remember(username) { mutableStateOf<String?>(null) }
     var pickingSensor by remember(username) { mutableStateOf<String?>(null) }
     var styling by remember(username) { mutableStateOf(startStyling) }
+    var groupEditing by remember(username) { mutableStateOf(startGroup) }
     var focusSection by remember(username) { mutableStateOf<String?>(null) }
     val mutex = remember(username) { Mutex() }
     // Undo history: states before each change, and undone states for redo. Bookmarks and tiles
@@ -799,10 +805,9 @@ internal fun HomeEditMode(
             sections.map { if (it.id == id) transform(it) else it }
         }
 
+    // Out of its section or its group.
     fun withoutCard(sections: List<HomeLayoutSection>, card: HomeLayoutCard) =
-        sections.map { section ->
-            section.copy(cards = section.cards.filter { it.key != card.key })
-        }
+        sections.withoutCard(card.key)
 
     fun open(card: HomeLayoutCard) {
         if (!card.visible) {
@@ -816,6 +821,11 @@ internal fun HomeEditMode(
                     )
                 }
             }
+            return
+        }
+        // A group opens its own editor, which works offline too: it only changes the layout.
+        if (card.isGroup) {
+            if (canWriteHome) groupEditing = card.key
             return
         }
         val current = profile
@@ -833,6 +843,7 @@ internal fun HomeEditMode(
             HomeCardKind.Overview,
             HomeCardKind.Person,
             HomeCardKind.Highlight,
+            HomeCardKind.Group,
             HomeCardKind.Sensor -> if (card.customizable) styling = card.key
         }
     }
@@ -1135,7 +1146,10 @@ internal fun HomeEditMode(
                                         sections.toMutableList().apply { add(to, removeAt(at)) }
                                     }
                                 },
-                                onRemoveCard = { removed -> update { withoutCard(it, removed) } },
+                                // A group's members go back into the section in its place.
+                                onRemoveCard = { removed ->
+                                    update { it.removeFromHome(removed) }
+                                },
                                 onResizeCard = { resized, span ->
                                     updateSection(section.id) { s ->
                                         s.copy(
@@ -1294,34 +1308,37 @@ internal fun HomeEditMode(
 
     // Null offline: placing, hiding and styling tiles still work; bookmarks and tiles don't.
     val current = profile
+    // Tiles that are not on Home at all; a group's members count as placed.
+    fun availableCards(): List<HomeLayoutCard> {
+        val placed = draft.cardsDeep().mapTo(mutableSetOf()) { it.key }
+        return (OverviewCard.entries
+                .filter { it != OverviewCard.Briefing }
+                .map { HomeLayoutCard(HomeCardKind.Overview, it.id) } +
+                snapshot.dashboardItemOrder(snapshot.dashboardItems.orEmpty()).map {
+                    it.toLayoutCard()
+                } +
+                (current?.bookmarks ?: snapshot.bookmarks).map {
+                    HomeLayoutCard(HomeCardKind.Bookmark, it.id)
+                } +
+                (current?.shortcuts?.map { it.id } ?: snapshot.shortcuts.map { it.id }).map {
+                    HomeLayoutCard(HomeCardKind.Shortcut, it)
+                } +
+                snapshot.briefing.people.mapNotNull { person ->
+                    person.entityId?.let { HomeLayoutCard(HomeCardKind.Person, it) }
+                } +
+                snapshot.briefing.highlights.map {
+                    HomeLayoutCard(HomeCardKind.Highlight, it.entityId)
+                })
+            .distinctBy { it.key }
+            .filter { it.key !in placed && snapshot.cardTitle(it, current) != null }
+    }
     adding?.let { target ->
         val section = draft.find { it.id == target }
         if (section == null) {
             adding = null
             return@let
         }
-        val placed = draft.flatMap { it.cards }.mapTo(mutableSetOf()) { it.key }
-        val available =
-            (OverviewCard.entries
-                    .filter { it != OverviewCard.Briefing }
-                    .map { HomeLayoutCard(HomeCardKind.Overview, it.id) } +
-                    snapshot.dashboardItemOrder(snapshot.dashboardItems.orEmpty()).map {
-                        it.toLayoutCard()
-                    } +
-                    (current?.bookmarks ?: snapshot.bookmarks).map {
-                        HomeLayoutCard(HomeCardKind.Bookmark, it.id)
-                    } +
-                    (current?.shortcuts?.map { it.id } ?: snapshot.shortcuts.map { it.id }).map {
-                        HomeLayoutCard(HomeCardKind.Shortcut, it)
-                    } +
-                    snapshot.briefing.people.mapNotNull { person ->
-                        person.entityId?.let { HomeLayoutCard(HomeCardKind.Person, it) }
-                    } +
-                    snapshot.briefing.highlights.map {
-                        HomeLayoutCard(HomeCardKind.Highlight, it.entityId)
-                    })
-                .distinctBy { it.key }
-                .filter { it.key !in placed && snapshot.cardTitle(it, current) != null }
+        val available = availableCards()
         AddTileSheet(
             sectionName = section.name,
             available = available,
@@ -1361,11 +1378,18 @@ internal fun HomeEditMode(
                 adding = null
                 pickingSensor = section.id
             },
+            onNewGroup = {
+                adding = null
+                val group = HomeLayoutCard(HomeCardKind.Group, newGroupId(), title = "Group")
+                updateSection(section.id) { it.copy(cards = it.cards + group) }
+                groupEditing = group.key
+            },
         )
     }
     styling?.let { key ->
-        val section = draft.find { s -> s.cards.any { it.key == key } }
-        val card = section?.cards?.firstOrNull { it.key == key }
+        val place = draft.findCard(key)
+        val section = place?.section
+        val card = place?.card
         if (section == null || card == null) {
             styling = null
             return@let
@@ -1373,21 +1397,61 @@ internal fun HomeEditMode(
         CardLookSheet(
             card = card,
             section = section,
+            // A group's members take their size from the folder.
+            sizable = place.group == null,
             name = snapshot.cardTitle(card.copy(title = null), profile) ?: "Tile",
             glyph = snapshot.cardGlyph(card.copy(icon = null, color = null), profile),
             api = api,
             onDismiss = { styling = null },
         ) { styled ->
             styling = null
-            updateSection(section.id) { s ->
-                s.copy(cards = s.cards.map { if (it.key == key) styled else it })
-            }
+            update { it.mapCard(key) { styled } }
         }
+    }
+    groupEditing?.let { key ->
+        val group = draft.cardsDeep().firstOrNull { it.key == key && it.isGroup }
+        if (group == null) {
+            groupEditing = null
+            return@let
+        }
+        val onHome =
+            draft
+                .flatMap { it.cards }
+                .filter { !it.isGroup }
+                .filter { snapshot.cardTitle(it, current) != null }
+        GroupEditorSheet(
+            group = group,
+            title = { snapshot.cardTitle(it, current) ?: it.id },
+            glyph = { snapshot.cardGlyph(it, current) },
+            appOf = { card ->
+                if (card.kind != HomeCardKind.Bookmark) null
+                else
+                    (current?.bookmarks ?: snapshot.bookmarks)
+                        .find { it.id == card.id && it.kind == BookmarkKind.AndroidApp }
+                        ?.target
+            },
+            candidates = availableCards(),
+            onHome = onHome,
+            onName = { name ->
+                update { sections ->
+                    sections.mapCard(key) { it.copy(title = name.ifEmpty { null }) }
+                }
+            },
+            onRemove = { member -> update { it.moveOutOfGroup(key, member.key) } },
+            onMove = { member, delta -> update { it.moveMember(key, member.key, delta) } },
+            onAdd = { card -> update { it.moveIntoGroup(key, card) } },
+            onCustomize = { styling = key },
+            onUngroup = {
+                groupEditing = null
+                update { it.ungroup(key) }
+            },
+            onDismiss = { groupEditing = null },
+        )
     }
     pickingSensor?.let { target ->
         val placedSensors =
             draft
-                .flatMap { it.cards }
+                .cardsDeep()
                 .filter { it.kind == HomeCardKind.Sensor }
                 .mapTo(mutableSetOf()) { it.id }
         EntitySearchSheet(
@@ -1483,9 +1547,7 @@ internal fun HomeEditMode(
             )
         is Editing.EditTile -> {
             val key = HomeLayoutCard(HomeCardKind.Shortcut, target.tile.id).key
-            val placed = draft.firstNotNullOfOrNull { section ->
-                section.cards.firstOrNull { it.key == key }?.let { section to it }
-            }
+            val placed = draft.findCard(key)?.let { it.section to it.card }
             TileEditorSheet(
                 user = username,
                 tile = target.tile,
@@ -1996,6 +2058,7 @@ private fun CardLookSheet(
     glyph: Pair<ImageVector, String>,
     api: AllesApi,
     onDismiss: () -> Unit,
+    sizable: Boolean = true,
     onSave: (HomeLayoutCard) -> Unit,
 ) {
     var label by remember { mutableStateOf(card.title.orEmpty()) }
@@ -2135,8 +2198,10 @@ private fun CardLookSheet(
                     )
                 }
             }
-            Text("Size", style = MaterialTheme.typography.titleSmall, color = Alles.Text)
-            SizePicker(span, narrowest = if (card.canBeMini) 1 else 2) { span = it }
+            if (sizable) {
+                Text("Size", style = MaterialTheme.typography.titleSmall, color = Alles.Text)
+                SizePicker(span, narrowest = if (card.canBeMini) 1 else 2) { span = it }
+            }
             if (card.confirmable())
                 SwitchRow(
                     "Ask first",
@@ -2300,6 +2365,7 @@ private fun AddTileSheet(
     appOf: (HomeLayoutCard) -> String?,
     onNewTile: () -> Unit,
     onNewSensor: () -> Unit,
+    onNewGroup: () -> Unit,
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -2360,10 +2426,18 @@ private fun AddTileSheet(
                         "A reading with its history",
                         onClick = onNewSensor,
                     )
-                Spacer(Modifier.height(10.dp))
-                Box(Modifier.fillMaxWidth().height(1.dp).background(Alles.Outline))
-                Spacer(Modifier.height(10.dp))
             }
+            // A group is only layout: it can be made offline too, as on the web.
+            AddTileRow(
+                Icons.Rounded.Folder,
+                Alles.TextSoft,
+                "New group",
+                "A folder of tiles",
+                onClick = onNewGroup,
+            )
+            Spacer(Modifier.height(10.dp))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Alles.Outline))
+            Spacer(Modifier.height(10.dp))
             if (available.isEmpty()) {
                 Text("Everything is on Home already.", color = Alles.Muted)
             }
@@ -2377,14 +2451,7 @@ private fun AddTileSheet(
                         icon,
                         if (slot == "surface") Alles.TextSoft else Alles.slot(slot),
                         title(card),
-                        when (card.kind) {
-                            HomeCardKind.Overview -> "Overview"
-                            HomeCardKind.Bookmark -> "Bookmark"
-                            HomeCardKind.Shortcut -> "Home Assistant"
-                            HomeCardKind.Person -> "Person"
-                            HomeCardKind.Highlight -> "Highlight"
-                            HomeCardKind.Sensor -> "Sensor"
-                        },
+                        card.kindNote(),
                         app = appOf(card),
                     ) {
                         onPick(card)
@@ -2400,7 +2467,7 @@ private val HomeAssistantBlue = Color(0xFF18BCF2)
 
 /** A row of the Add tile sheet: glyph, name and what it is, and a +. */
 @Composable
-private fun AddTileRow(
+internal fun AddTileRow(
     icon: ImageVector,
     accent: Color,
     title: String,

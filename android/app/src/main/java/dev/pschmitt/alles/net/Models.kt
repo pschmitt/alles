@@ -313,6 +313,8 @@ enum class HomeCardKind {
     @SerialName("highlight") Highlight,
     /** Any Home Assistant sensor; it opens its history. */
     @SerialName("sensor") Sensor,
+    /** A folder of tiles: its members are in [HomeLayoutCard.cards], one level deep. */
+    @SerialName("group") Group,
 }
 
 @Serializable
@@ -341,6 +343,8 @@ data class HomeLayoutCard(
     val color: String? = null,
     /** Asks before the tile acts: Next up's check, Resume's play, a bookmark's open. */
     val confirm: Boolean = false,
+    /** A group's members (never groups themselves); empty for every other card. */
+    val cards: List<HomeLayoutCard> = emptyList(),
 )
 
 @Serializable

@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -64,6 +65,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -176,7 +178,7 @@ fun TodayScreen(
     // The Resume watching tile: fetch what Jellyfin would resume when it is on Home.
     val resumePlaced =
         snapshot?.homeLayout.orEmpty().any { section ->
-            section.cards.any {
+            section.cardsDeep().any {
                 it.visible && it.kind == HomeCardKind.Overview && it.id == OverviewCard.Resume.id
             }
         }
@@ -283,11 +285,10 @@ fun TodayScreen(
     tileEditing?.let { (profile, tile) ->
         // Its size on Home, from the layout (the tile itself doesn't carry it).
         val layout = profile.homeLayout?.let { snapshot?.normalizeHomeLayout(it) ?: it }
-        val placed = layout?.firstNotNullOfOrNull { section ->
-            section.cards
-                .firstOrNull { it.kind == HomeCardKind.Shortcut && it.id == tile.id }
-                ?.let { section to it }
-        }
+        val placed =
+            layout?.findCard(HomeLayoutCard(HomeCardKind.Shortcut, tile.id).key)?.let {
+                it.section to it.card
+            }
         var resize by remember { mutableStateOf<TileSpan?>(null) }
         TileEditorSheet(
             user = profile.username,
@@ -351,6 +352,9 @@ fun TodayScreen(
     var editing by rememberSaveable(username) { mutableStateOf(false) }
     // A tile menu's Edit: into edit mode, straight to that tile's Customize sheet.
     var styleOnEdit by remember(username) { mutableStateOf<String?>(null) }
+    // The folder that is open, and the group whose editor opens with edit mode.
+    var openGroup by remember(username) { mutableStateOf<String?>(null) }
+    var groupOnEdit by remember(username) { mutableStateOf<String?>(null) }
     fun customize(card: HomeLayoutCard) {
         if (!canManageHome) return
         styleOnEdit = card.key
@@ -392,6 +396,7 @@ fun TodayScreen(
             HomeCardKind.Highlight -> snap.briefing.highlights.any { it.entityId == card.id }
             // Until the server sends its state (just placed, or gone): "—".
             HomeCardKind.Sensor -> hasTiles
+            HomeCardKind.Group -> true
         }
     }
     // "Ask first" on a card that acts: Next up's check, Resume's play, a bookmark's open.
@@ -454,7 +459,10 @@ fun TodayScreen(
                     ?.let { bookmark ->
                         entries +=
                             MenuEntry("Open", bookmarkGlyph(bookmark)) {
-                                askCard(card) { openBookmark(context, bookmark, onMessage) }
+                                askCard(card) {
+                                    openGroup = null
+                                    openBookmark(context, bookmark, onMessage)
+                                }
                             }
                     }
             HomeCardKind.Sensor ->
@@ -464,6 +472,8 @@ fun TodayScreen(
                     .find { it.entityId == card.id }
                     ?.let { entries += personMenu(it).filter { entry -> entry.enabled } }
             HomeCardKind.Highlight -> Unit
+            HomeCardKind.Group ->
+                entries += MenuEntry("Open", Icons.Rounded.Folder) { openGroup = card.key }
             HomeCardKind.Overview ->
                 when (card.id) {
                     OverviewCard.Weather.id ->
@@ -526,7 +536,10 @@ fun TodayScreen(
             entries +=
                 MenuEntry("Edit", Icons.Rounded.Edit) {
                     if (card.kind == HomeCardKind.Shortcut) editShortcut(card.id)
-                    else customize(card)
+                    else if (card.isGroup) {
+                        groupOnEdit = card.key
+                        editing = true
+                    } else customize(card)
                 }
             // Just into edit mode, to drag tiles around.
             entries += MenuEntry("Reorder", Icons.Rounded.DragIndicator) { editing = true }
@@ -534,9 +547,38 @@ fun TodayScreen(
         return entries
     }
 
+    // A group: a folder preview of its members; a tap opens the folder.
+    @Composable
+    fun GroupCardContent(card: HomeLayoutCard, size: TileSize, live: Boolean) {
+        val snap = snapshot ?: return
+        val members = card.cards.filter { it.visible && cardAvailable(it) }
+        val items =
+            members.take(4).map { member ->
+                val (glyph, slot) = snap.cardGlyph(member)
+                val on =
+                    member.kind == HomeCardKind.Shortcut &&
+                        snap.shortcuts.find { it.id == member.id }?.isOn == true
+                GroupPreviewItem(glyph, if (on) "lime" else slot)
+            }
+        GroupTile(
+            title = card.groupName,
+            count = members.size,
+            items = items,
+            emptyGlyph = card.icon?.let(::iconFor) ?: Icons.Rounded.Folder,
+            slot = card.color,
+            size = size,
+            onClick = { if (live) openGroup = card.key },
+            onLongClick = LocalCardMenu.current,
+        )
+    }
+
     @Composable
     fun HomeCardContent(card: HomeLayoutCard, size: TileSize, live: Boolean) {
         val snap = snapshot ?: return
+        if (card.isGroup) {
+            GroupCardContent(card, size, live)
+            return
+        }
         val compact = size != TileSize.Regular
         if (size == TileSize.Mini) {
             val (glyph, cardSlot) = snap.cardGlyph(card)
@@ -567,7 +609,10 @@ fun TodayScreen(
                                     snap.bookmarks
                                         .find { it.id == card.id }
                                         ?.let {
-                                            askCard(card) { openBookmark(context, it, onMessage) }
+                                            askCard(card) {
+                                                openGroup = null
+                                                openBookmark(context, it, onMessage)
+                                            }
                                         } ?: Unit
                                 })
                             HomeCardKind.Overview ->
@@ -672,7 +717,10 @@ fun TodayScreen(
                                 menu = emptyList(),
                                 onClick = {
                                     if (live)
-                                        askCard(card) { openBookmark(context, bookmark, onMessage) }
+                                        askCard(card) {
+                                            openGroup = null
+                                            openBookmark(context, bookmark, onMessage)
+                                        }
                                 },
                                 compact = compact,
                                 // An app bookmark shows the app's own icon, unless the user
@@ -706,6 +754,7 @@ fun TodayScreen(
                     snap.briefing.highlights
                         .find { it.entityId == card.id }
                         ?.let { HighlightTile(it, compact) }
+                HomeCardKind.Group -> Unit
                 HomeCardKind.Sensor ->
                     (snap.sensors.find { it.entityId == card.id }
                             ?: EntityState(card.id, "unknown"))
@@ -763,6 +812,48 @@ fun TodayScreen(
         }
     }
 
+    // The open folder: its members are the same tiles as on Home.
+    LaunchedEffect(editing) { if (editing) openGroup = null }
+    if (!editing)
+        openGroup?.let { groupKey ->
+            val group =
+                layout.custom?.let { snapshot?.normalizeHomeLayout(it) }?.findCard(groupKey)?.card
+            if (group == null || !group.isGroup) {
+                openGroup = null
+                return@let
+            }
+            val members =
+                group.cards
+                    .filter { it.visible && cardAvailable(it) }
+                    // The folder lays its members out itself: their own size is ignored.
+                    .map { it.copy(size = null, wide = false, cols = null, rows = null) }
+            GroupPanel(
+                title = group.groupName,
+                onEdit =
+                    if (canManageHome) {
+                        {
+                            openGroup = null
+                            groupOnEdit = groupKey
+                            editing = true
+                        }
+                    } else null,
+                onDismiss = { openGroup = null },
+            ) {
+                if (members.isEmpty()) {
+                    Text("No tiles in this group yet.", color = Alles.Muted)
+                } else {
+                    TileGrid(members.map { TileSpan(2, 1) }, Modifier.fillMaxWidth()) {
+                        for (member in members) {
+                            key(member.key) {
+                                Box(propagateMinConstraints = true) {
+                                    HomeCard(member, TileSize.Compact, live = true)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     if (editing && snapshot != null) {
         HomeEditMode(
             snapshot = snapshot,
@@ -772,9 +863,11 @@ fun TodayScreen(
             onQueueLayout = onQueueHomeLayout,
             onLayoutSaved = onHomeLayoutSaved,
             startStyling = styleOnEdit,
+            startGroup = groupOnEdit,
             onDone = { profile ->
                 editing = false
                 styleOnEdit = null
+                groupOnEdit = null
                 if (profile != null) saved = profile
                 scope.launch { onRefresh() }
             },
@@ -844,7 +937,7 @@ fun TodayScreen(
             val announcementsPlaced =
                 snapshot.homeLayout.orEmpty().any { section ->
                     section.visible &&
-                        section.cards.any {
+                        section.cardsDeep().any {
                             it.visible &&
                                 it.kind == HomeCardKind.Overview &&
                                 it.id == OverviewCard.Announcements.id

@@ -104,6 +104,14 @@ choose **Done** when you are finished.
   colors, commands), and what happened to it today: the last 24 hours as a
   band of states, then a timeline of changes with each state as a colored pill
   (on, off, unavailable).
+- **Groups**: **Add tile** → **New group** makes a folder of tiles, as on an
+  Android home screen. The group tile shows its first four tiles' icons; tap
+  it and its tiles open in a panel, where each works as on Home (tap to run,
+  hold for its menu). Tap a group in edit mode (or the pencil in its panel)
+  to rename it, **Add tile** to it (new ones, or ones already on Home, which
+  move in), reorder or take tiles out (they go back onto Home after the
+  group), **Customize** its color and size, or **Ungroup** it. Removing a
+  group with its minus badge also puts its tiles back on Home.
 - **Sensor tiles** show one reading (temperature, power, a door, ...). Tap one
   for its graph over 24 hours or 7 days (a band of states for on/off sensors)
   and its recent activity. **Add

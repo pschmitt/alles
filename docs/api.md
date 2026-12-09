@@ -83,7 +83,7 @@ An explicitly saved `homeLayout` is an ordered list of
 `{id, kind, title, visible, size?, cards}` sections. The section kind is
 `briefing`, `nextUp`, `quickActions`, `aroundTheHouse`, or `cards`. `size` is
 `compact` for small tiles; it is left out for regular ones. Each card is a
-`{kind, id, visible, size?, wide?, cols?, rows?, title?, icon?, color?, confirm?}` object: `size` (`compact` or
+`{kind, id, visible, size?, wide?, cols?, rows?, title?, icon?, color?, confirm?, cards?}` object: `size` (`compact` or
 `regular`) overrides the section's size for that tile (`mini` is a square half
 of a compact tile, showing only the icon), and `wide: true` makes it span two
 columns. `cols` and `rows` (1 to 4 each, in grid units: four across, a small
@@ -99,12 +99,17 @@ ignore it). Home Assistant tiles keep their own `confirm` on the tile in
 palette, a launcher shortcut, the Quick Settings tile); the server stores both
 and runs nothing differently. Home Assistant tiles take `auto` or `mdi:name` as their `icon` too:
 `auto` shows the entity's icon as Home Assistant does. Card kinds are `bookmark`, `shortcut`,
-`overview`, `person`, `highlight`, and `sensor`. For an overview card, the ID is
+`overview`, `person`, `highlight`, `sensor`, and `group`. For an overview card, the ID is
 `briefing` (the old greeting card, no longer shown: clients drop it), `nextUp`, `weather`, `tasks`, `peopleAtHome`,
 `overdue`, `groceries`, or `haSearch` (the Home Assistant search); for a
 person, a `person.*` entity; for a highlight, the entity of one of the user's
 highlights (the briefing's `people[].entityId` and `highlights[].entityId`);
-for a sensor, any entity. The server keeps sensor entities live and sends their
+for a sensor, any entity; for a `group`, the client's own ID (letters, digits
+and `-`, such as `group-3fa9c2d1`). A group's `cards` are its tiles, in the
+same card format and shown in a folder when it is tapped: one level deep (a
+group holds no groups), and every tile still appears at most once on Home,
+inside a group or not. A group's `title` is its name ("Group" without one);
+its tiles' sizes are ignored inside the folder. The server keeps sensor entities live and sends their
 state in the snapshot's `sensors` (`[{entityId, state, friendlyName, unit,
 attributes}]`). Person and highlight cards
 whose entity is no longer configured stay in the layout and are not shown.
