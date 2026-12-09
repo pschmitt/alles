@@ -42,7 +42,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 url = "2"
 uuid = { version = "1", features = ["v7", "serde"] }
-web-push-native = { version = "0.5", default-features = false }
+web-push-native = { version = "0.6", default-features = false }
 
 [dev-dependencies]
 http-body-util = "0.1"
