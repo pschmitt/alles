@@ -147,9 +147,13 @@ and scenes.
 
 It also shows the tile's state and the controls the entity supports. A toggle
 tile has an on/off switch in its header. Lights can offer a brightness slider,
-color presets (and any other color), or a color temperature slider. Covers can
-offer Open, Stop, and Close buttons and a position slider. Drag anywhere on a
-slider; the value is sent when you let go. **Edit tile** opens the tile's
+color presets (and any other color), or a color temperature slider. A cover shows a
+window whose blind follows its position: drag the blind (or tap where it should
+stop, or use the arrow keys) and the position is sent when you let go. Open,
+Stop and Close sit beside it and Closed / 25% / 50% / 75% / Open presets below.
+On Home a cover tile shows how far it is open ("40%", "Open", "Closing…") and a
+bar along its bottom. Drag anywhere on a slider; the value is sent when you let
+go. **Edit tile** opens the tile's
 settings. These controls require write access to Home.
 
 ## Undo in Tasks

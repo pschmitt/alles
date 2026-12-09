@@ -206,6 +206,15 @@ const shortDate = timestamp => {
 };
 
 /* ---------- Toasts ---------- */
+// Toasts live in the top layer (a manual popover) so an open dialog's backdrop doesn't cover
+// them; shown again when a dialog is open, they move above it.
+function raiseToasts(region = $("#toasts")) {
+  if (!region?.showPopover) return;
+  const open = region.matches(":popover-open");
+  if (open && !document.querySelector("dialog[open]")) return;
+  if (open) region.hidePopover();
+  region.showPopover();
+}
 function toast(message, tone = "success", actions = [], options = {}) {
   if (!message) return;
   const region = $("#toasts");
@@ -231,6 +240,7 @@ function toast(message, tone = "success", actions = [], options = {}) {
   if (options.sticky) item.append(button("Dismiss", () => item.remove(), "toast-action"));
   region.append(item);
   while (region.children.length > 3) region.firstElementChild.remove();
+  raiseToasts(region);
   const timeout = options.timeoutSeconds ? options.timeoutSeconds * 1000
     : options.sticky ? null : tone === "error" || actions?.length ? 8000 : 3200;
   if (timeout !== null) setTimeout(() => {
@@ -4015,7 +4025,18 @@ function homeShortcutTile(shortcut, queued, {holdForControls = true} = {}) {
   text.append(node("span", shortcut.title, "title"));
   if (shortcut.subtitle) text.append(node("span", shortcut.subtitle, "subtitle"));
   tileButton.append(glyph, text);
-  if (shortcut.state?.state) {
+  const cover = coverState(shortcut);
+  if (cover) {
+    tileButton.classList.add("is-cover");
+    tileButton.append(node("span", cover.label, "state"));
+    tileButton.dataset.on = String(cover.open);
+    if (cover.position != null) {
+      // How far it is open, along the bottom of the tile.
+      const level = node("span", null, "cover-level");
+      level.style.setProperty("--position", `${cover.position}%`);
+      tileButton.append(level);
+    }
+  } else if (shortcut.state?.state) {
     const value = [shortcut.state.state, shortcut.state.unit].filter(Boolean).join(" ");
     tileButton.append(node("span", value, "state"));
     tileButton.dataset.on = String(onStates.has(shortcut.state.state));
@@ -4085,6 +4106,121 @@ function attachTileControls(tile, shortcut) {
   }, true);
 }
 
+/** A cover's state for its tile and sheet: `position` (0 closed, 100 open) when it reports one,
+    a short label ("40%", "Open", "Closing…") and whether it counts as open. Null for other tiles. */
+function coverState(shortcut) {
+  const entity = shortcut.controlEntity ?? shortcut.action?.entity_id ?? shortcut.id;
+  const controls = shortcut.controls ?? [];
+  if (!String(entity).startsWith("cover.") && !controls.some(control => ["open", "close", "position"].includes(control.id))) return null;
+  const raw = shortcut.state?.state ?? "";
+  const position = controls.find(control => control.id === "position")?.value ?? null;
+  const moving = {opening: "Opening…", closing: "Closing…"}[raw];
+  const label = moving ?? (raw === "unavailable" || raw === "unknown" ? "Unavailable"
+    : position != null ? (position >= 100 ? "Open" : position <= 0 ? "Closed" : `${position}%`)
+    : raw === "open" ? "Open" : raw === "closed" ? "Closed" : raw);
+  return {position, label, open: position != null ? position > 0 : raw === "open" || raw === "opening", moving: !!moving};
+}
+
+/** A cover's panel: a window whose blind follows its position (drag it, or tap where it should
+    stop), Open/Stop/Close beside it and presets below. `setLabel` updates the sheet's state line. */
+function coverControl(shortcut, cover, send, setLabel) {
+  const controls = shortcut.controls ?? [];
+  const control = id => controls.find(entry => entry.id === id);
+  const positionControl = control("position");
+  const wrap = node("div", null, "cover-control");
+  const pane = node("div", null, "cover-window");
+  const blind = node("span", null, "cover-blind");
+  const readout = node("span", null, "cover-readout");
+  pane.append(blind, readout);
+  let position = cover.position ?? (cover.open ? 100 : 0);
+  const paint = value => {
+    pane.style.setProperty("--closed", `${100 - value}%`);
+    readout.textContent = value >= 100 ? "Open" : value <= 0 ? "Closed" : `${value}% open`;
+    if (positionControl) {
+      pane.setAttribute("aria-valuenow", String(value));
+      pane.setAttribute("aria-valuetext", readout.textContent);
+    }
+  };
+  const commit = value => {
+    position = Math.max(0, Math.min(100, Math.round(value)));
+    paint(position);
+    positionControl.value = position;
+    setLabel(position >= 100 ? "Open" : position <= 0 ? "Closed" : `${position}%`);
+    navigator.vibrate?.(10);
+    send(positionControl, position);
+  };
+  if (positionControl) {
+    pane.tabIndex = 0;
+    pane.setAttribute("role", "slider");
+    pane.setAttribute("aria-label", `${shortcut.title} position`);
+    pane.setAttribute("aria-valuemin", "0");
+    pane.setAttribute("aria-valuemax", "100");
+    // The blind's lower edge follows the pointer: the top of the window is open, the bottom closed.
+    const at = event => {
+      const box = pane.getBoundingClientRect();
+      return 100 - Math.max(0, Math.min(1, (event.clientY - box.top) / box.height)) * 100;
+    };
+    let dragging = false, last = position;
+    pane.addEventListener("pointerdown", event => {
+      if (!event.isPrimary || event.button !== 0) return;
+      dragging = true;
+      pane.setPointerCapture(event.pointerId);
+      pane.classList.add("dragging");
+      last = Math.round(at(event));
+      paint(last);
+    });
+    pane.addEventListener("pointermove", event => {
+      if (!dragging) return;
+      last = Math.round(at(event));
+      paint(last);
+    });
+    const end = () => {
+      if (!dragging) return;
+      dragging = false;
+      pane.classList.remove("dragging");
+      commit(last);
+    };
+    pane.addEventListener("pointerup", end);
+    pane.addEventListener("pointercancel", () => { dragging = false; pane.classList.remove("dragging"); paint(position); });
+    let keyTimer;
+    pane.addEventListener("keydown", event => {
+      const step = {ArrowUp: 5, ArrowRight: 5, ArrowDown: -5, ArrowLeft: -5, PageUp: 25, PageDown: -25}[event.key];
+      const to = event.key === "Home" ? 0 : event.key === "End" ? 100 : step != null ? last + step : null;
+      if (to == null) return;
+      event.preventDefault();
+      last = Math.max(0, Math.min(100, to));
+      paint(last);
+      clearTimeout(keyTimer);
+      keyTimer = setTimeout(() => commit(last), 400);
+    });
+  } else {
+    pane.classList.add("static");
+  }
+  paint(position);
+
+  const buttons = node("div", null, "cover-buttons");
+  for (const [id, glyph, label, to] of [["open", "up", "Open", 100], ["stop", "stop", "Stop", null], ["close", "down", "Close", 0]]) {
+    const entry = control(id);
+    if (!entry) continue;
+    const press = iconButton(glyph, label, () => {
+      navigator.vibrate?.(10);
+      send(entry);
+      if (to != null) { paint(to); setLabel(to ? "Opening…" : "Closing…"); }
+    }, "cover-button");
+    press.append(node("span", label));
+    buttons.append(press);
+  }
+  wrap.append(pane, buttons);
+  if (positionControl) {
+    const presets = node("div", null, "cover-presets");
+    for (const [label, value] of [["Closed", 0], ["25%", 25], ["50%", 50], ["75%", 75], ["Open", 100]]) {
+      presets.append(button(label, () => commit(value), "cover-preset"));
+    }
+    wrap.append(presets);
+  }
+  return wrap;
+}
+
 /** A tile's controls; `options` turns it into an entity's dialog (the
     Home Assistant search): its own `send` and `onToggle`, no Edit, and an
     `after` section such as recent activity. */
@@ -4114,6 +4250,12 @@ function showTileControls(shortcut, trigger, options = {}) {
   let on = onStates.has(shortcut.state?.state);
   const brightness = shortcut.controls.find(control => control.id === "brightness");
   const describe = () => {
+    const coverNow = coverState(shortcut);
+    if (coverNow) {
+      state.textContent = coverNow.label;
+      dialog.classList.toggle("is-on", coverNow.open);
+      return;
+    }
     const parts = [shortcut.state?.state ? (on ? "On" : shortcut.state.state === "off" ? "Off" : shortcut.state.state) : shortcut.subtitle];
     if (on && brightness?.value != null) parts.push(`${brightness.value}%`);
     state.textContent = parts.filter(Boolean).join(" · ");
@@ -4159,7 +4301,9 @@ function showTileControls(shortcut, trigger, options = {}) {
     body.append(info);
   }
   const writable = canWrite("home");
-  const commands = writable ? shortcut.controls.filter(control => control.min == null) : [];
+  const cover = writable && coverState(shortcut);
+  if (cover) body.append(coverControl(shortcut, cover, send, label => { state.textContent = label; }));
+  const commands = writable && !cover ? shortcut.controls.filter(control => control.min == null) : [];
   if (commands.length) {
     const row = node("div", null, "tile-controls-commands");
     const commandIcon = {open: "up", close: "down", stop: "stop", run: "play", lock: "lock", unlock: "lock", play_pause: "play", start: "play", return: "home"};
@@ -4170,7 +4314,7 @@ function showTileControls(shortcut, trigger, options = {}) {
     body.append(row);
   }
 
-  for (const control of writable ? shortcut.controls.filter(entry => entry.min != null) : []) {
+  for (const control of writable && !cover ? shortcut.controls.filter(entry => entry.min != null) : []) {
     if (control.id === "color") { body.append(colorControl(control, value => send(control, value))); continue; }
     const unit = control.id === "temperature" ? " K" : "%";
     const wrap = node("div", null, `tile-slider tile-slider-${control.id}`);

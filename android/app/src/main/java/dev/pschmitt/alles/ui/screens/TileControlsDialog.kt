@@ -106,6 +106,9 @@ internal fun TileControlsDialog(
     var on by remember(shortcut.id) { mutableStateOf(shortcut.isOn) }
     val brightness = shortcut.controls.find { it.id == "brightness" }
     var level by remember(shortcut.id) { mutableStateOf(brightness?.value) }
+    // A cover gets its own panel; its state line follows what was just sent.
+    val cover = if (writable) shortcut.coverState() else null
+    var coverLabel by remember(shortcut.id, shortcut.state) { mutableStateOf(cover?.label) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -140,16 +143,17 @@ internal fun TileControlsDialog(
                         overflow = TextOverflow.Ellipsis,
                     )
                     val state =
-                        listOfNotNull(
-                                when {
-                                    shortcut.state == null -> shortcut.subtitle
-                                    on -> "On"
-                                    shortcut.state.state == "off" -> "Off"
-                                    else -> shortcut.state.state
-                                },
-                                level?.takeIf { on }?.let { "$it%" },
-                            )
-                            .joinToString(" · ")
+                        coverLabel
+                            ?: listOfNotNull(
+                                    when {
+                                        shortcut.state == null -> shortcut.subtitle
+                                        on -> "On"
+                                        shortcut.state.state == "off" -> "Off"
+                                        else -> shortcut.state.state
+                                    },
+                                    level?.takeIf { on }?.let { "$it%" },
+                                )
+                                .joinToString(" · ")
                     if (state.isNotEmpty()) {
                         Text(
                             state,
@@ -251,8 +255,10 @@ internal fun TileControlsDialog(
                 }
             }
 
+            if (cover != null) CoverControl(shortcut, cover, send) { coverLabel = it }
             val commands =
-                if (writable) shortcut.controls.filter { it.min == null } else emptyList()
+                if (writable && cover == null) shortcut.controls.filter { it.min == null }
+                else emptyList()
             if (commands.isNotEmpty()) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -303,7 +309,7 @@ internal fun TileControlsDialog(
                 }
             }
 
-            (if (writable) shortcut.controls else emptyList()).forEach { control ->
+            (if (writable && cover == null) shortcut.controls else emptyList()).forEach { control ->
                 val min = control.min ?: return@forEach
                 val max = control.max ?: return@forEach
                 key(shortcut.id, shortcut.controlEntity, control.id) {

@@ -845,6 +845,8 @@ button.task-body:hover .task-content { color: var(--lime); }
 
 /* ---------- Toasts ---------- */
 .toasts { position: fixed; z-index: 50; left: 50%; bottom: 1.5rem; display: grid; gap: .5rem; justify-items: center; width: min(100% - 2rem, 28rem); transform: translateX(-50%); pointer-events: none; }
+/* #toasts is a popover (top layer, above dialogs): none of its default box, only the position above. */
+.toasts { top: auto; right: auto; margin: 0; padding: 0; border: 0; background: none; color: inherit; overflow: visible; }
 .toast { display: flex; align-items: center; gap: .65rem; max-width: 100%; padding: .75rem 1.1rem; border: 1px solid var(--outline); border-radius: 999px; background: var(--surface-top); box-shadow: 0 16px 40px rgb(0 0 0 / .45); font-size: .925rem; font-weight: 500; pointer-events: auto; animation: toast-in .45s var(--ease-spring); }
 .toast svg.icon { color: var(--accent, var(--lime)); }
 .toast[data-tone="error"] { --accent: var(--coral); }
@@ -1746,3 +1748,43 @@ svg.icon.mdi { fill: currentColor; stroke: none; }
 .ha-tiles-picker .entity-search-list { max-height: min(60vh, 32rem); overflow-y: auto; }
 .ha-tiles-picker .home-add-row[aria-pressed="true"] { background: color-mix(in srgb, var(--lime) 12%, transparent); }
 .ha-tiles-picker .ha-tiles-status { margin: 0; }
+
+/* Covers: on Home, how far it is open along the tile's bottom; in its sheet, a window whose
+   blind follows the position (drag it), Open/Stop/Close beside it and presets below. */
+.shortcut.is-cover .cover-level { position: absolute; left: 1.15rem; right: 1.15rem; bottom: .75rem; height: .25rem; border-radius: 999px; background: var(--surface-top); overflow: hidden; }
+.shortcut.is-cover .cover-level::after { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--position); border-radius: inherit; background: var(--accent); transition: width .3s var(--ease-out); }
+.cover-control { display: grid; grid-template-columns: minmax(0, 1fr) minmax(5.5rem, auto); gap: .75rem; }
+.cover-window {
+  --closed: 0%;
+  position: relative; height: 15rem; border: 2px solid var(--surface-top); border-radius: var(--radius-m); overflow: hidden;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--sky) 38%, var(--surface-high)), var(--surface-high));
+  cursor: ns-resize; touch-action: none; user-select: none;
+}
+/* The window's cross bars, behind the blind. */
+.cover-window::before, .cover-window::after { content: ""; position: absolute; background: var(--surface-top); }
+.cover-window::before { left: 50%; top: 0; bottom: 0; width: 2px; transform: translateX(-50%); }
+.cover-window::after { top: 50%; left: 0; right: 0; height: 2px; transform: translateY(-50%); }
+.cover-window.static { cursor: default; }
+.cover-window:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cover-blind {
+  position: absolute; z-index: 1; inset: 0 0 auto 0; height: var(--closed);
+  background: repeating-linear-gradient(180deg, var(--surface-top) 0 .85rem, color-mix(in srgb, var(--surface-top) 65%, #000) .85rem 1rem);
+  box-shadow: 0 .35rem .8rem rgb(0 0 0 / .25); transition: height .3s var(--ease-out);
+}
+/* The blind's bottom rail, the part you pull. */
+.cover-blind::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: .35rem; background: var(--accent); }
+.cover-window.dragging .cover-blind { transition: none; }
+.cover-readout { position: absolute; z-index: 2; left: .7rem; bottom: .7rem; padding: .25rem .7rem; border-radius: 999px; background: color-mix(in srgb, var(--surface) 85%, transparent); font-weight: 700; font-variant-numeric: tabular-nums; pointer-events: none; }
+.cover-buttons { display: flex; flex-direction: column; gap: .5rem; }
+.cover-button {
+  display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: .3rem;
+  border: 0; border-radius: var(--radius-m); background: var(--surface-high); color: var(--soft); font-size: .85rem; font-weight: 600;
+  transition: background .2s, color .2s, transform .15s var(--ease-out);
+}
+.cover-button .icon { width: 1.5rem; height: 1.5rem; }
+.cover-button:hover { background: var(--surface-top); color: var(--text); }
+.cover-button:active { transform: scale(.95); background: var(--accent); color: var(--ink); }
+.cover-presets { grid-column: 1 / -1; display: flex; gap: .35rem; padding: .3rem; border-radius: var(--radius-m); background: var(--surface-high); }
+.cover-preset { flex: 1; min-height: 2.5rem; border: 0; border-radius: 999px; background: transparent; color: var(--soft); font-weight: 600; transition: background .2s, color .2s; }
+.cover-preset:hover { background: var(--surface-top); color: var(--text); }
+.cover-preset:active { background: var(--accent); color: var(--ink); }

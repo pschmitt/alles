@@ -109,7 +109,7 @@ or **Customize** for Next up, Resume watching and bookmarks) makes a tile ask
 before it acts, as on the web; for Home Assistant tiles that includes launcher
 shortcuts and the Quick Settings tile, but not its hold menu (whose first entry
 is its action: **Toggle**, **Run**, **Activate**) or sheet. **Controls** opens a Home Assistant tile's sheet: what it does, a **Run** button for scripts and scenes, an on/off
-switch, sliders, color presets and cover buttons. Holding never runs it. The
+switch, sliders, color presets and, for covers, the window with its blind, buttons and presets as on the web. Holding never runs it. The
 **Search Home Assistant** tile and sensor tiles work as on the web: search
 anything you can control and open its controls, or tap a sensor for its graph
 and activity. Admins get an

@@ -1,6 +1,7 @@
 package dev.pschmitt.alles.ui.screens
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -30,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,11 +59,14 @@ internal fun ShortcutTile(
     onLongClick: (() -> Unit)? = null,
     compact: Boolean = false,
 ) {
-    // A toggle that is on lights up in lime, whatever its configured colour.
-    val slot = if (shortcut.isOn) "lime" else shortcut.color
+    // A cover shows how far it is open, as its label and as a bar.
+    val cover = shortcut.coverState()
+    // A toggle that is on (a cover that is open) lights up in lime, whatever its configured colour.
+    val slot = if (shortcut.isOn || cover?.open == true) "lime" else shortcut.color
     val subtitle =
         when {
             queued -> "Queued"
+            cover != null -> cover.label
             shortcut.state != null -> describe(shortcut)
             else -> shortcut.subtitle
         }
@@ -74,6 +80,7 @@ internal fun ShortcutTile(
         onClick,
         onLongClick,
         compact,
+        level = cover?.position?.let { it / 100f },
     )
 }
 
@@ -89,6 +96,8 @@ internal fun DashboardTile(
     onLongClick: (() -> Unit)? = null,
     compact: Boolean = false,
     leading: (@Composable () -> Unit)? = null,
+    /** A level from 0 to 1 as a thin bar under the text, such as how far a cover is open. */
+    level: Float? = null,
 ) {
     var showMenu by remember { mutableStateOf(false) }
     ItemMenu(showMenu, { showMenu = false }, title, menu)
@@ -142,6 +151,7 @@ internal fun DashboardTile(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                level?.let { LevelBar(it, content, Modifier.padding(top = 4.dp)) }
             }
         }
         return
@@ -173,20 +183,23 @@ internal fun DashboardTile(
                 modifier = Modifier.size(30.dp),
             )
         if (wide) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(
-                    title,
-                    style = MaterialTheme.typography.headlineMedium.copy(fontSize = 30.sp),
-                    color = content,
-                    modifier = Modifier.weight(1f),
-                )
-                subtitle?.let {
+            Column {
+                Row(verticalAlignment = Alignment.Bottom) {
                     Text(
-                        it,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = content.copy(alpha = 0.7f),
+                        title,
+                        style = MaterialTheme.typography.headlineMedium.copy(fontSize = 30.sp),
+                        color = content,
+                        modifier = Modifier.weight(1f),
                     )
+                    subtitle?.let {
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = content.copy(alpha = 0.7f),
+                        )
+                    }
                 }
+                level?.let { LevelBar(it, content, Modifier.padding(top = 8.dp)) }
             }
         } else {
             Column {
@@ -203,8 +216,20 @@ internal fun DashboardTile(
                         color = content.copy(alpha = 0.7f),
                     )
                 }
+                level?.let { LevelBar(it, content, Modifier.padding(top = 8.dp)) }
             }
         }
+    }
+}
+
+/** A thin bar filled to [level] (0 to 1) in [color], on a faint track of the same color. */
+@Composable
+private fun LevelBar(level: Float, color: Color, modifier: Modifier = Modifier) {
+    val fill by animateFloatAsState(level.coerceIn(0f, 1f), tween(300), label = "Level")
+    Box(
+        modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(color.copy(alpha = 0.22f))
+    ) {
+        Box(Modifier.fillMaxWidth(fill).fillMaxHeight().background(color, CircleShape))
     }
 }
 
