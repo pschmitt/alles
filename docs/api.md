@@ -46,12 +46,13 @@ All `/api/v1` routes except `/auth/token` need `Authorization: Bearer
 | `POST` | `/api/v1/tv/requests` | TV write access: `{mediaType, tmdbId}` requests it as the user; Seerr's refusals answer 409 with its message |
 | `GET` | `/api/v1/tv/requests/{id}` | TV read access: the caller's Seerr request with seasons and synopsis |
 | `DELETE` | `/api/v1/tv/requests/{id}` | TV write access: remove the caller's own pending Seerr request, or their own request in another state with Seerr Manage Requests or Admin permission |
-| `GET` | `/api/v1/tv/downloads/{id}` | TV read access: Transmission transfer details and file progress |
-| `POST` | `/api/v1/tv/downloads/{id}/start` | TV write access: resume a torrent (`/stop` pauses it) |
+| `GET` | `/api/v1/tv/downloads/{id}` | TV read access: labeled TV torrent details and file progress |
+| `POST` | `/api/v1/tv/downloads/{id}/start` | TV write access: resume a labeled TV torrent (`/stop` pauses it) |
 | `POST` | `/api/v1/tv/play` | TV read access: `{itemId, audioIndex?, subtitleIndex?, burn?, startMs?}` → `{token, url, kind, startMs, durationMs, title, subtitle, audio, subtitles, audioIndex, subtitleIndex, next, jellyfinUrl}`, see [tv.md](tv.md#playing) |
 | `POST` | `/api/v1/tv/play/{token}/progress` | `{positionMs, stopped}`: save the position in Jellyfin; `stopped` ends the stream |
 | `GET` | `/tv/stream/{token}/...` | No bearer token: the stream's video, playlists, segments and subtitles, with range requests |
-| `DELETE` | `/api/v1/tv/downloads/{id}` | TV write access: remove a torrent; `?deleteData=true` deletes its files too |
+| `DELETE` | `/api/v1/tv/downloads/{id}` | TV write access: remove a labeled TV torrent; `?deleteData=true` deletes its files too |
+| `GET` | `/api/v1/stash/downloads` | Stash read access: Whisparr-labeled Transmission transfers with labels and progress |
 | `GET` | `/api/v1/push/vapid` | The VAPID public key |
 | `POST` | `/api/v1/push/subscriptions` | `{endpoint, p256dh, auth}` for this device |
 | `DELETE` | `/api/v1/push/subscriptions` | Drop this device's subscription |

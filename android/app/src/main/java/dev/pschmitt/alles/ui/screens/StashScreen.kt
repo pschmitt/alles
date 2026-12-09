@@ -51,6 +51,7 @@ import dev.pschmitt.alles.data.MediaDownloads
 import dev.pschmitt.alles.data.Repository
 import dev.pschmitt.alles.net.StashResults
 import dev.pschmitt.alles.net.StashScene
+import dev.pschmitt.alles.net.TvDownload
 import dev.pschmitt.alles.ui.components.Artwork
 import dev.pschmitt.alles.ui.components.CloseButton
 import dev.pschmitt.alles.ui.components.DownloadProgress
@@ -59,6 +60,8 @@ import dev.pschmitt.alles.ui.components.downloadLabel
 import dev.pschmitt.alles.ui.player.PlayerActivity
 import dev.pschmitt.alles.ui.theme.Alles
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -113,6 +116,24 @@ fun StashScreen(
     }
 
     val localOnly = downloadedOnly || !online
+    var transfers by remember(repository, username) { mutableStateOf(emptyList<TvDownload>()) }
+    var transfersFailed by remember(repository, username) { mutableStateOf(false) }
+    LaunchedEffect(repository, username, localOnly) {
+        if (localOnly) return@LaunchedEffect
+        while (isActive) {
+            try {
+                transfers = repository.api.stashDownloads()
+                transfersFailed = false
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                transfers = emptyList()
+                transfersFailed = true
+            }
+            delay(15_000)
+        }
+    }
+
     val scenes =
         if (localOnly)
             saved
@@ -172,6 +193,20 @@ fun StashScreen(
                 }
             }
         }
+        if (!localOnly && transfers.isNotEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }) { SectionLabel("Transmission downloads") }
+            items(
+                transfers.take(15),
+                key = { "torrent-${it.id}" },
+                span = { GridItemSpan(maxLineSpan) },
+            ) {
+                DownloadRow(it)
+            }
+        }
+        if (!localOnly && transfersFailed)
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Text("Couldn't load Transmission downloads.")
+            }
         if (!online) item(span = { GridItemSpan(maxLineSpan) }) { Text("Offline · Downloads") }
         if (!localOnly && loading) item(span = { GridItemSpan(maxLineSpan) }) { Text("Loading…") }
         if (!localOnly && failed)

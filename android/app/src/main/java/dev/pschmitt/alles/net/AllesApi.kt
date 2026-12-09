@@ -210,6 +210,8 @@ class AllesApi(private val session: SessionStore) {
     suspend fun stashScenes(query: String, page: Int): StashResults =
         get("/api/v1/stash/scenes?q=${java.net.URLEncoder.encode(query, "UTF-8")}&page=$page")
 
+    suspend fun stashDownloads(): List<TvDownload> = get("/api/v1/stash/downloads")
+
     suspend fun stashPlay(id: String): StashLink =
         post("/api/v1/stash/scenes/$id/play", JsonObject(emptyMap()))
 

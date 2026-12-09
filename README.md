@@ -72,13 +72,13 @@ when the network returns.
   between web and Android. On Android 12+ a phone can follow its Material You
   colors instead. [Appearance](docs/web.md#appearance)
 - **TV**: play and download Jellyfin movies and episodes, browse episode
-  thumbnails in show details, manage Transmission downloads, remove eligible
+  thumbnails in show details, manage labeled TV torrents, remove eligible
   Seerr requests from their details, and see what Sonarr and Radarr expect next.
   Android downloads originals in the background, with a progress notification
   and resume, and keeps them in app storage for offline playback.
   [TV](docs/tv.md)
 - **Private Stash library**. Search, preview, play, and download scenes in a separate tab.
-  Android can require biometrics for Stash and Admin. [Stash](docs/stash.md)
+  See Whisparr transfers and use optional Android biometric locks. [Stash](docs/stash.md)
 - **Tabs and access**: an admin decides per user which tabs they get and
   whether they are read only; users can hide the tabs they don't use and
   long-press a tab to drag it to a new place. Three taps on TV show a hidden
@@ -148,8 +148,8 @@ services, with no extra app or background service.
 | [Sync](docs/sync.md) | Snapshot, outbox and how offline works |
 | [Push](docs/push.md) | Live events, push delivery, rich notifications, device targeting, and deep links |
 | [Web and admin](docs/web.md) | Browser app, dashboard customization, Home Assistant tile controls, bookmarks, chat previews and upload progress, admin access, impersonation, location requests, and Ask a phone |
-| [TV](docs/tv.md) | Playback, downloads, episode thumbnails, Seerr request details, and torrent controls |
-| [Stash](docs/stash.md) | Private scene search, playback, downloads, and Android biometric locks |
+| [TV](docs/tv.md) | Playback, downloads, episode thumbnails, Seerr request details, and labeled torrent controls |
+| [Stash](docs/stash.md) | Private scene search, playback, Whisparr transfers, and Android biometric locks |
 | [Android app](docs/android.md) | Building, signing, releases, F-Droid |
 
 ## License

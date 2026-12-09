@@ -13,6 +13,7 @@ use tokio::sync::Mutex;
 use crate::access::{Access, Tab};
 use crate::auth::CurrentUser;
 use crate::config::{StashConfig, read_secret};
+use crate::connectors::media::{Download, DownloadScope};
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 
@@ -148,9 +149,25 @@ async fn authorized<'a>(state: &'a AppState, user: &CurrentUser) -> ApiResult<&'
 
 pub fn routes() -> Router<AppState> {
     Router::new()
+        .route("/stash/downloads", get(downloads))
         .route("/stash/scenes", get(search))
         .route("/stash/scenes/{id}/play", post(play))
         .route("/stash/scenes/{id}/download", post(download))
+}
+
+async fn downloads(
+    State(state): State<AppState>,
+    user: CurrentUser,
+) -> ApiResult<impl IntoResponse> {
+    authorized(&state, &user).await?;
+    let downloads: Vec<Download> = match state.media_for(&user.username) {
+        Some(media) if media.has_transmission() => media
+            .downloads(DownloadScope::Stash)
+            .await
+            .map_err(|e| ApiError::Upstream("transmission", e))?,
+        _ => Vec::new(),
+    };
+    Ok(([(header::CACHE_CONTROL, PRIVATE)], Json(downloads)))
 }
 
 pub fn stream_routes() -> Router<AppState> {

@@ -322,10 +322,13 @@ async fn control(
     if !media.has_transmission() {
         return Err(ApiError::NotConfigured("transmission"));
     }
-    media
+    if !media
         .control(id, command)
         .await
-        .map_err(|e| ApiError::Upstream("transmission", e))?;
+        .map_err(|e| ApiError::Upstream("transmission", e))?
+    {
+        return Err(ApiError::NotFound);
+    }
     tracing::info!(user = %user.username, torrent = id, ?command, "torrent changed");
     Ok(StatusCode::NO_CONTENT)
 }

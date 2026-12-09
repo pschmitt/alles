@@ -645,7 +645,7 @@ fun TvScreen(
         }
 
         val watching = data.watching
-        val downloads = data.downloads.orEmpty()
+        val downloads = data.downloads.orEmpty().filter { it.labels.isNotEmpty() }
         val requests = data.requests.orEmpty()
         val upcoming = data.upcoming.orEmpty()
         val anyService =
@@ -993,6 +993,7 @@ private fun TvDetailsScreen(
                 item {
                     ProgressBar(item.progress.toFloat())
                     TvFacts(
+                        "Labels" to item.labels.joinToString(", ").ifEmpty { null },
                         "Status" to (downloadLabels[item.status] ?: item.status),
                         "Progress" to "${(item.progress * 100).toInt()}% of ${bytes(item.size)}",
                         "Download speed" to "${bytes(item.rateDown)}/s",
@@ -1383,13 +1384,13 @@ internal fun MediaCardLayout(
 }
 
 @Composable
-private fun DownloadRow(
+internal fun DownloadRow(
     item: TvDownload,
-    write: Boolean,
-    onDetails: () -> Unit,
-    onToggle: () -> Unit,
-    onRemove: () -> Unit,
-    onDelete: () -> Unit,
+    write: Boolean = false,
+    onDetails: (() -> Unit)? = null,
+    onToggle: () -> Unit = {},
+    onRemove: () -> Unit = {},
+    onDelete: () -> Unit = {},
 ) {
     var menu by remember { mutableStateOf(false) }
     val paused = item.status == "stopped"
@@ -1425,10 +1426,14 @@ private fun DownloadRow(
             Modifier.fillMaxWidth()
                 .clip(RoundedCornerShape(22.dp))
                 .background(Alles.Surface)
-                .pressable(
-                    onClick = onDetails,
-                    label = item.name,
-                    onLongClick = if (write) ({ menu = true }) else null,
+                .then(
+                    if (onDetails == null) Modifier
+                    else
+                        Modifier.pressable(
+                            onClick = onDetails,
+                            label = item.name,
+                            onLongClick = if (write) ({ menu = true }) else null,
+                        )
                 )
                 .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
@@ -1440,6 +1445,7 @@ private fun DownloadRow(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (item.labels.isNotEmpty()) Muted(item.labels.joinToString(", "))
             Text(
                 item.error ?: facts.joinToString(" · "),
                 style = MaterialTheme.typography.bodyMedium,

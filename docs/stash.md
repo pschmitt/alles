@@ -7,6 +7,10 @@ preview if Stash has generated one. Select the thumbnail to play the scene or
 open its info to download the original. Scene results stay inside the tab, outside the
 command palette and global search.
 
+On web and Android, **Transmission downloads** shows transfers labeled
+`whisparr` from the account’s configured media stack. The section shows labels,
+progress, and transfer status.
+
 On Android, **Downloads** shows the scenes saved to app-private storage. Open a
 scene's info and choose **Delete download** to free the space on that device.
 Playback opens the local copy first and works offline. An in-progress download

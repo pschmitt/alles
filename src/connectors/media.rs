@@ -177,6 +177,7 @@ pub struct SearchResult {
 pub struct Download {
     pub id: i64,
     pub name: String,
+    pub labels: Vec<String>,
     pub progress: f64,
     /// `stopped`, `queued`, `checking`, `downloading` or `seeding`.
     pub status: &'static str,
@@ -187,6 +188,27 @@ pub struct Download {
     pub size: i64,
     pub error: Option<String>,
     pub added_at: Option<i64>,
+}
+
+#[derive(Clone, Copy)]
+pub enum DownloadScope {
+    Tv,
+    Stash,
+}
+
+impl DownloadScope {
+    fn contains(self, labels: &[String]) -> bool {
+        let has = |name| {
+            labels
+                .iter()
+                .any(|label| label.trim().eq_ignore_ascii_case(name))
+        };
+        let whisparr = has("whisparr");
+        match self {
+            Self::Tv => !whisparr && ["sonarr", "radarr", "seerr"].into_iter().any(has),
+            Self::Stash => whisparr,
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -376,7 +398,7 @@ impl Media {
             },
             async {
                 match &self.transmission {
-                    Some(_) => Some(self.downloads().await),
+                    Some(_) => Some(self.downloads(DownloadScope::Tv).await),
                     None => None,
                 }
             },
@@ -1054,13 +1076,13 @@ impl Media {
         bail!("Transmission kept asking for a new session")
     }
 
-    async fn downloads(&self) -> anyhow::Result<Vec<Download>> {
+    pub async fn downloads(&self, scope: DownloadScope) -> anyhow::Result<Vec<Download>> {
         let reply = self
             .rpc(
                 "torrent-get",
                 json!({ "fields": [
                     "id", "name", "percentDone", "status", "rateDownload", "rateUpload",
-                    "eta", "totalSize", "error", "errorString", "addedDate",
+                    "eta", "totalSize", "error", "errorString", "addedDate", "labels",
                 ] }),
             )
             .await?;
@@ -1069,6 +1091,7 @@ impl Media {
             .into_iter()
             .flatten()
             .filter_map(download)
+            .filter(|item| scope.contains(&item.labels))
             .collect();
         // Busy ones first, then the newest.
         list.sort_by_key(|d| {
@@ -1088,7 +1111,7 @@ impl Media {
                 json!({
                     "ids": [id],
                     "fields": ["id", "name", "percentDone", "status", "rateDownload", "rateUpload",
-                        "eta", "totalSize", "error", "errorString", "addedDate", "files"],
+                        "eta", "totalSize", "error", "errorString", "addedDate", "labels", "files"],
                 }),
             )
             .await?;
@@ -1096,6 +1119,9 @@ impl Media {
         let Some(download) = download(raw) else {
             return Ok(None);
         };
+        if !DownloadScope::Tv.contains(&download.labels) {
+            return Ok(None);
+        }
         let files = raw["files"]
             .as_array()
             .into_iter()
@@ -1112,7 +1138,14 @@ impl Media {
     }
 
     /// `start`, `stop` or `remove` one torrent.
-    pub async fn control(&self, id: i64, command: Control) -> anyhow::Result<()> {
+    pub async fn control(&self, id: i64, command: Control) -> anyhow::Result<bool> {
+        let reply = self
+            .rpc("torrent-get", json!({ "ids": [id], "fields": ["labels"] }))
+            .await?;
+        if !DownloadScope::Tv.contains(&download_labels(&reply["torrents"][0])) {
+            return Ok(false);
+        }
+
         let (method, arguments) = match command {
             Control::Start => ("torrent-start", json!({ "ids": [id] })),
             Control::Stop => ("torrent-stop", json!({ "ids": [id] })),
@@ -1122,7 +1155,7 @@ impl Media {
             ),
         };
         self.rpc(method, arguments).await?;
-        Ok(())
+        Ok(true)
     }
 
     pub fn has_transmission(&self) -> bool {
@@ -1277,6 +1310,16 @@ fn original_filename(raw: &Value) -> Option<String> {
     Some(name.to_owned())
 }
 
+fn download_labels(raw: &Value) -> Vec<String> {
+    raw["labels"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect()
+}
+
 fn download(raw: &Value) -> Option<Download> {
     let status = match raw["status"].as_i64()? {
         0 => "stopped",
@@ -1289,6 +1332,7 @@ fn download(raw: &Value) -> Option<Download> {
     Some(Download {
         id: raw["id"].as_i64()?,
         name: raw["name"].as_str()?.to_owned(),
+        labels: download_labels(raw),
         progress: raw["percentDone"].as_f64().unwrap_or(0.0).clamp(0.0, 1.0),
         status,
         rate_down: raw["rateDownload"].as_i64().unwrap_or(0),
@@ -1394,6 +1438,24 @@ fn encode(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn transmission_labels_route_downloads_to_one_view() {
+        for (raw, tv, stash) in [
+            (json!({}), false, false),
+            (json!({"labels": []}), false, false),
+            (json!({"labels": ["other", 7]}), false, false),
+            (json!({"labels": ["Sonarr"]}), true, false),
+            (json!({"labels": ["radarr", "other"]}), true, false),
+            (json!({"labels": ["seerr"]}), true, false),
+            (json!({"labels": ["whisparr"]}), false, true),
+            (json!({"labels": ["radarr", " WHISPARR "]}), false, true),
+        ] {
+            let labels = download_labels(&raw);
+            assert_eq!(DownloadScope::Tv.contains(&labels), tv, "{raw}");
+            assert_eq!(DownloadScope::Stash.contains(&labels), stash, "{raw}");
+        }
+    }
 
     #[test]
     fn seerr_owners_need_request_management_permission_after_approval() {

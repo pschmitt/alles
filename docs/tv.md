@@ -12,7 +12,7 @@ server, which holds the API keys; the apps only talk to Alles.
 | Continue watching, Next up, Recently added | Jellyfin | Play from the poster or open details from the title. |
 | Search | Jellyfin, Seerr | What your library has (play it) comes first; below, Seerr results to request. The command palette finds library titles too. |
 | Your requests | Seerr | The user's last requests that are not available yet. |
-| Downloads | Transmission | Progress, speed and time left; pause, resume, remove (optionally with the files). |
+| Downloads | Transmission | Transfers labeled `sonarr`, `radarr`, or `seerr`, with labels, progress, speed, and controls. |
 | Coming up | Sonarr, Radarr | Episodes and releases from yesterday to two weeks ahead. |
 
 **Edit** at the top works like Home's edit mode, on the web and on Android:
@@ -48,6 +48,9 @@ and shows the same progress on the info page. A dropped connection resumes
 where it stopped, a few times on its own; if it still fails, the notification
 and the info page say why and offer **Retry**. Stash scenes download the same
 way.
+
+Alles matches Transmission labels without regard to case. A transfer labeled
+`whisparr` appears only in [Stash](stash.md), even if it also has a TV label.
 
 Select a Transmission download for transfer rates, progress, errors, and
 its file list. TV write access enables Pause or Resume and removal, with

@@ -5365,7 +5365,9 @@ function renderStash(content) {
   submit.append(icon("search"), document.createTextNode("Search"));
   form.append(input, submit);
   const results = node("div", null, "tv-body stash-results");
-  library.append(head, form, results);
+  const transfers = node("section", null, "tv-list");
+  transfers.hidden = true;
+  library.append(head, form, transfers, results);
   content.append(library);
 
   let pending;
@@ -5414,7 +5416,27 @@ function renderStash(content) {
     }
   }
   form.addEventListener("submit", event => { event.preventDefault(); void load(input.value.trim(), 1); });
+  async function loadTransfers() {
+    if (!library.isConnected) return;
+    try {
+      const items = await json("/stash/downloads");
+      if (!library.isConnected) return;
+      transfers.hidden = !items.length;
+      transfers.replaceChildren();
+      if (items.length) {
+        const list = node("ul", null, "list-rows");
+        for (const item of items.slice(0, 15)) list.append(downloadRow(item, true));
+        transfers.append(sectionTitle("Transmission downloads", items.length), list);
+      }
+    } catch {
+      if (!library.isConnected) return;
+      transfers.hidden = false;
+      transfers.replaceChildren(empty("alert", "Couldn't load Transmission downloads."));
+    }
+    setTimeout(loadTransfers, 15000);
+  }
   void load("", 1);
+  void loadTransfers();
 }
 
 function stashCard(scene) {
@@ -5671,12 +5693,13 @@ function drawTv(body, data) {
     built[id] = section;
   }
 
-  if (data.downloads?.length) {
+  const downloads = data.downloads?.filter(item => item.labels?.length) ?? [];
+  if (downloads.length) {
     const section = node("section", null, "tv-list");
-    const active = data.downloads.filter(item => ["downloading", "checking", "queued"].includes(item.status));
-    section.append(sectionTitle("Downloads", active.length || data.downloads.length));
+    const active = downloads.filter(item => ["downloading", "checking", "queued"].includes(item.status));
+    section.append(sectionTitle("Downloads", active.length || downloads.length));
     const list = node("ul", null, "list-rows");
-    for (const item of data.downloads.slice(0, 15)) list.append(downloadRow(item));
+    for (const item of downloads.slice(0, 15)) list.append(downloadRow(item));
     section.append(list);
     built.downloads = section;
   }
@@ -5933,6 +5956,7 @@ function openTvDetails(section, id, {parent, route} = {}) {
         for (const action of downloadControls(item)) actions.append(tvAction(action.label, action.icon, action.run));
         const bar = node("span", null, "progress");
         bar.style.setProperty("--value", String(item.progress));
+        fact("Labels", item.labels?.join(", "));
         fact("Status", downloadLabels[item.status] ?? item.status);
         fact("Progress", `${Math.floor(item.progress * 100)}% of ${bytes(item.size)}`);
         fact("Download speed", `${bytes(item.rateDown)}/s`);
@@ -5983,11 +6007,12 @@ function tvDetailHeading(title, poster) {
   return head;
 }
 
-function downloadRow(item) {
+function downloadRow(item, readOnly = false) {
   const row = node("li", null, "download-row");
   row.dataset.status = item.status;
   const text = node("div", null, "row-text");
-  text.append(tvDetailLink("downloads", item.id, item.name));
+  text.append(readOnly ? node("strong", item.name) : tvDetailLink("downloads", item.id, item.name));
+  if (item.labels?.length) text.append(node("small", item.labels.join(", ")));
   const facts = [];
   if (item.status === "downloading") {
     facts.push(`${bytes(item.rateDown)}/s`);
@@ -5999,12 +6024,11 @@ function downloadRow(item) {
   bar.style.setProperty("--value", String(item.progress));
   text.append(bar);
   row.append(text);
-  const controls = downloadControls(item);
-  if (canWrite("tv")) {
+  if (!readOnly && canWrite("tv")) {
     const paused = item.status === "stopped";
     row.append(iconButton(paused ? "play" : "pause", paused ? "Resume" : "Pause", () => run(() => controlDownload(item, paused ? "start" : "stop"))));
   }
-  attachMenu(row, () => controls, item.name);
+  if (!readOnly) attachMenu(row, () => downloadControls(item), item.name);
   return row;
 }
 

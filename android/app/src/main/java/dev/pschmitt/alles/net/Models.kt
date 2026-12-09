@@ -881,6 +881,7 @@ data class TvDownload(
     val size: Long = 0,
     val error: String? = null,
     val addedAt: Long? = null,
+    val labels: List<String> = emptyList(),
 )
 
 @Serializable
