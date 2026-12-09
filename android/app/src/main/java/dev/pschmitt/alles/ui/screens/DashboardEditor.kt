@@ -52,6 +52,7 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.LibraryAdd
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -176,6 +177,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 /** What Home shows. [saved] is a profile newer than [snapshot] that an editor just stored. */
 internal data class DashboardLayout(
@@ -610,6 +613,11 @@ internal fun HomeEditMode(
     startStyling: String? = null,
     /** A group's key to open its editor right away (a group's pencil). */
     startGroup: String? = null,
+    /**
+     * Only [startGroup]'s editor, from the group's panel: Home stays as it is, not in edit mode,
+     * and the changes save when the last sheet closes.
+     */
+    groupOnly: Boolean = false,
 ) {
     val username = snapshot.user.username
     val scope = rememberCoroutineScope()
@@ -631,6 +639,8 @@ internal fun HomeEditMode(
     var pickingSensor by remember(username) { mutableStateOf<String?>(null) }
     var styling by remember(username) { mutableStateOf(startStyling) }
     var groupEditing by remember(username) { mutableStateOf(startGroup) }
+    // Several Home Assistant tiles at once, into a section (its ID) or a group (its key).
+    var pickingTiles by remember(username) { mutableStateOf<String?>(null) }
     var focusSection by remember(username) { mutableStateOf<String?>(null) }
     val mutex = remember(username) { Mutex() }
     // Undo history: states before each change, and undone states for redo. Bookmarks and tiles
@@ -760,7 +770,16 @@ internal fun HomeEditMode(
         }
     }
     // Back leaves edit mode (saving, like Done) instead of the app.
-    BackHandler { finish() }
+    BackHandler(enabled = !groupOnly) { finish() }
+    // Only a group's editor: done once it and every sheet opened from it are closed.
+    val sheetOpen =
+        groupEditing != null ||
+            styling != null ||
+            editing != null ||
+            adding != null ||
+            pickingSensor != null ||
+            pickingTiles != null
+    LaunchedEffect(groupOnly, sheetOpen) { if (groupOnly && !sheetOpen) finish() }
 
     fun update(transform: (List<HomeLayoutSection>) -> List<HomeLayoutSection>) {
         val next = transform(draft)
@@ -1068,243 +1087,248 @@ internal fun HomeEditMode(
             }
         }
 
-    Box(Modifier.fillMaxSize().statusBarsPadding()) {
-        Box(
-            Modifier.fillMaxSize()
-                .onGloballyPositioned {
-                    origin = it.positionInRoot()
-                    viewport = it.boundsInRoot()
-                }
-                .then(gestures)
-        ) {
-            Column(
+    if (!groupOnly)
+        Box(Modifier.fillMaxSize().statusBarsPadding()) {
+            Box(
                 Modifier.fillMaxSize()
-                    .verticalScroll(scroll)
-                    .padding(horizontal = 16.dp)
-                    .padding(bottom = 140.dp)
+                    .onGloballyPositioned {
+                        origin = it.positionInRoot()
+                        viewport = it.boundsInRoot()
+                    }
+                    .then(gestures)
             ) {
-                // Room for the header, which stays at the top while the sections scroll.
-                Spacer(Modifier.height(64.dp))
-                Text(
-                    "Hold a tile to move it, or drag a section by its handle. Tap a tile to change it.",
-                    color = Alles.Muted,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(top = 8.dp, bottom = 14.dp),
-                )
-                val current = profile
-                // Offline there is no profile: the layout comes from this phone's copy.
-                if (current == null && status != SaveStatus.Offline) {
-                    Text("Loading…", color = Alles.Muted)
-                    return@Column
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    for (section in draft) {
-                        key(section.id) {
-                            EditSection(
-                                section = section,
-                                collapsed = false,
-                                placeholder = sectionDrag?.id == section.id,
-                                cardDrag = cardDrag,
-                                pressingKey = pressing,
-                                focus = focusSection == section.id,
-                                onFocused = { focusSection = null },
-                                onTitle = { title ->
-                                    updateSection(section.id) { it.copy(title = title) }
-                                },
-                                onVisible = { visible ->
-                                    updateSection(section.id) { it.copy(visible = visible) }
-                                },
-                                onFolded = { folded ->
-                                    updateSection(section.id) { it.copy(collapsed = folded) }
-                                },
-                                onSize = { size ->
-                                    // The section's size applies to all its tiles again.
-                                    updateSection(section.id) { s ->
-                                        s.copy(
-                                            size = size,
-                                            cards =
-                                                s.cards.map {
-                                                    it.copy(size = null, cols = null, rows = null)
-                                                },
-                                        )
-                                    }
-                                },
-                                onRemove = {
-                                    if (
-                                        section.cards.isEmpty() &&
-                                            section.kind == HomeSectionKind.Cards
-                                    )
-                                        update { sections ->
-                                            sections.filter { it.id != section.id }
+                Column(
+                    Modifier.fillMaxSize()
+                        .verticalScroll(scroll)
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 140.dp)
+                ) {
+                    // Room for the header, which stays at the top while the sections scroll.
+                    Spacer(Modifier.height(64.dp))
+                    Text(
+                        "Hold a tile to move it, or drag a section by its handle. Tap a tile to change it.",
+                        color = Alles.Muted,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 8.dp, bottom = 14.dp),
+                    )
+                    val current = profile
+                    // Offline there is no profile: the layout comes from this phone's copy.
+                    if (current == null && status != SaveStatus.Offline) {
+                        Text("Loading…", color = Alles.Muted)
+                        return@Column
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        for (section in draft) {
+                            key(section.id) {
+                                EditSection(
+                                    section = section,
+                                    collapsed = false,
+                                    placeholder = sectionDrag?.id == section.id,
+                                    cardDrag = cardDrag,
+                                    pressingKey = pressing,
+                                    focus = focusSection == section.id,
+                                    onFocused = { focusSection = null },
+                                    onTitle = { title ->
+                                        updateSection(section.id) { it.copy(title = title) }
+                                    },
+                                    onVisible = { visible ->
+                                        updateSection(section.id) { it.copy(visible = visible) }
+                                    },
+                                    onFolded = { folded ->
+                                        updateSection(section.id) { it.copy(collapsed = folded) }
+                                    },
+                                    onSize = { size ->
+                                        // The section's size applies to all its tiles again.
+                                        updateSection(section.id) { s ->
+                                            s.copy(
+                                                size = size,
+                                                cards =
+                                                    s.cards.map {
+                                                        it.copy(
+                                                            size = null,
+                                                            cols = null,
+                                                            rows = null,
+                                                        )
+                                                    },
+                                            )
                                         }
-                                    else deleting = section
-                                },
-                                onMove = { delta ->
-                                    update { sections ->
-                                        val at = sections.indexOfFirst { it.id == section.id }
-                                        val to = (at + delta).coerceIn(0, sections.lastIndex)
-                                        sections.toMutableList().apply { add(to, removeAt(at)) }
-                                    }
-                                },
-                                // A group's members go back into the section in its place.
-                                onRemoveCard = { removed ->
-                                    update { it.removeFromHome(removed) }
-                                },
-                                onResizeCard = { resized, span ->
-                                    updateSection(section.id) { s ->
-                                        s.copy(
-                                            cards =
-                                                s.cards.map {
-                                                    if (it.key != resized.key) it
-                                                    else it.withSpan(span, s)
-                                                }
+                                    },
+                                    onRemove = {
+                                        if (
+                                            section.cards.isEmpty() &&
+                                                section.kind == HomeSectionKind.Cards
                                         )
-                                    }
-                                },
-                                onAdd = { adding = section.id },
-                                onSection = { sectionBounds.track(section.id, it) },
-                                onGrid = { gridBounds.track(section.id, it) },
-                                onGrip = { gripBounds.track(section.id, it) },
-                                onCard = { key, bounds -> cardBounds.track(key, bounds) },
-                                onBadge = { key, bounds -> badgeBounds.track(key, bounds) },
-                                title = { snapshot.cardTitle(it, current) },
-                                cardAvailable = cardAvailable,
-                                card = card,
-                                panel = panel,
-                            )
+                                            update { sections ->
+                                                sections.filter { it.id != section.id }
+                                            }
+                                        else deleting = section
+                                    },
+                                    onMove = { delta ->
+                                        update { sections ->
+                                            val at = sections.indexOfFirst { it.id == section.id }
+                                            val to = (at + delta).coerceIn(0, sections.lastIndex)
+                                            sections.toMutableList().apply { add(to, removeAt(at)) }
+                                        }
+                                    },
+                                    // A group's members go back into the section in its place.
+                                    onRemoveCard = { removed ->
+                                        update { it.removeFromHome(removed) }
+                                    },
+                                    onResizeCard = { resized, span ->
+                                        updateSection(section.id) { s ->
+                                            s.copy(
+                                                cards =
+                                                    s.cards.map {
+                                                        if (it.key != resized.key) it
+                                                        else it.withSpan(span, s)
+                                                    }
+                                            )
+                                        }
+                                    },
+                                    onAdd = { adding = section.id },
+                                    onSection = { sectionBounds.track(section.id, it) },
+                                    onGrid = { gridBounds.track(section.id, it) },
+                                    onGrip = { gripBounds.track(section.id, it) },
+                                    onCard = { key, bounds -> cardBounds.track(key, bounds) },
+                                    onBadge = { key, bounds -> badgeBounds.track(key, bounds) },
+                                    title = { snapshot.cardTitle(it, current) },
+                                    cardAvailable = cardAvailable,
+                                    card = card,
+                                    panel = panel,
+                                )
+                            }
                         }
                     }
+                    Row(
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .padding(top = 14.dp)
+                                .height(56.dp)
+                                .dashed(Alles.Outline, 24.dp)
+                                .clip(RoundedCornerShape(24.dp))
+                                .pressable(
+                                    onClick = ::addTileSection,
+                                    label = "Add section",
+                                    enabled = draft.size < 100,
+                                ),
+                    ) {
+                        Icon(Icons.Rounded.Add, null, tint = Alles.Lime)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "Add section",
+                            color = Alles.TextSoft,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
                 }
-                Row(
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier =
-                        Modifier.fillMaxWidth()
-                            .padding(top = 14.dp)
-                            .height(56.dp)
-                            .dashed(Alles.Outline, 24.dp)
-                            .clip(RoundedCornerShape(24.dp))
-                            .pressable(
-                                onClick = ::addTileSection,
-                                label = "Add section",
-                                enabled = draft.size < 100,
-                            ),
-                ) {
-                    Icon(Icons.Rounded.Add, null, tint = Alles.Lime)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        "Add section",
-                        color = Alles.TextSoft,
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                }
-            }
 
-            // The lifted tile or section bar follows the finger.
-            cardDrag?.let { drag ->
-                val lift = remember(drag.card.key) { Animatable(0f) }
-                LaunchedEffect(drag.card.key) {
-                    lift.animateTo(
-                        1f,
-                        spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow),
-                    )
-                }
-                val size = with(density) { drag.size.width.toDp() to drag.size.height.toDp() }
-                Box(
-                    Modifier.offset {
-                            (pointer - origin - drag.grab).round()
-                        }
-                        .size(size.first, size.second)
-                        .zIndex(10f)
-                        .graphicsLayer {
-                            // Lifts with a spring: grows, tilts and casts its shadow.
-                            val raised = lift.value
-                            scaleX = 1f + 0.05f * raised
-                            scaleY = 1f + 0.05f * raised
-                            rotationZ = -1.5f * raised
-                            shadowElevation = 22.dp.toPx() * raised
-                            shape = RoundedCornerShape(32.dp)
-                            clip = true
-                        }
-                ) {
-                    val compact =
-                        drag.card.compactIn(
-                            draft.find { s -> s.cards.any { it.key == drag.card.key } }
+                // The lifted tile or section bar follows the finger.
+                cardDrag?.let { drag ->
+                    val lift = remember(drag.card.key) { Animatable(0f) }
+                    LaunchedEffect(drag.card.key) {
+                        lift.animateTo(
+                            1f,
+                            spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow),
                         )
-                    val size =
-                        drag.card.displaySizeIn(
-                            draft.find { s -> s.cards.any { it.key == drag.card.key } }
-                        )
-                    if (cardAvailable(drag.card)) card(drag.card, size)
-                    else MissingTile(snapshot.cardTitle(drag.card, profile), compact)
-                }
-            }
-            sectionDrag?.let { drag ->
-                val section = draft.find { it.id == drag.id }
-                val size = with(density) { drag.size.width.toDp() to drag.size.height.toDp() }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier =
-                        Modifier.offset { (pointer - origin - drag.grab).round() }
+                    }
+                    val size = with(density) { drag.size.width.toDp() to drag.size.height.toDp() }
+                    Box(
+                        Modifier.offset {
+                                (pointer - origin - drag.grab).round()
+                            }
                             .size(size.first, size.second)
                             .zIndex(10f)
                             .graphicsLayer {
-                                shadowElevation = 22.dp.toPx()
-                                shape = RoundedCornerShape(20.dp)
+                                // Lifts with a spring: grows, tilts and casts its shadow.
+                                val raised = lift.value
+                                scaleX = 1f + 0.05f * raised
+                                scaleY = 1f + 0.05f * raised
+                                rotationZ = -1.5f * raised
+                                shadowElevation = 22.dp.toPx() * raised
+                                shape = RoundedCornerShape(32.dp)
                                 clip = true
                             }
-                            .background(Alles.SurfaceHigh)
-                            .border(1.5.dp, Alles.Lime, RoundedCornerShape(20.dp))
-                            .padding(horizontal = 8.dp),
+                    ) {
+                        val compact =
+                            drag.card.compactIn(
+                                draft.find { s -> s.cards.any { it.key == drag.card.key } }
+                            )
+                        val size =
+                            drag.card.displaySizeIn(
+                                draft.find { s -> s.cards.any { it.key == drag.card.key } }
+                            )
+                        if (cardAvailable(drag.card)) card(drag.card, size)
+                        else MissingTile(snapshot.cardTitle(drag.card, profile), compact)
+                    }
+                }
+                sectionDrag?.let { drag ->
+                    val section = draft.find { it.id == drag.id }
+                    val size = with(density) { drag.size.width.toDp() to drag.size.height.toDp() }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier =
+                            Modifier.offset { (pointer - origin - drag.grab).round() }
+                                .size(size.first, size.second)
+                                .zIndex(10f)
+                                .graphicsLayer {
+                                    shadowElevation = 22.dp.toPx()
+                                    shape = RoundedCornerShape(20.dp)
+                                    clip = true
+                                }
+                                .background(Alles.SurfaceHigh)
+                                .border(1.5.dp, Alles.Lime, RoundedCornerShape(20.dp))
+                                .padding(horizontal = 8.dp),
+                    ) {
+                        Icon(Icons.Rounded.DragIndicator, null, tint = Alles.Lime)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            section?.name.orEmpty(),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = Alles.Text,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+            // Sticky: undo, redo and Done never scroll away.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .background(Alles.Ink)
+                        .padding(horizontal = 16.dp)
+                        .padding(top = 8.dp, bottom = 8.dp),
+            ) {
+                Text(
+                    "Edit Home",
+                    color = Alles.Text,
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.weight(1f),
+                )
+                SaveStatusLabel(status) { saveLayout() }
+                IconButton(onClick = { step(back = true) }, enabled = past.isNotEmpty()) {
+                    Icon(Icons.AutoMirrored.Rounded.Undo, "Undo", tint = Alles.TextSoft)
+                }
+                IconButton(onClick = { step(back = false) }, enabled = future.isNotEmpty()) {
+                    Icon(Icons.AutoMirrored.Rounded.Redo, "Redo", tint = Alles.TextSoft)
+                }
+                Spacer(Modifier.width(10.dp))
+                TextButton(
+                    onClick = ::finish,
+                    colors =
+                        ButtonDefaults.textButtonColors(
+                            containerColor = Alles.Lime,
+                            contentColor = Alles.Ink,
+                        ),
                 ) {
-                    Icon(Icons.Rounded.DragIndicator, null, tint = Alles.Lime)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        section?.name.orEmpty(),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = Alles.Text,
-                        maxLines = 1,
-                    )
+                    Icon(Icons.Rounded.Check, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Done")
                 }
             }
         }
-        // Sticky: undo, redo and Done never scroll away.
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier =
-                Modifier.fillMaxWidth()
-                    .background(Alles.Ink)
-                    .padding(horizontal = 16.dp)
-                    .padding(top = 8.dp, bottom = 8.dp),
-        ) {
-            Text(
-                "Edit Home",
-                color = Alles.Text,
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.weight(1f),
-            )
-            SaveStatusLabel(status) { saveLayout() }
-            IconButton(onClick = { step(back = true) }, enabled = past.isNotEmpty()) {
-                Icon(Icons.AutoMirrored.Rounded.Undo, "Undo", tint = Alles.TextSoft)
-            }
-            IconButton(onClick = { step(back = false) }, enabled = future.isNotEmpty()) {
-                Icon(Icons.AutoMirrored.Rounded.Redo, "Redo", tint = Alles.TextSoft)
-            }
-            Spacer(Modifier.width(10.dp))
-            TextButton(
-                onClick = ::finish,
-                colors =
-                    ButtonDefaults.textButtonColors(
-                        containerColor = Alles.Lime,
-                        contentColor = Alles.Ink,
-                    ),
-            ) {
-                Icon(Icons.Rounded.Check, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Done")
-            }
-        }
-    }
 
     // Null offline: placing, hiding and styling tiles still work; bookmarks and tiles don't.
     val current = profile
@@ -1374,6 +1398,10 @@ internal fun HomeEditMode(
                 adding = null
                 editing = Editing.NewTile(section.id)
             },
+            onNewTiles = {
+                adding = null
+                pickingTiles = section.id
+            },
             onNewSensor = {
                 adding = null
                 pickingSensor = section.id
@@ -1391,7 +1419,7 @@ internal fun HomeEditMode(
         val section = place?.section
         val card = place?.card
         if (section == null || card == null) {
-            styling = null
+            if (draft.isNotEmpty()) styling = null
             return@let
         }
         CardLookSheet(
@@ -1411,7 +1439,8 @@ internal fun HomeEditMode(
     groupEditing?.let { key ->
         val group = draft.cardsDeep().firstOrNull { it.key == key && it.isGroup }
         if (group == null) {
-            groupEditing = null
+            // Still loading: the editor opens once the layout is there.
+            if (draft.isNotEmpty()) groupEditing = null
             return@let
         }
         val onHome =
@@ -1460,6 +1489,10 @@ internal fun HomeEditMode(
                 groupEditing = null
                 editing = Editing.NewTile(key)
             },
+            onNewTiles = {
+                groupEditing = null
+                pickingTiles = key
+            },
             onNewSensor = {
                 groupEditing = null
                 pickingSensor = key
@@ -1498,6 +1531,7 @@ internal fun HomeEditMode(
     fun saveContent(
         place: Pair<String, HomeLayoutCard>?,
         drop: HomeLayoutCard? = null,
+        more: List<HomeLayoutCard> = emptyList(),
         update: (Profile) -> ProfileUpdate,
     ) {
         if (busy || current == null) return
@@ -1508,18 +1542,41 @@ internal fun HomeEditMode(
         // The target is a section's ID or, for a tile made from a group's picker, the
         // group's key (`Group:group-…`; section IDs have no colon).
         place?.let { (target, card) ->
+            val cards = listOf(card) + more
             draft =
-                if (':' in target) draft.moveIntoGroup(target, card)
-                else draft.map { if (it.id == target) it.copy(cards = it.cards + card) else it }
+                if (':' in target)
+                    cards.fold(draft) { sections, next -> sections.moveIntoGroup(target, next) }
+                else draft.map { if (it.id == target) it.copy(cards = it.cards + cards) else it }
         }
         drop?.let { draft = withoutCard(draft, it) }
         scope.launch {
             val ok = persist(content = true) { update(it).copy(homeLayout = draft) }
             busy = false
-            if (ok) editing = null
-            else {
+            if (ok) {
+                editing = null
+                pickingTiles = null
+            } else {
                 draft = previous
                 past.remove(entry)
+            }
+        }
+    }
+    pickingTiles?.let { target ->
+        val tiles = current?.shortcuts ?: emptyList()
+        HaTilesPickerSheet(
+            user = username,
+            api = api,
+            room = 100 - tiles.size,
+            tiled =
+                tiles.mapNotNullTo(mutableSetOf()) {
+                    (it.action["entity_id"] as? JsonPrimitive)?.contentOrNull
+                },
+            saving = busy,
+            onDismiss = { pickingTiles = null },
+        ) { picked ->
+            val cards = picked.map { HomeLayoutCard(HomeCardKind.Shortcut, it.id) }
+            saveContent(target to cards.first(), more = cards.drop(1)) { p ->
+                ProfileUpdate(p.version, shortcuts = p.shortcuts + picked)
             }
         }
     }
@@ -2391,6 +2448,7 @@ private fun AddTileSheet(
     onNewPage: () -> Unit,
     appOf: (HomeLayoutCard) -> String?,
     onNewTile: () -> Unit,
+    onNewTiles: () -> Unit,
     onNewSensor: () -> Unit,
     onNewGroup: () -> Unit,
 ) {
@@ -2444,6 +2502,14 @@ private fun AddTileSheet(
                         "New Home Assistant tile",
                         "A light, switch, scene or script",
                         onClick = onNewTile,
+                    )
+                if (hasTiles)
+                    AddTileRow(
+                        Icons.Rounded.LibraryAdd,
+                        HomeAssistantBlue,
+                        "Several Home Assistant tiles",
+                        "Pick lights, switches and scenes at once",
+                        onClick = onNewTiles,
                     )
                 if (hasTiles)
                     AddTileRow(

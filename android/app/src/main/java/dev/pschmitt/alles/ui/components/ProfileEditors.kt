@@ -854,6 +854,31 @@ internal fun TileEditorSheet(
     }
 }
 
+/** The entities a Home Assistant tile can use: what toggles, scripts and scenes. */
+internal val tileEntityDomains = toggleDomains + setOf("script", "scene")
+
+/** A tile for [entity] as the tile editor makes it: its name, Home Assistant's icon, lime. */
+internal fun newHaTile(entity: HaEntity): Tile {
+    val title = (entity.name ?: entity.entityId).take(80)
+    val kind =
+        when (entity.entityId.substringBefore('.')) {
+            "script" -> "script"
+            "scene" -> "scene"
+            else -> "toggle"
+        }
+    return Tile(
+        id = newId(title),
+        title = title,
+        icon = "auto",
+        color = "lime",
+        action =
+            buildJsonObject {
+                put("kind", kind)
+                put("entity_id", entity.entityId)
+            },
+    )
+}
+
 private fun newId(title: String): String {
     val slug =
         title.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').take(48).ifEmpty { "tile" }

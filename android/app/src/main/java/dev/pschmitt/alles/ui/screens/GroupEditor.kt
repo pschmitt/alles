@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.LibraryAdd
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -91,6 +92,7 @@ internal fun GroupEditorSheet(
     onNewApp: () -> Unit = {},
     onNewPage: () -> Unit = {},
     onNewTile: () -> Unit = {},
+    onNewTiles: () -> Unit = {},
     onNewSensor: () -> Unit = {},
 ) {
     var name by remember(group.key) { mutableStateOf(group.title.orEmpty()) }
@@ -265,6 +267,15 @@ internal fun GroupEditorSheet(
                         ) {
                             close()
                             onNewTile()
+                        }
+                        AddTileRow(
+                            Icons.Rounded.LibraryAdd,
+                            HomeAssistantBlue,
+                            "Several Home Assistant tiles",
+                            "Pick lights, switches and scenes at once",
+                        ) {
+                            close()
+                            onNewTiles()
                         }
                         AddTileRow(
                             Icons.Rounded.Thermostat,

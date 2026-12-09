@@ -92,7 +92,9 @@ you tap it, here and with **Edit** on Tasks, TV and Admin (Admin's tools start
 collapsed, so the page is a list). Tapping a heading opens or closes it until the
 app restarts. Tapping a bookmark or Home Assistant tile edits it. **Add tile** →
 **New group** makes a folder of tiles that opens in a panel when tapped, as on
-the web ([groups](web.md#home-dashboard)). Changes save on
+the web ([groups](web.md#home-dashboard)); its pencil opens only the group's
+editor. **Several Home Assistant tiles** adds a tile for each entity picked.
+Changes save on
 their own and can be undone and redone step by step with the arrows next to
 **Done**, which leaves edit mode. Offline, **Edit** still works for the layout
 (moving, resizing, hiding and styling tiles, sections): changes save on the

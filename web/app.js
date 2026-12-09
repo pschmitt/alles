@@ -1128,11 +1128,13 @@ function renderToday(content) {
   const {briefing, shortcuts} = snapshot;
   if (firstToday) { content.classList.add("first-load"); firstToday = false; }
   if (homeEdit && homeEdit.user !== username) homeEdit = null;
+  // A group's editor opened from its panel edits without putting Home in edit mode.
+  const editing = !!homeEdit && !homeEdit.scoped;
 
   const toolbar = node("div", null, "today-toolbar");
   // Editing: a title instead of the date, and the bar stays below the top bar.
-  toolbar.append(homeEdit ? node("h2", "Edit Home", "today-toolbar-title") : node("time", briefing.dateLabel));
-  if (homeEdit) {
+  toolbar.append(editing ? node("h2", "Edit Home", "today-toolbar-title") : node("time", briefing.dateLabel));
+  if (editing) {
     toolbar.classList.add("is-editing");
     toolbar.style.top = `${document.querySelector(".topbar")?.offsetHeight ?? 0}px`;
     const end = node("div", null, "today-toolbar-end");
@@ -1140,7 +1142,7 @@ function renderToday(content) {
     toolbar.append(end);
   } else {
     // Offline too: layout changes wait on this device until it is back online.
-    toolbar.append(button("Edit", () => { startHomeEdit(); render(); }, "button ghost", "edit"));
+    if (!homeEdit) toolbar.append(button("Edit", () => { startHomeEdit(); render(); }, "button ghost", "edit"));
   }
   content.append(toolbar);
 
@@ -1239,7 +1241,7 @@ function renderToday(content) {
     }
     sections.aroundTheHouse = section;
   }
-  if (homeEdit) {
+  if (editing) {
     content.append(homeEditView(sections));
     return;
   }
@@ -2255,10 +2257,23 @@ function groupPanel(card, origin) {
   if (canWrite("home")) {
     head.append(iconButton("edit", "Edit group", () => {
       dialog.close();
-      if (!homeEdit) startHomeEdit();
-      render();
+      // Only the group's editor: Home stays as it is, not in edit mode, and the
+      // changes save when the editor closes.
+      const scoped = !homeEdit;
+      if (scoped) {
+        startHomeEdit();
+        homeEdit.scoped = true;
+      }
       const placed = homeCardPlacement(card);
-      if (placed) groupEditor(placed.card, placed.section);
+      if (!placed) {
+        if (scoped) homeEdit = null;
+        return;
+      }
+      const editor = groupEditor(placed.card, placed.section);
+      if (scoped) {
+        const edit = homeEdit;
+        editor?.addEventListener("close", () => { if (homeEdit === edit) stopHomeEdit(); }, {once: true});
+      }
     }));
   }
   head.append(closeButton(() => dialog.close()));
@@ -2358,6 +2373,7 @@ function groupEditor(card, section) {
   dialog.addEventListener("click", event => { if (event.target === dialog) dialog.close(); });
   document.body.append(dialog);
   dialog.showModal();
+  return dialog;
 }
 
 /** Puts a group's tiles where the group was, in order. */
@@ -3609,6 +3625,19 @@ function homeCreateRows(holder, addRow, close, placed, place, onPlaced = () => {
       });
       tile.disabled = snapshot.shortcuts.length >= 100;
       rows.push(tile);
+      const several = addRow("mdi:checkbox-multiple-marked-outline", "ha", "Several Home Assistant tiles", "Pick lights, switches and scenes at once", () => {
+        close();
+        haTilesPicker({user: edit.user, room: 100 - snapshot.shortcuts.length, onSave: tiles => {
+          const ids = new Set(tiles.map(next => next.id));
+          holder.cards.push(...tiles.map(next => ({kind: "shortcut", id: next.id, visible: true})));
+          return persistHome(edit, {shortcuts: [...snapshot.shortcuts.map(bareTile), ...tiles]}).then(result => { onPlaced(); return result; }, error => {
+            holder.cards = holder.cards.filter(card => card.kind !== "shortcut" || !ids.has(card.id));
+            throw error;
+          });
+        }});
+      });
+      several.disabled = tile.disabled;
+      rows.push(several);
       rows.push(addRow("thermometer", "sun", "New sensor tile", "A reading with its history", () => {
         close();
         sensorPicker(placed, id => place({kind: "sensor", id}));
@@ -3616,6 +3645,113 @@ function homeCreateRows(holder, addRow, close, placed, place, onPlaced = () => {
     }
   }
   return rows;
+}
+
+/** What a tile does with an entity: scripts run, scenes activate, the rest toggle. */
+const tileKindFor = entityId => {
+  const domain = entityId.split(".")[0];
+  return domain === "script" ? "script" : domain === "scene" ? "scene" : "toggle";
+};
+
+/** Pick several entities and make a tile of each, with its name and Home Assistant's icon.
+    `room`: how many more tiles fit; `onSave` gets the new tiles and returns a promise. */
+function haTilesPicker({user, room, onSave}) {
+  const dialog = node("dialog", null, "sheet home-add-sheet ha-tiles-picker");
+  dialog.setAttribute("aria-label", "Several Home Assistant tiles");
+  const body = node("div", null, "sheet-body");
+  const head = node("div", null, "sheet-head");
+  head.append(node("h2", "Several Home Assistant tiles"), closeButton(() => dialog.close()));
+  const field = node("label", null, "composer-line search-line");
+  const search = node("input");
+  search.type = "search";
+  search.placeholder = "Search lights, switches, scripts, scenes…";
+  search.setAttribute("aria-label", "Search entities");
+  search.autocomplete = "off";
+  search.enterKeyHint = "search";
+  field.append(icon("search"), search);
+  const list = node("div", null, "home-add-list entity-search-list");
+  list.append(loading());
+  const status = node("p", null, "muted ha-tiles-status");
+  status.setAttribute("aria-live", "polite");
+  const save = button("Add tiles", null, "button primary", "plus");
+  save.disabled = true;
+  const actions = node("div", null, "sheet-actions");
+  actions.append(status, node("span", null, "spacer"), save);
+  body.append(head, field, list, actions);
+
+  const domains = new Set(actionKinds.flatMap(option => option.domains ?? []));
+  const tiled = new Set(snapshot.shortcuts.map(item => actionEntity(item.action)).filter(Boolean));
+  const chosen = new Map();
+  let entities = [];
+  const paint = () => {
+    const count = chosen.size;
+    save.disabled = !count || count > room;
+    save.lastChild.textContent = count === 1 ? "Add 1 tile" : count ? `Add ${count} tiles` : "Add tiles";
+    status.textContent = count > room ? `Only ${room} more ${room === 1 ? "tile fits" : "tiles fit"}.` : count ? `${count} selected` : "";
+  };
+  const draw = () => {
+    const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const matches = entities.filter(entity => words.every(word => `${entity.name ?? ""} ${entity.entityId}`.toLowerCase().includes(word)));
+    const shown = matches.slice(0, 200);
+    list.replaceChildren(...shown.map(entity => {
+      const row = node("button", null, "home-add-row");
+      row.type = "button";
+      const glyph = node("span", null, "glyph");
+      glyph.dataset.slot = "ha";
+      glyph.append(icon(entity.icon || "mdi:home-assistant"));
+      const text = node("span");
+      const already = tiled.has(entity.entityId);
+      text.append(node("strong", entity.name || entity.entityId), node("small", already ? `Already a tile · ${entity.entityId}` : entity.entityId));
+      const mark = () => {
+        row.setAttribute("aria-pressed", String(chosen.has(entity.entityId)));
+        row.lastChild?.remove();
+        row.append(icon(chosen.has(entity.entityId) ? "check" : "plus"));
+      };
+      row.append(glyph, text, icon("plus"));
+      row.disabled = already;
+      mark();
+      row.onclick = () => {
+        if (chosen.has(entity.entityId)) chosen.delete(entity.entityId); else chosen.set(entity.entityId, entity);
+        mark();
+        paint();
+      };
+      return row;
+    }));
+    if (matches.length > shown.length) list.append(node("p", `${matches.length - shown.length} more: type to narrow down.`, "muted small"));
+    if (!matches.length) list.append(node("p", entities.length ? "No matching entities." : "Nothing to show.", "muted"));
+  };
+  search.oninput = draw;
+  save.onclick = async () => {
+    // In the order they were picked, each with a fresh id as the tile editor makes them.
+    const tiles = [...chosen.values()].map(entity => ({
+      id: `${slug(entity.name || entity.entityId)}-${Math.random().toString(36).slice(2, 6)}`,
+      title: (entity.name || entity.entityId).slice(0, 80), subtitle: null, icon: "auto", color: "lime",
+      pinned: false, confirm: false, stateEntity: null,
+      action: {kind: tileKindFor(entity.entityId), entity_id: entity.entityId},
+    }));
+    save.disabled = true;
+    status.textContent = "Saving…";
+    try {
+      await onSave(tiles);
+      dialog.close();
+    } catch (error) {
+      status.textContent = error.message || "Couldn't add the tiles.";
+      save.disabled = false;
+    }
+  };
+  loadEntities(user).then(result => {
+    entities = result.filter(entity => domains.has(entity.entityId.split(".")[0]))
+      .sort((a, b) => (a.name || a.entityId).localeCompare(b.name || b.entityId));
+    draw();
+  }).catch(error => {
+    list.replaceChildren(node("p", error.status === 501 ? "Home Assistant is not connected for this user." : error.message, "muted"));
+  });
+  dialog.append(body);
+  dialog.addEventListener("close", () => dialog.remove(), {once: true});
+  dialog.addEventListener("click", event => { if (event.target === dialog) dialog.close(); });
+  document.body.append(dialog);
+  dialog.showModal();
+  search.focus();
 }
 
 /** What + offers: tiles not on Home yet, or a new bookmark or Home Assistant tile. */
@@ -7719,10 +7855,7 @@ function editTile({user, tile, admin, onSave, onDelete}) {
   // scene); admins can call any service instead.
   const kindHint = node("p", null, "muted kind-hint");
   const target = node("div", null, "target");
-  const kindFor = entityId => {
-    const domain = entityId.split(".")[0];
-    return domain === "script" ? "script" : domain === "scene" ? "scene" : "toggle";
-  };
+  const kindFor = tileKindFor;
   const pickDomains = [...new Set(actionKinds.flatMap(option => option.domains ?? []))];
   function drawKinds() {
     const action = draft.action;

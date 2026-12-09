@@ -107,7 +107,8 @@ choose **Done** when you are finished.
 - **Groups**: **Add tile** → **New group** makes a folder of tiles, as on an
   Android home screen. The group tile shows its first four tiles' icons; tap
   it and its tiles open in a panel, where each works as on Home (tap to run,
-  hold for its menu). Tap a group in edit mode (or the pencil in its panel)
+  hold for its menu). Tap a group in edit mode, or the pencil in its panel
+  (which opens only the group's editor, without putting Home in edit mode),
   to rename it, **Add tile** to it (a new bookmark, page, Home Assistant or
   sensor tile made right there, tiles not on Home yet, or ones already on
   Home, which move in; the search field filters them by name), reorder or take tiles out (they go back onto Home after the
@@ -168,7 +169,10 @@ shortcut. A website link can also open its associated app when the device suppor
 app: search by name or package, each with its own icon, and the tile shows the
 app's icon too. App-only shortcuts appear on Android, and tapping one requires
 that app to be installed. **New Home Assistant tile** carries the Home
-Assistant logo.
+Assistant logo. **Several Home Assistant tiles** lists every light, switch,
+script and scene with a search field: tap the ones you want and **Add** makes a
+tile of each, with its name and Home Assistant's icon (entities that already
+have a tile are greyed out).
 
 The **Resume watching** tile (Add tile) shows what Jellyfin would resume, the
 latest started movie or episode with its still and progress; tap it to play

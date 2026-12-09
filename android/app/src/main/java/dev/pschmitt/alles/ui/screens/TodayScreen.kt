@@ -355,6 +355,8 @@ fun TodayScreen(
     // The folder that is open, and the group whose editor opens with edit mode.
     var openGroup by remember(username) { mutableStateOf<String?>(null) }
     var groupOnEdit by remember(username) { mutableStateOf<String?>(null) }
+    // The group's pencil in its panel: only its editor, Home stays as it is.
+    var groupOnly by remember(username) { mutableStateOf(false) }
     fun customize(card: HomeLayoutCard) {
         if (!canManageHome) return
         styleOnEdit = card.key
@@ -834,6 +836,7 @@ fun TodayScreen(
                         {
                             openGroup = null
                             groupOnEdit = groupKey
+                            groupOnly = true
                             editing = true
                         }
                     } else null,
@@ -864,10 +867,12 @@ fun TodayScreen(
             onLayoutSaved = onHomeLayoutSaved,
             startStyling = styleOnEdit,
             startGroup = groupOnEdit,
+            groupOnly = groupOnly,
             onDone = { profile ->
                 editing = false
                 styleOnEdit = null
                 groupOnEdit = null
+                groupOnly = false
                 if (profile != null) saved = profile
                 scope.launch { onRefresh() }
             },
@@ -890,7 +895,7 @@ fun TodayScreen(
                 }
             },
         )
-        return
+        if (!groupOnly) return
     }
     PullToRefreshBox(
         isRefreshing = refreshing,

@@ -1741,3 +1741,8 @@ svg.icon.mdi { fill: currentColor; stroke: none; }
 .group-member .icon-button { color: var(--muted); }
 .group-member .icon-button:disabled { opacity: .35; }
 .group-editor-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+
+/* Several Home Assistant tiles: picked rows stay marked until saved. */
+.ha-tiles-picker .entity-search-list { max-height: min(60vh, 32rem); overflow-y: auto; }
+.ha-tiles-picker .home-add-row[aria-pressed="true"] { background: color-mix(in srgb, var(--lime) 12%, transparent); }
+.ha-tiles-picker .ha-tiles-status { margin: 0; }
