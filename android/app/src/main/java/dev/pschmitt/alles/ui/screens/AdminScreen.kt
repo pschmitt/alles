@@ -486,6 +486,8 @@ fun AdminScreen(
                         .filter { it.username != me && !it.admin }
                         .forEach { recipient ->
                             TextButton(onClick = { impersonateTarget = recipient }) {
+                                Avatar(recipient.displayName, recipient.avatar, 28.dp)
+                                Spacer(Modifier.width(10.dp))
                                 Text("Impersonate ${recipient.displayName}")
                             }
                         }

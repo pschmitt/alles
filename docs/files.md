@@ -28,6 +28,9 @@ With read-only access to Files you can browse, open and download, but not
 upload, rename or delete. Files that someone shared with you read-only can't
 be renamed or deleted either.
 
+Files stay private to their owner: an admin who impersonates someone sees a
+note instead of that person's files.
+
 ## Server configuration
 
 Add a Nextcloud server and map each user to it in the users file, each with

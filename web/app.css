@@ -540,6 +540,9 @@ a.tile:active { transform: scale(.98); }
 .notification-url > .button { min-height: 2.9rem; }
 .recipient-mark { display: grid; flex: none; width: 2rem; height: 2rem; place-items: center; border-radius: 50%; background: var(--surface-top); overflow: hidden; }
 .recipient-mark img { width: 100%; height: 100%; object-fit: cover; }
+.button.impersonate-user { gap: .55rem; padding-left: .4rem; }
+.impersonate-face { display: grid; flex: none; width: 1.75rem; height: 1.75rem; place-items: center; overflow: hidden; border-radius: 50%; background: var(--lime); color: var(--ink); font-size: .75rem; font-weight: 700; }
+.impersonate-face img { width: 100%; height: 100%; object-fit: cover; }
 .device-trigger, .device-choice {
   display: flex; align-items: center; gap: .65rem; width: 100%;
   min-width: 0; padding: .45rem .65rem; text-align: left; color: var(--text);

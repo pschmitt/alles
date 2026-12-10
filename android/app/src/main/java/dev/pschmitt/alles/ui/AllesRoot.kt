@@ -746,6 +746,8 @@ private fun Main(
                                 online = state.online,
                                 write = snapshot.canWrite("files"),
                                 onMessage = { scope.launch { snackbar.showSnackbar(it) } },
+                                impersonating =
+                                    snapshot?.user?.displayName.takeIf { repository.impersonating },
                             )
                     Tab.Tv ->
                         TvScreen(

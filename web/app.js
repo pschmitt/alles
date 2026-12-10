@@ -6232,6 +6232,16 @@ async function loadFiles(path) {
 }
 
 function renderFiles(content) {
+  // Someone's files stay theirs: the server refuses them to an admin impersonating them.
+  if (impersonation) {
+    const panel = node("section", null, "files-view");
+    panel.append(node("div", null, "page-head"));
+    panel.firstChild.append(node("h1", "Files", "page-title"));
+    panel.append(empty("shield", `${impersonation.displayName ?? "Their"}’s files stay private`,
+      "Alles doesn't show someone's files while you impersonate them."));
+    content.append(panel);
+    return;
+  }
   const path = filesPath();
   const panel = node("section", null, "files-view");
   panel.dataset.path = path;
@@ -8149,7 +8159,9 @@ function renderAdmin() {
   impersonateTitle.append(icon("shield"), document.createTextNode("Impersonate a user"));
   impersonate.append(impersonateTitle, node("p", "Open Alles as another user on this device."));
   for (const recipient of recipients.filter(person => person.username !== username && !person.admin)) {
-    impersonate.append(button(`Impersonate ${recipient.displayName}`, () => startImpersonating(recipient), "button"));
+    const start = button(`Impersonate ${recipient.displayName}`, () => startImpersonating(recipient), "button impersonate-user");
+    start.prepend(face(node("span", null, "impersonate-face"), recipient.displayName, recipient.avatar));
+    impersonate.append(start);
   }
   // In the order the user chose; hidden ones are left out.
   const built = {services: adminServicesPanel(), notify, location: locate, announcements: adminAnnouncementsPanel(), manage, impersonate};
