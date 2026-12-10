@@ -1061,6 +1061,7 @@ function render() {
       start: document.activeElement.selectionStart, end: document.activeElement.selectionEnd}
     : null;
   renderView(content);
+  $("dialog.group-panel[open]")?.refresh?.();
   if (focused?.label) {
     const field = content.querySelector(`[aria-label="${CSS.escape(focused.label)}"]`);
     if (field) {
@@ -2294,12 +2295,21 @@ function groupPanel(card, origin) {
   }
   head.append(closeButton(() => dialog.close()));
   const grid = node("div", null, "group-panel-cards");
-  const queued = queuedTaskIds();
-  const queuedShortcuts = queuedShortcutIds();
-  for (const member of groupMembers(card)) {
-    const element = homeLayoutTile(member, queued, queuedShortcuts);
-    if (element) grid.append(sizeHomeTile(element, member, groupSection(card)));
-  }
+  // Drawn again whenever Home is (a tap done, a new state), so the tiles stay current.
+  const fill = () => {
+    const queued = queuedTaskIds();
+    const queuedShortcuts = queuedShortcutIds();
+    grid.replaceChildren(...groupMembers(card).flatMap(member => {
+      const element = homeLayoutTile(member, queued, queuedShortcuts);
+      return element ? [sizeHomeTile(element, member, groupSection(card))] : [];
+    }));
+  };
+  fill();
+  dialog.refresh = () => {
+    // Not while a tile's menu or sheet from the panel is open on top of it.
+    if (document.querySelector("dialog[open]:not(.group-panel), .ctx")) return;
+    fill();
+  };
   body.append(head, grid.children.length ? grid : node("p", "No tiles in this group yet.", "muted group-panel-empty"));
   dialog.append(body);
   dialog.addEventListener("close", () => dialog.remove(), {once: true});
