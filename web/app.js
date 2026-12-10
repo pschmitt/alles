@@ -6232,16 +6232,6 @@ async function loadFiles(path) {
 }
 
 function renderFiles(content) {
-  // Someone's files stay theirs: the server refuses them to an admin impersonating them.
-  if (impersonation) {
-    const panel = node("section", null, "files-view");
-    panel.append(node("div", null, "page-head"));
-    panel.firstChild.append(node("h1", "Files", "page-title"));
-    panel.append(empty("shield", `${impersonation.displayName ?? "Their"}’s files stay private`,
-      "Alles doesn't show someone's files while you impersonate them."));
-    content.append(panel);
-    return;
-  }
   const path = filesPath();
   const panel = node("section", null, "files-view");
   panel.dataset.path = path;
@@ -9707,7 +9697,6 @@ async function toggleNotifications() {
 
 /* ---------- Live events ---------- */
 async function live() {
-  if (impersonation) return;
   eventController?.abort();
   const controller = new AbortController();
   eventController = controller;
@@ -9860,7 +9849,7 @@ let navReordering = false;
   nav.addEventListener("dragstart", event => event.preventDefault());
   nav.addEventListener("pointerdown", event => {
     const link = event.target.closest("a[data-view]");
-    if (!link || !event.isPrimary || event.button !== 0 || impersonation) return;
+    if (!link || !event.isPrimary || event.button !== 0) return;
     const origin = {x: event.clientX, y: event.clientY};
     const listeners = new AbortController();
     const options = {signal: listeners.signal};

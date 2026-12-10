@@ -28,8 +28,8 @@ With read-only access to Files you can browse, open and download, but not
 upload, rename or delete. Files that someone shared with you read-only can't
 be renamed or deleted either.
 
-Files stay private to their owner: an admin who impersonates someone sees a
-note instead of that person's files.
+An admin who impersonates someone sees and can change that person's files,
+as with the other tabs.
 
 ## Server configuration
 

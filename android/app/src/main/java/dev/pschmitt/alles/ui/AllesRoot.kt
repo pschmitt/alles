@@ -331,9 +331,22 @@ private fun Main(
     LaunchedEffect(repository) {
         repository.refresh()
         repository.syncChat()
+        // The app's own live updates follow the signed-in account; an impersonation listens to
+        // the other user's events here, without their notifications or device requests.
         if (repository.impersonating) {
             while (true) {
-                delay(30_000)
+                try {
+                    repository.api.events().collect { event ->
+                        when (event.type) {
+                            "snapshot_changed",
+                            "home_state" -> repository.refresh()
+                            "chat_message" -> repository.syncChat(event.conversationId)
+                        }
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {}
+                delay(5_000)
                 repository.refresh()
                 repository.flush()
             }
@@ -746,8 +759,6 @@ private fun Main(
                                 online = state.online,
                                 write = snapshot.canWrite("files"),
                                 onMessage = { scope.launch { snackbar.showSnackbar(it) } },
-                                impersonating =
-                                    snapshot?.user?.displayName.takeIf { repository.impersonating },
                             )
                     Tab.Tv ->
                         TvScreen(
@@ -825,19 +836,17 @@ private fun Main(
                         }
                     }
                 },
-                onReorder =
-                    { dragged: List<Tab> ->
-                            draggedOrder = dragged
-                            scope.launch {
-                                repository.saveTabOrder(
-                                    dragged
-                                        .filter { it != Tab.Admin }
-                                        .map { if (it == Tab.Today) "home" else it.route }
-                                )
-                            }
-                            Unit
-                        }
-                        .takeIf { !repository.impersonating },
+                onReorder = { dragged: List<Tab> ->
+                    draggedOrder = dragged
+                    scope.launch {
+                        repository.saveTabOrder(
+                            dragged
+                                .filter { it != Tab.Admin }
+                                .map { if (it == Tab.Today) "home" else it.route }
+                        )
+                    }
+                    Unit
+                },
                 modifier =
                     Modifier.align(Alignment.BottomCenter)
                         .navigationBarsPadding()

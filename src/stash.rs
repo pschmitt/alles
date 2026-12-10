@@ -144,7 +144,7 @@ pub(crate) async fn authorized<'a>(
     user: &CurrentUser,
     need: Access,
 ) -> ApiResult<&'a Stash> {
-    if user.impersonating || !enabled(state, &user.username) {
+    if !enabled(state, &user.username) {
         return Err(ApiError::NotFound);
     }
     crate::access::require(state, &user.username, Tab::Stash, need).await?;

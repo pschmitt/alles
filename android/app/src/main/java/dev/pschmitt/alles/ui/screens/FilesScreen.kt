@@ -122,33 +122,7 @@ fun FilesScreen(
     write: Boolean,
     onMessage: (String) -> Unit,
     topBar: @Composable () -> Unit = {},
-    /** The impersonated user's name: their files stay private, so none are loaded. */
-    impersonating: String? = null,
 ) {
-    if (impersonating != null) {
-        Column(
-            Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            topBar()
-            Text(
-                "Files",
-                Modifier.padding(top = 12.dp),
-                style = MaterialTheme.typography.displayMedium,
-                color = Alles.Text,
-            )
-            Text(
-                "$impersonating’s files stay private",
-                color = Alles.Text,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                "Alles doesn't show someone's files while you impersonate them.",
-                color = Alles.Muted,
-            )
-        }
-        return
-    }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var path by rememberSaveable { mutableStateOf("/") }

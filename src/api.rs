@@ -89,9 +89,6 @@ async fn events(
     State(state): State<AppState>,
     user: CurrentUser,
 ) -> ApiResult<Sse<impl Stream<Item = Result<SseEvent, Infallible>>>> {
-    if user.impersonating {
-        return Err(ApiError::Forbidden);
-    }
     let mut subscription = state.hub.subscribe(&user.username, user.device_id);
     let stream = async_stream::stream! {
         yield Ok(SseEvent::default().event("hello").data("{}"));

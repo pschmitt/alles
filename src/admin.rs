@@ -463,12 +463,21 @@ pub(crate) mod tests {
                 .0,
             StatusCode::FORBIDDEN
         );
-        assert_eq!(
-            send(&app, Method::GET, "/api/v1/events", token, Value::Null)
-                .await
-                .0,
-            StatusCode::FORBIDDEN
-        );
+        // Impersonation works as for the user: live updates too (the stream stays open,
+        // so only its status is read).
+        let events = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/events")
+                    .header("authorization", format!("Bearer {token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(events.status(), StatusCode::OK);
+        drop(events);
         assert_eq!(
             crate::push::registered_devices(&state).await.unwrap().len(),
             2

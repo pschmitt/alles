@@ -53,10 +53,6 @@ async fn authorized<'a>(
     user: &CurrentUser,
     need: Access,
 ) -> ApiResult<(&'a Nextcloud, &'a Login)> {
-    // An admin looking through someone's eyes doesn't get their files.
-    if user.impersonating {
-        return Err(ApiError::NotFound);
-    }
     let (nextcloud, login) = state
         .nextcloud_for(&user.username)
         .ok_or(ApiError::NotFound)?;

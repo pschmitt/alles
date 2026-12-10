@@ -213,7 +213,7 @@ class Repository(
             isServerDown,
             liveStates ->
             val decoded = cached?.let { decode(it.json) }
-            if (decoded != null && !impersonating) live.watch(decoded.homeEntities())
+            if (decoded != null) live.watch(decoded.homeEntities())
             AppState(
                 snapshot = decoded?.withLive(liveStates),
                 fetchedAt = cached?.fetchedAt,
@@ -270,7 +270,6 @@ class Repository(
      * Only the changed fields are sent, so an admin's change to another setting survives.
      */
     suspend fun pushSettings(vararg fields: String) {
-        if (impersonating) return
         session.unsentSettings = session.unsentSettings + fields
         uploadSettings()
     }
@@ -327,7 +326,6 @@ class Repository(
 
     /** Save the order of the tab bar (tab ids, `home` for Home). */
     suspend fun saveTabOrder(order: List<String>) {
-        if (impersonating) return
         val user = decode(db.snapshots().get()?.json ?: return)?.user?.username ?: return
         repeat(2) {
             try {
@@ -379,7 +377,7 @@ class Repository(
                 SnapshotFetch.NotModified -> db.snapshots().touch(now())
             }
             reachable(true)
-            if (!haChecked && !impersonating) loadHaDirect()
+            if (!haChecked) loadHaDirect()
             true
         } catch (e: ApiException) {
             if (e.unauthorized) signOutLocally()

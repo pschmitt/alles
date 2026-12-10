@@ -28,6 +28,11 @@ alles is two programs in one repository:
 - Files the server embeds with `include_bytes!` (web assets, fonts, icons)
   must also be listed in the `fileset` of `nix/package.nix`, or the Nix build
   fails while `cargo build` in a checkout still works.
+- Impersonation is the admin acting as that user with full access: every tab,
+  file, setting and live update works exactly as for the user. Never hide,
+  refuse or degrade a feature for an impersonating admin. Only what is tied
+  to the admin's own device stays out: push registration, launcher shortcuts,
+  crash reports and app updates.
 - Credentials are file paths in the config (`*_file`), never inline values,
   never logged, never in this repository.
 - The outbox contract (client UUIDs, stored outcomes, `done`/`failed`/

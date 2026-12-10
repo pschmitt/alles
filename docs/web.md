@@ -335,8 +335,9 @@ has location access; without it the answer says the name is hidden.
 
 At the bottom of **Admin**, choose **Impersonate a user**, select a non-admin
 user, and confirm. Web and Android show an **Impersonating** banner across
-the app. Changes you make apply to the account shown in the
-banner. Use **Stop impersonating** to return to your own account. A session
+the app. Everything works as it does for that person, their Files, Stash,
+settings and live updates included, and changes you make apply to the account
+shown in the banner. Use **Stop impersonating** to return to your own account. A session
 expires after one hour. Android also ends the session if the app process
 stops. The session does not register your device for the other user's push
 notifications.
