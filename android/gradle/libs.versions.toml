@@ -1,6 +1,6 @@
 [versions]
 android-plugin = "9.5.3"
-androidx-activity = "1.13.0"
+androidx-activity = "1.13.1"
 androidx-browser = "1.10.0"
 androidx-compose = "1.12.1"
 androidx-compose-material-icons-extended = "1.7.8"
