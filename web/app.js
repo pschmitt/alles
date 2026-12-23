@@ -9696,6 +9696,19 @@ async function toggleNotifications() {
 }
 
 /* ---------- Live events ---------- */
+// Every watched entity sends home_state: refresh at once, then at most every
+// five seconds, with one more at the end for what came meanwhile.
+let homeStateTimer;
+let homeStateAgain = false;
+function refreshHomeState() {
+  if (homeStateTimer) { homeStateAgain = true; return; }
+  homeStateTimer = setTimeout(() => {
+    homeStateTimer = undefined;
+    if (homeStateAgain) { homeStateAgain = false; refreshHomeState(); }
+  }, 5000);
+  if (token) void refresh().catch(() => {});
+}
+
 async function live() {
   eventController?.abort();
   const controller = new AbortController();
@@ -9709,7 +9722,8 @@ async function live() {
         if (event.type === "notification" && event.url !== "alles://location") {
           toast(event.body ? `${event.title}: ${event.body}` : event.title, "info", event.actions, {...event.options, url: event.url});
         }
-        if (event.type === "snapshot_changed" || event.type === "home_state") await refresh();
+        if (event.type === "snapshot_changed") await refresh();
+        if (event.type === "home_state") refreshHomeState();
         if (!event.type || event.reason === "device_requests" || event.reason === "lagged") await refreshRequests();
         if (!event.type) void flush();
         if (event.type === "chat_message" && view === "chat" && !chatActive) await renderChat();

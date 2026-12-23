@@ -23,6 +23,8 @@ class LiveUpdates(
         if (job?.isActive == true) return
         job = scope.launch {
             var backoff = 1_000L
+            // Every watched entity sends these; one snapshot covers a burst of them.
+            val homeState = Coalesced(this, HOME_STATE_GAP_MS) { repository.refresh() }
             while (isActive) {
                 if (repository.session.token.value == null) {
                     delay(5_000)
@@ -46,7 +48,7 @@ class LiveUpdates(
                                 if (event.reason == "device_requests") SyncWorker.kick(context)
                                 repository.refresh()
                             }
-                            "home_state" -> repository.refresh()
+                            "home_state" -> homeState.trigger()
                             "chat_message" -> repository.syncChat(event.conversationId)
                             "notification" -> repository.showNotification(event)
                         }
@@ -63,5 +65,9 @@ class LiveUpdates(
     fun stop() {
         job?.cancel()
         job = null
+    }
+
+    companion object {
+        const val HOME_STATE_GAP_MS = 5_000L
     }
 }

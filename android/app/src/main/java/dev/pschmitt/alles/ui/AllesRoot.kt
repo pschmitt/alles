@@ -67,6 +67,8 @@ import dev.pschmitt.alles.net.canWrite
 import dev.pschmitt.alles.net.readOnly
 import dev.pschmitt.alles.net.readOnlyText
 import dev.pschmitt.alles.net.tabInfo
+import dev.pschmitt.alles.sync.Coalesced
+import dev.pschmitt.alles.sync.LiveUpdates
 import dev.pschmitt.alles.ui.components.AskFirst
 import dev.pschmitt.alles.ui.components.AskFirstDialog
 import dev.pschmitt.alles.ui.components.CommandPalette
@@ -336,12 +338,13 @@ private fun Main(
         // The app's own live updates follow the signed-in account; an impersonation listens to
         // the other user's events here, without their notifications or device requests.
         if (repository.impersonating) {
+            val homeState = Coalesced(this, LiveUpdates.HOME_STATE_GAP_MS) { repository.refresh() }
             while (true) {
                 try {
                     repository.api.events().collect { event ->
                         when (event.type) {
-                            "snapshot_changed",
-                            "home_state" -> repository.refresh()
+                            "snapshot_changed" -> repository.refresh()
+                            "home_state" -> homeState.trigger()
                             "chat_message" -> repository.syncChat(event.conversationId)
                         }
                     }
