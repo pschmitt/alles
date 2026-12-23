@@ -39,7 +39,19 @@ data class PendingAction(
     val createdAt: Long,
     val attempts: Int = 0,
     val lastError: String? = null,
-)
+    /**
+     * Where the action may already have run without us knowing: [ROUTE_DIRECT] while a call to Home
+     * Assistant is open, [ROUTE_SERVER] once alles was asked and its answer is missing.
+     */
+    val route: String? = null,
+    /** Given up on; kept until the person retries or discards it. */
+    val failedAt: Long? = null,
+) {
+    companion object {
+        const val ROUTE_DIRECT = "direct"
+        const val ROUTE_SERVER = "server"
+    }
+}
 
 @Entity(tableName = "conversations")
 data class ConversationEntity(@PrimaryKey val id: String, val title: String, val updatedAt: Long)
@@ -74,7 +86,8 @@ interface OutboxDao {
     @Query("SELECT * FROM pending_actions ORDER BY createdAt")
     fun observe(): Flow<List<PendingAction>>
 
-    @Query("SELECT * FROM pending_actions ORDER BY createdAt")
+    /** What is still to be sent. */
+    @Query("SELECT * FROM pending_actions WHERE failedAt IS NULL ORDER BY createdAt")
     suspend fun all(): List<PendingAction>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun add(action: PendingAction)
@@ -83,6 +96,19 @@ interface OutboxDao {
 
     @Query("UPDATE pending_actions SET attempts = attempts + 1, lastError = :error WHERE id = :id")
     suspend fun failed(id: String, error: String?)
+
+    @Query("UPDATE pending_actions SET route = :route WHERE id = :id")
+    suspend fun setRoute(id: String, route: String?)
+
+    @Query("UPDATE pending_actions SET failedAt = :at, lastError = :error WHERE id = :id")
+    suspend fun giveUp(id: String, error: String, at: Long)
+
+    /** Queue a failed action again as a new one: the server remembers the old id's outcome. */
+    @Query(
+        "UPDATE pending_actions SET id = :newId, createdAt = :at, attempts = 0, " +
+            "lastError = NULL, route = NULL, failedAt = NULL WHERE id = :id AND failedAt IS NOT NULL"
+    )
+    suspend fun retry(id: String, newId: String, at: Long)
 
     @Query("DELETE FROM pending_actions") suspend fun clear()
 }
@@ -126,7 +152,7 @@ interface ChatDao {
             ConversationEntity::class,
             MessageEntity::class,
         ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class AllesDatabase : RoomDatabase() {
@@ -146,9 +172,17 @@ abstract class AllesDatabase : RoomDatabase() {
                 }
             }
 
+        private val outboxMigration =
+            object : Migration(2, 3) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE pending_actions ADD COLUMN route TEXT")
+                    db.execSQL("ALTER TABLE pending_actions ADD COLUMN failedAt INTEGER")
+                }
+            }
+
         fun open(context: Context): AllesDatabase =
             Room.databaseBuilder(context, AllesDatabase::class.java, "alles.db")
-                .addMigrations(attachmentsMigration)
+                .addMigrations(attachmentsMigration, outboxMigration)
                 .build()
     }
 }

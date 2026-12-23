@@ -119,6 +119,7 @@ import dev.pschmitt.alles.ui.components.FoldChevron
 import dev.pschmitt.alles.ui.components.ItemMenu
 import dev.pschmitt.alles.ui.components.LocalAskFirst
 import dev.pschmitt.alles.ui.components.LocalCardMenu
+import dev.pschmitt.alles.ui.components.LocalShowFailed
 import dev.pschmitt.alles.ui.components.MenuEntry
 import dev.pschmitt.alles.ui.components.ResumeTile
 import dev.pschmitt.alles.ui.components.SectionFolds
@@ -1856,7 +1857,7 @@ internal fun AppTopBar(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
     ) {
-        SyncPill(state.online, state.fetchedAt, state.pending.size, serverDown = state.serverDown)
+        SyncPill(state, onFailed = LocalShowFailed.current)
         Spacer(Modifier.weight(1f))
         Box(
             contentAlignment = Alignment.Center,

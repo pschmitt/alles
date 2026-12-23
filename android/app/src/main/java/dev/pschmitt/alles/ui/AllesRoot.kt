@@ -70,7 +70,9 @@ import dev.pschmitt.alles.net.tabInfo
 import dev.pschmitt.alles.ui.components.AskFirst
 import dev.pschmitt.alles.ui.components.AskFirstDialog
 import dev.pschmitt.alles.ui.components.CommandPalette
+import dev.pschmitt.alles.ui.components.FailedActionsDialog
 import dev.pschmitt.alles.ui.components.LocalAskFirst
+import dev.pschmitt.alles.ui.components.LocalShowFailed
 import dev.pschmitt.alles.ui.components.MenuEntry
 import dev.pschmitt.alles.ui.components.PillNav
 import dev.pschmitt.alles.ui.components.RichNotification
@@ -600,7 +602,23 @@ private fun Main(
         )
     }
 
-    CompositionLocalProvider(LocalAskFirst provides { askFirst = it }) {
+    var showFailed by rememberSaveable { mutableStateOf(false) }
+    if (showFailed && state.failed.isNotEmpty()) {
+        FailedActionsDialog(
+            actions = state.failed,
+            describe = { repository.describe(it, snapshot) },
+            onRetry = { scope.launch { repository.retryFailed(it) } },
+            onDiscard = { scope.launch { repository.discardFailed(it) } },
+            onDismiss = { showFailed = false },
+        )
+    }
+    // The next failure opens the dialog on a tap again, not by itself.
+    LaunchedEffect(state.failed.isEmpty()) { if (state.failed.isEmpty()) showFailed = false }
+
+    CompositionLocalProvider(
+        LocalAskFirst provides { askFirst = it },
+        LocalShowFailed provides { showFailed = true },
+    ) {
         Box(Modifier.fillMaxSize().nestedScroll(navScroll)) {
             // Screens end above the keyboard, so a focused field scrolls into view.
             AnimatedContent(

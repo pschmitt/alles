@@ -1,6 +1,8 @@
 package dev.pschmitt.alles.data
 
 import android.content.Context
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.room.Room
 import dev.pschmitt.alles.data.db.AllesDatabase
 import dev.pschmitt.alles.data.db.CachedSnapshot
@@ -15,12 +17,15 @@ import dev.pschmitt.alles.net.LiveEvent
 import dev.pschmitt.alles.net.Profile
 import dev.pschmitt.alles.net.ProfileSettings
 import dev.pschmitt.alles.net.ProfileUpdate
+import dev.pschmitt.alles.net.PushPayload
 import dev.pschmitt.alles.net.SendMessage
+import dev.pschmitt.alles.net.Shortcut
 import dev.pschmitt.alles.net.Snapshot
 import dev.pschmitt.alles.net.SnapshotFetch
 import dev.pschmitt.alles.net.Tile
 import dev.pschmitt.alles.net.TokenResponse
 import dev.pschmitt.alles.net.TvOverview
+import dev.pschmitt.alles.push.Notifications
 import dev.pschmitt.alles.shortcuts.ShortcutPublisher
 import dev.pschmitt.alles.sync.SyncWorker
 import java.util.UUID
@@ -36,8 +41,12 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /** What the screens render: the offline snapshot with queued actions applied. */
@@ -48,12 +57,29 @@ data class AppState(
     val online: Boolean,
     /** Online, but the server is restarting or down ("Reconnecting"). */
     val serverDown: Boolean = false,
+    /** The last refresh reached the server, but it could not answer. */
+    val refreshFailed: Boolean = false,
+    /** Actions given up on, until the person retries or discards them. */
+    val failed: List<PendingAction> = emptyList(),
 ) {
     val pendingTaskIds: Set<String> =
         pending.filter { it.kind == Kinds.TASK_CLOSE }.mapNotNull { it.targetId }.toSet()
     val pendingShortcutIds: Set<String> =
         pending.filter { it.kind == Kinds.RUN_SHORTCUT }.mapNotNull { it.targetId }.toSet()
 }
+
+/** The text of a task being added. */
+val PendingAction.addedText: String?
+    get() =
+        if (kind != Kinds.TASK_ADD) null
+        else
+            runCatching {
+                    Json.parseToJsonElement(paramsJson)
+                        .jsonObject["text"]
+                        ?.jsonPrimitive
+                        ?.contentOrNull
+                }
+                .getOrNull()
 
 object Kinds {
     const val RUN_SHORTCUT = "run_shortcut"
@@ -73,8 +99,14 @@ class Repository(
     val session: SessionStore,
     val impersonating: Boolean = false,
 ) {
-    private val online = MutableStateFlow(true)
-    private val serverDown = MutableStateFlow(false)
+    /** How the last contact with the server went. */
+    private data class Reach(
+        val online: Boolean = true,
+        val serverDown: Boolean = false,
+        val refreshFailed: Boolean = false,
+    )
+
+    private val reach = MutableStateFlow(Reach())
     private val refreshLock = Mutex()
     private val flushLock = Mutex()
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
@@ -206,27 +238,27 @@ class Repository(
             }
 
     private val baseState: Flow<AppState> =
-        combine(db.snapshots().observe(), db.outbox().observe(), online, serverDown, live.states) {
+        combine(db.snapshots().observe(), db.outbox().observe(), reach, live.states) {
             cached,
-            pending,
-            isOnline,
-            isServerDown,
+            actions,
+            reach,
             liveStates ->
             val decoded = cached?.let { decode(it.json) }
             if (decoded != null) live.watch(decoded.homeEntities())
             AppState(
                 snapshot = decoded?.withLive(liveStates),
                 fetchedAt = cached?.fetchedAt,
-                pending = pending,
-                online = isOnline,
-                serverDown = isServerDown,
+                pending = actions.filter { it.failedAt == null },
+                online = reach.online,
+                serverDown = reach.serverDown,
+                refreshFailed = reach.refreshFailed,
+                failed = actions.filter { it.failedAt != null },
             )
         }
 
     /** A server that is restarting or down counts as offline, like on the web. */
     private fun reachable(reached: Boolean, down: Boolean = false) {
-        online.value = reached
-        serverDown.value = down
+        reach.update { it.copy(online = reached, serverDown = down) }
     }
 
     private fun decode(json: String): Snapshot? =
@@ -376,13 +408,14 @@ class Repository(
                 }
                 SnapshotFetch.NotModified -> db.snapshots().touch(now())
             }
-            reachable(true)
+            reach.value = Reach()
             if (!haChecked) loadHaDirect()
             true
         } catch (e: ApiException) {
             // A user removed from the server gets a 403 here, and loses the offline copy too.
             if (e.unauthorized || e.refusedByServer) signOutLocally()
             if (e.serverDown) reachable(false, down = true)
+            else reach.value = Reach(refreshFailed = true)
             false
         } catch (_: java.io.IOException) {
             reachable(false)
@@ -414,7 +447,7 @@ class Repository(
     }
 
     fun markOffline() {
-        reachable(false, down = serverDown.value)
+        reachable(false, down = reach.value.serverDown)
     }
 
     // --- Outbox -------------------------------------------------------------
@@ -506,84 +539,98 @@ class Repository(
      */
     suspend fun flush(): Boolean = flushLock.withLock {
         val homeSent = flushHome()
-        var changed = false
-        var sentDirectly = false
+        val access = session.haDirect
         // Home Assistant tiles' actions, for sending them to Home Assistant directly.
-        val shortcuts =
-            if (session.haDirect == null) emptyList()
-            else
-                db.snapshots()
-                    .get()
-                    ?.let {
-                        runCatching { api.json.decodeFromString<Snapshot>(it.json).shortcuts }
-                            .getOrNull()
+        var shortcuts: List<Shortcut>? = null
+        val sender =
+            OutboxSender(
+                outbox = db.outbox(),
+                now = ::now,
+                callFor = { action ->
+                    val tiles =
+                        shortcuts
+                            ?: db.snapshots()
+                                .get()
+                                ?.let { decode(it.json) }
+                                ?.shortcuts
+                                .orEmpty()
+                                .also { shortcuts = it }
+                    HaDirect.callFor(action.kind, params(action)) { id ->
+                        tiles.firstOrNull { it.id == id }?.action
                     }
-                    .orEmpty()
-        for (action in db.outbox().all()) {
-            val params = api.json.decodeFromString<JsonObject>(action.paramsJson)
-            // Home Assistant first, directly; alles is the fallback.
-            val direct = session.haDirect
-            val call = direct?.let {
-                HaDirect.callFor(action.kind, params) { id ->
-                    shortcuts.firstOrNull { it.id == id }?.action
-                }
-            }
-            if (
-                direct != null && call != null && HaDirect.send(direct.first, direct.second, call)
-            ) {
-                db.outbox().remove(action.id)
-                changed = true
-                sentDirectly = true
-                continue
-            }
-            try {
-                val result = api.action(action.id, action.kind, params, action.createdAt)
-                db.outbox().remove(action.id)
-                changed = true
-                if (result.status != "done") {
-                    _messages.tryEmit(
-                        "Couldn't ${describe(action)}: ${result.error ?: result.status}"
-                    )
-                }
-            } catch (e: ApiException) {
-                if (e.unauthorized) {
-                    signOutLocally()
-                    return false
-                }
-                if (e.permanent) {
-                    db.outbox().remove(action.id)
-                    _messages.tryEmit("Couldn't ${describe(action)}")
-                } else {
-                    db.outbox().failed(action.id, e.message)
-                    reachable(!e.serverDown, down = e.serverDown)
-                    return false
-                }
-            } catch (e: java.io.IOException) {
-                db.outbox().failed(action.id, e.message)
-                reachable(false)
-                return false
-            }
+                },
+                direct =
+                    access?.let { (url, token) -> { call -> HaDirect.send(url, token, call) } },
+                server = { api.action(it.id, it.kind, params(it), it.createdAt) },
+                onFailed = ::actionFailed,
+            )
+        val result = sender.run()
+        val error = result.error
+        if (error is ApiException && error.unauthorized) {
+            signOutLocally()
+            return false
         }
-        if (changed) {
+        if (error is ApiException) reachable(!error.serverDown, down = error.serverDown)
+        else if (error != null) reachable(false)
+        if (result.changed && error == null) {
             // A direct call skipped alles: give the change a moment to reach it, else the
             // snapshot still shows the old state (its live event refreshes too).
-            if (sentDirectly) kotlinx.coroutines.delay(1_500)
+            if (result.sentDirectly) kotlinx.coroutines.delay(1_500)
             refresh()
         }
-        homeSent
+        homeSent && error == null
     }
 
-    private fun describe(action: PendingAction): String =
-        when (action.kind) {
-            Kinds.TILE_CONTROL -> "apply the tile control"
+    private fun params(action: PendingAction): JsonObject =
+        api.json.decodeFromString<JsonObject>(action.paramsJson)
+
+    private suspend fun actionFailed(action: PendingAction, reason: String) {
+        val text = "Couldn't ${describe(action)}: $reason"
+        // Nobody sees a snackbar while the app is closed.
+        if (impersonating || inFront()) _messages.tryEmit(text)
+        else Notifications.show(context, failureNotice(action.id, text))
+    }
+
+    private fun inFront() =
+        ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+
+    private fun failureNotice(id: String, text: String) =
+        PushPayload(
+            type = "notification",
+            title = "Alles couldn't do something",
+            body = text,
+            tag = "action-$id",
+        )
+
+    /** Queue a failed action again, as a new one. */
+    suspend fun retryFailed(id: String) {
+        db.outbox().retry(id, UUID.randomUUID().toString(), now())
+        if (impersonating) flush() else SyncWorker.kick(context)
+    }
+
+    suspend fun discardFailed(id: String) = db.outbox().remove(id)
+
+    /** What an action does, in words, with the names from the last snapshot. */
+    fun describe(action: PendingAction, snapshot: Snapshot?): String {
+        val tile = snapshot?.shortcuts?.firstOrNull { it.id == action.targetId }?.title
+        val task =
+            (snapshot?.tasks.orEmpty() + snapshot?.groceries.orEmpty())
+                .firstOrNull { it.id == action.targetId }
+                ?.content
+        return when (action.kind) {
+            Kinds.TILE_CONTROL -> if (tile != null) "control $tile" else "apply the tile control"
             Kinds.ENTITY_CONTROL -> "control ${action.targetId}"
-            Kinds.RUN_SHORTCUT -> "run ${action.targetId}"
-            Kinds.TASK_CLOSE -> "complete the task"
-            Kinds.TASK_REOPEN -> "reopen the task"
-            Kinds.TASK_ADD -> "add the task"
-            Kinds.GROCERY_PLACE -> "move the grocery item"
+            Kinds.RUN_SHORTCUT -> "run ${tile ?: "the tile"}"
+            Kinds.TASK_CLOSE -> "complete ${task?.let { "“$it”" } ?: "the task"}"
+            Kinds.TASK_REOPEN -> "reopen ${task?.let { "“$it”" } ?: "the task"}"
+            Kinds.TASK_ADD -> "add ${action.addedText?.let { "“$it”" } ?: "the task"}"
+            Kinds.GROCERY_PLACE -> "move ${task?.let { "“$it”" } ?: "the grocery item"}"
             else -> "sync a change"
         }
+    }
+
+    private suspend fun describe(action: PendingAction): String =
+        describe(action, db.snapshots().get()?.let { decode(it.json) })
 
     // --- Chat ---------------------------------------------------------------
 

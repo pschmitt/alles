@@ -57,6 +57,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -74,8 +75,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import dev.pschmitt.alles.data.AppState
 import dev.pschmitt.alles.ui.theme.Alles
 import kotlin.math.abs
+import kotlinx.coroutines.delay
 
 /**
  * Opens a Home tile's shared menu (hold or right-click), when the tile is on Home: every tile's
@@ -422,28 +425,66 @@ fun Modifier.pressable(
 }
 
 /** Shows whether the dashboard is up to date, syncing, or offline. */
-@Composable
-fun SyncPill(
+enum class SyncTone {
+    Good,
+    Waiting,
+    Alert,
+}
+
+data class SyncStatus(val text: String, val tone: SyncTone)
+
+/** Data older than this is no longer "Up to date": the app refreshes every 30 minutes. */
+private const val STALE_MS = 45 * 60_000L
+
+/** What the pill says (web/app.js `updateSync`). */
+fun syncStatus(
     online: Boolean,
+    serverDown: Boolean,
+    refreshFailed: Boolean,
     fetchedAt: Long?,
     pending: Int,
-    modifier: Modifier = Modifier,
-    serverDown: Boolean = false,
-) {
-    val dot =
-        when {
-            !online || pending > 0 -> Alles.Coral
-            fetchedAt == null -> Alles.Muted
-            else -> Alles.Lime
-        }
+    failed: Int,
+    now: Long,
+): SyncStatus {
     val label = if (serverDown) "Reconnecting" else "Offline"
-    val text =
-        when {
-            !online && pending > 0 -> "$label · $pending queued"
-            !online -> "$label · ${ago(fetchedAt)}"
-            pending > 0 -> "Syncing $pending…"
-            fetchedAt == null -> "Connecting…"
-            else -> "Up to date"
+    return when {
+        failed > 0 -> SyncStatus("$failed not done", SyncTone.Alert)
+        !online && pending > 0 -> SyncStatus("$label · $pending queued", SyncTone.Alert)
+        !online -> SyncStatus("$label · ${ago(fetchedAt, now)}", SyncTone.Alert)
+        pending > 0 -> SyncStatus("Syncing $pending…", SyncTone.Alert)
+        fetchedAt == null -> SyncStatus("Connecting…", SyncTone.Waiting)
+        refreshFailed -> SyncStatus("Can't update · ${ago(fetchedAt, now)}", SyncTone.Alert)
+        now - fetchedAt > STALE_MS -> SyncStatus("Updated ${ago(fetchedAt, now)}", SyncTone.Waiting)
+        else -> SyncStatus("Up to date", SyncTone.Good)
+    }
+}
+
+/** The sync status; with failed actions a tap shows them. */
+@Composable
+fun SyncPill(state: AppState, onFailed: () -> Unit, modifier: Modifier = Modifier) {
+    // Ages while the page stays open.
+    val now by
+        produceState(System.currentTimeMillis(), state.fetchedAt) {
+            while (true) {
+                value = System.currentTimeMillis()
+                delay(30_000)
+            }
+        }
+    val status =
+        syncStatus(
+            state.online,
+            state.serverDown,
+            state.refreshFailed,
+            state.fetchedAt,
+            state.pending.size,
+            state.failed.size,
+            now,
+        )
+    val dot =
+        when (status.tone) {
+            SyncTone.Alert -> Alles.Coral
+            SyncTone.Waiting -> Alles.Muted
+            SyncTone.Good -> Alles.Lime
         }
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -451,17 +492,21 @@ fun SyncPill(
             modifier
                 .clip(CircleShape)
                 .background(Alles.Surface)
+                .then(
+                    if (state.failed.isEmpty()) Modifier
+                    else Modifier.pressable(onClick = onFailed, label = "Show what wasn't done")
+                )
                 .padding(start = 10.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
     ) {
         Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
         Spacer(Modifier.width(8.dp))
-        Text(text, style = MaterialTheme.typography.bodyMedium, color = Alles.TextSoft)
+        Text(status.text, style = MaterialTheme.typography.bodyMedium, color = Alles.TextSoft)
     }
 }
 
-fun ago(timestamp: Long?): String {
+fun ago(timestamp: Long?, now: Long = System.currentTimeMillis()): String {
     if (timestamp == null) return "never"
-    val minutes = (System.currentTimeMillis() - timestamp) / 60_000
+    val minutes = (now - timestamp) / 60_000
     return when {
         minutes < 1 -> "just now"
         minutes < 60 -> "$minutes min ago"

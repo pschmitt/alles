@@ -1,5 +1,6 @@
 package dev.pschmitt.alles.data
 
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -11,10 +12,13 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import okhttp3.EventListener
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okio.BufferedSink
 
 /**
  * Tiles and controls call Home Assistant themselves: the default route, and what still works while
@@ -22,13 +26,62 @@ import okhttp3.RequestBody.Companion.toRequestBody
  * web's `haServiceFor`).
  */
 object HaDirect {
-    data class Call(val domain: String, val service: String, val data: JsonObject)
+    data class Call(val domain: String, val service: String, val data: JsonObject) {
+        /**
+         * Running it twice ends in the same state as running it once. Toggles, scripts, buttons and
+         * services this app does not know are not: they must never be sent again on a guess.
+         */
+        val repeatable: Boolean
+            get() =
+                "$domain.$service" in repeatableServices && data.keys.none { it.contains("step") }
+    }
+
+    /** How sending a call ended. */
+    enum class Outcome {
+        DONE,
+        /** It did not reach Home Assistant, or was refused: another way may take it. */
+        NOT_RUN,
+        /** It reached Home Assistant, but the answer was lost: it may have run. */
+        UNKNOWN,
+    }
+
+    private val repeatableServices =
+        setOf(
+            "scene.turn_on",
+            "light.turn_on",
+            "light.turn_off",
+            "switch.turn_on",
+            "switch.turn_off",
+            "input_boolean.turn_on",
+            "input_boolean.turn_off",
+            "lock.lock",
+            "lock.unlock",
+            "vacuum.start",
+            "vacuum.return_to_base",
+            "cover.open_cover",
+            "cover.close_cover",
+            "cover.stop_cover",
+            "cover.set_cover_position",
+        )
+
+    /** Marks a request once its first byte may have left the phone. */
+    private class Sent {
+        @Volatile var started = false
+    }
+
+    private val sentListener =
+        object : EventListener() {
+            override fun requestHeadersStart(call: okhttp3.Call) {
+                call.request().tag(Sent::class.java)?.started = true
+            }
+        }
 
     private val client =
         OkHttpClient.Builder()
             .connectTimeout(4, TimeUnit.SECONDS)
             .readTimeout(6, TimeUnit.SECONDS)
             .callTimeout(8, TimeUnit.SECONDS)
+            .eventListener(sentListener)
             .build()
 
     /** The call for an outbox action; [shortcutAction] looks up a tile's action by its id. */
@@ -133,18 +186,42 @@ object HaDirect {
         }
     }
 
-    /**
-     * Sends [call]; false when Home Assistant can't be reached or refuses (the outbox takes it).
-     */
-    suspend fun send(url: String, token: String, call: Call): Boolean =
+    /** Sends [call] once. */
+    suspend fun send(url: String, token: String, call: Call): Outcome =
         withContext(Dispatchers.IO) {
-            val request =
-                Request.Builder()
-                    .url("${url.trimEnd('/')}/api/services/${call.domain}/${call.service}")
-                    .header("Authorization", "Bearer $token")
-                    .post(call.data.toString().toRequestBody("application/json".toMediaType()))
-                    .build()
-            runCatching { client.newCall(request).execute().use { it.isSuccessful } }
-                .getOrDefault(false)
+            val sent = Sent()
+            val body = call.data.toString().toRequestBody("application/json".toMediaType())
+            try {
+                val request =
+                    Request.Builder()
+                        .url("${url.trimEnd('/')}/api/services/${call.domain}/${call.service}")
+                        .header("Authorization", "Bearer $token")
+                        .tag(Sent::class.java, sent)
+                        .post(OneShot(body))
+                        .build()
+                client.newCall(request).execute().use { response ->
+                    when {
+                        response.isSuccessful -> Outcome.DONE
+                        // Refused by Home Assistant, or a proxy without a Home Assistant behind it.
+                        response.code in 300..499 || response.code in 502..503 -> Outcome.NOT_RUN
+                        else -> Outcome.UNKNOWN
+                    }
+                }
+            } catch (_: IOException) {
+                if (sent.started) Outcome.UNKNOWN else Outcome.NOT_RUN
+            } catch (_: IllegalArgumentException) {
+                Outcome.NOT_RUN
+            }
         }
+
+    /** A body OkHttp may not send a second time on its own when a connection breaks. */
+    private class OneShot(private val body: RequestBody) : RequestBody() {
+        override fun contentType() = body.contentType()
+
+        override fun contentLength() = body.contentLength()
+
+        override fun isOneShot() = true
+
+        override fun writeTo(sink: BufferedSink) = body.writeTo(sink)
+    }
 }
