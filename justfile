@@ -19,9 +19,10 @@ lint:
   cargo clippy --all-targets -- -D warnings
   statix check
 
-# Run the server tests
+# Run the server and web tests
 test:
   cargo test
+  node --test web/tests/*.mjs
 
 # Debug APK (inside android/'s dev shell)
 apk:

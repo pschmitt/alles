@@ -75,6 +75,10 @@
           checks = {
             build = server.package;
             inherit pre-commit-check;
+            web-test = pkgs.runCommand "alles-web-test" { nativeBuildInputs = [ pkgs.nodejs ]; } ''
+              node --test ${./web}/tests/outbox.test.mjs
+              touch "$out"
+            '';
           }
           // server.checks
           # The module test needs KVM; it runs on the x86_64 lane only.
