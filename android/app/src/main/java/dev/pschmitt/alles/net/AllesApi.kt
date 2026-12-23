@@ -34,7 +34,19 @@ data class ChatUpload(val name: String, val body: RequestBody)
 
 class ApiException(val code: Int, message: String) : IOException(message) {
     val unauthorized: Boolean
-        get() = code == 401 || code == 403
+        get() = code == 401
+
+    /** The server's own refusal, not a proxy's: on the snapshot it means the account is gone. */
+    val refusedByServer: Boolean
+        get() =
+            code == 403 &&
+                runCatching {
+                        Json.parseToJsonElement(message.orEmpty())
+                            .jsonObject["error"]
+                            ?.jsonPrimitive
+                            ?.contentOrNull
+                    }
+                    .getOrNull() == "forbidden"
 
     /** The server's `message` (its error bodies are `{"error", "message"}`), else the raw text. */
     val readable: String
@@ -499,7 +511,11 @@ class AllesApi(private val session: SessionStore) {
                         withContext(Dispatchers.IO) { response.body.string() },
                         response.header("ETag"),
                     )
-                else -> throw ApiException(response.code, "snapshot failed")
+                else ->
+                    throw ApiException.from(
+                        response.code,
+                        withContext(Dispatchers.IO) { response.body.string() },
+                    )
             }
         }
     }

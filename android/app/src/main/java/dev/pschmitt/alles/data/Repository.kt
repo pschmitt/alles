@@ -380,7 +380,8 @@ class Repository(
             if (!haChecked) loadHaDirect()
             true
         } catch (e: ApiException) {
-            if (e.unauthorized) signOutLocally()
+            // A user removed from the server gets a 403 here, and loses the offline copy too.
+            if (e.unauthorized || e.refusedByServer) signOutLocally()
             if (e.serverDown) reachable(false, down = true)
             false
         } catch (_: java.io.IOException) {
