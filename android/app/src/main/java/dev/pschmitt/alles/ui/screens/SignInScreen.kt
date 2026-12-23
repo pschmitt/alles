@@ -65,7 +65,7 @@ fun SignInScreen(error: String?, onSignIn: () -> Unit) {
                     .pressable(onClick = onSignIn, label = "Sign in"),
         ) {
             Text(
-                "Sign in with Authelia",
+                "Sign in with Kanidm",
                 color = Alles.Ink,
                 style = MaterialTheme.typography.labelLarge.copy(fontSize = 17.sp),
             )
@@ -77,7 +77,7 @@ fun SignInScreen(error: String?, onSignIn: () -> Unit) {
             )
         }
         Text(
-            BuildConfig.DEFAULT_SERVER_URL.removePrefix("https://") + " · two-factor required",
+            BuildConfig.DEFAULT_SERVER_URL.removePrefix("https://"),
             style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
             color = Alles.Muted,
             textAlign = TextAlign.Center,

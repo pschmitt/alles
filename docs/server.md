@@ -127,19 +127,29 @@ server logs a warning at start. The connection's token still reads states.
 
 Register a confidential client with the authorization code grant, PKCE S256
 and the redirect URI `<public_url>/auth/callback`. Request the `openid`,
-`profile`, `email` and `groups` scopes. With Authelia:
+`profile`, `email` and `groups` scopes. With Kanidm, for a group of people who
+may sign in:
 
-```yaml
-- client_id: 'alles'
-  client_name: 'alles'
-  client_secret: '$pbkdf2-sha512$...'
-  public: false
-  authorization_policy: 'two_factor'
-  require_pkce: true
-  pkce_challenge_method: 'S256'
-  redirect_uris: ['https://alles.example.org/auth/callback']
-  scopes: ['openid', 'profile', 'email', 'groups']
-  token_endpoint_auth_method: 'client_secret_basic'
+```bash
+kanidm system oauth2 create alles "Alles" https://alles.example.org
+kanidm system oauth2 add-redirect-url alles https://alles.example.org/auth/callback
+kanidm system oauth2 update-scope-map alles alles_users openid profile email groups
+kanidm system oauth2 prefer-short-username alles
+kanidm system oauth2 show-basic-secret alles
+```
+
+- The last command prints the secret for `client_secret_file`.
+- The scope map needs all four scopes: Kanidm refuses a sign-in that asks for one
+  the person doesn't have.
+- `prefer-short-username` makes `preferred_username` the plain name (`alice`)
+  instead of `alice@idm.example.org`, so that it matches `[users.alice]`.
+- PKCE S256 is on by default.
+
+```toml
+[oidc]
+issuer = "https://idm.example.org/oauth2/openid/alles"
+client_id = "alles"
+client_secret_file = "/run/secrets/alles/oidc-client-secret"
 ```
 
 The server reads `preferred_username` from the userinfo endpoint and admits

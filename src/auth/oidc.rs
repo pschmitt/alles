@@ -1,5 +1,5 @@
 //! Confidential authorization-code + PKCE client for the OIDC provider
-//! (Authelia). Discovery is lazy and retried, so the server starts even when
+//! (Kanidm). Discovery is lazy and retried, so the server starts even when
 //! the provider is briefly down.
 
 use std::future::Future;
@@ -134,8 +134,8 @@ impl Provider {
             .map_err(|e| anyhow!("ID token rejected: {e}"))?;
         let subject = claims.subject().clone();
 
-        // Authelia puts profile claims in the userinfo response, not
-        // necessarily in the ID token.
+        // Kanidm sends the same claims in the ID token and in the userinfo
+        // response; other providers may leave the profile out of the ID token.
         let userinfo: openidconnect::core::CoreUserInfoClaims = client
             .user_info(token.access_token().clone(), Some(subject.clone()))
             .context("userinfo endpoint missing")?

@@ -108,7 +108,7 @@ when the network returns.
   [Web and admin](docs/web.md#impersonation)
 - **Android self-updates**: check for signed GitHub APKs and install them
   through Shizuku. [Android app](docs/android.md)
-- **Sign-in through Authelia**: confidential OIDC code flow with PKCE on the
+- **Sign-in through Kanidm**: confidential OIDC code flow with PKCE on the
   server, a second PKCE pair bound to the app, and an allow list of users.
 
 ## Install
