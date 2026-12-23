@@ -23,9 +23,15 @@ row in the `pending_actions` table first:
 3. Each row has a client-generated UUID. The server stores the outcome under
    that id, so an upload retried after a lost response returns the stored
    result instead of running the action again.
-4. A row is dropped when the server reports `done`, a permanent failure or
-   `expired`. Actions queued more than six hours ago expire rather than run
-   late.
+4. A row is dropped when the server reports `done`. Actions queued more than
+   six hours ago expire rather than run late.
+5. After a permanent failure or `expired`, the Android app keeps the row until
+   the person taps Retry (a new row with a new UUID) or Discard. The sync pill
+   shows how many there are, and a notification reports a failure while the app
+   is closed. The web app only syncs while its page is open and reports the
+   failure there.
+
+A task added while offline shows under "Waiting to send" until it is sent.
 
 Upstream outages (Home Assistant or Todoist unreachable) answer 502, are not
 stored, and the row stays queued.
@@ -50,10 +56,19 @@ Home Assistant actions (`run_shortcut` for Home Assistant tiles,
 `tile_control`, `entity_control`, `home_toggle`) go to Home Assistant directly
 first: the apps keep its address and the user's token from `/ha/direct` and
 call its REST API (`POST /api/services/<domain>/<service>`) with the same
-service calls the server would make. Only when that fails (unreachable, refused,
-or no token) does the action go to `/actions`, so tiles keep working while alles
-is down. The web app needs the alles origin in Home Assistant's allowed CORS
-origins (Settings > System > Network > HTTP Server); without it, the browser
+service calls the server would make. Only when Home Assistant did not run it
+(unreachable, refused, or no token) does the action go to `/actions`, so tiles
+keep working while alles is down.
+
+Home Assistant does not know the row's UUID, so a call whose answer was lost may
+have run. The app sends it again only if repeating it changes nothing (lock,
+open, a brightness). A toggle, script or button is reported as unconfirmed
+instead. The row remembers where it may already have run (`route`): after a lost
+answer from alles only alles is asked again. Actions older than six hours never
+take the direct path; alles expires them.
+
+The web app needs the alles origin in Home Assistant's allowed CORS origins
+(Settings > System > Network > HTTP Server); without it, the browser
 blocks the call and the server takes the action as before.
 
 An `entity_control` action takes `entityId`, `control` and an optional
@@ -67,6 +82,8 @@ may already put on a toggle tile.
 ## When the app refreshes
 
 - On start and whenever it comes to the foreground.
-- On every live event while it is open (see [push.md](push.md)).
+- On every live event while it is open (see [push.md](push.md)). State changes
+  of Home entities (`home_state`) refresh at most every five seconds.
+- Chat: when the app comes to the foreground or its event stream reconnects.
 - On a background push of type `sync`.
 - Every 30 minutes through WorkManager, in case a push was missed.

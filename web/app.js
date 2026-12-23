@@ -567,6 +567,7 @@ function placeSync() {
 }
 mobileSync.addEventListener("change", placeSync);
 placeSync();
+let refreshFailed = false;
 function updateSync() {
   const pill = $("#sync");
   if (!pill) return;
@@ -576,6 +577,9 @@ function updateSync() {
   if (!online() && pending) [state, text] = ["offline", `${label} · ${pending} queued`];
   else if (!online()) [state, text] = ["offline", fetchedAt ? `${label} · ${ago(fetchedAt)}` : label];
   else if (pending) [state, text] = ["pending", `Syncing ${pending}…`];
+  else if (fetchedAt && refreshFailed) [state, text] = ["offline", `Can't update · ${ago(fetchedAt)}`];
+  // Older than this it is no longer "up to date" (Android `syncStatus`).
+  else if (fetchedAt && Date.now() - fetchedAt > 45 * 60_000 && !liveConnected) [state, text] = ["idle", `Updated ${ago(fetchedAt)}`];
   else if (fetchedAt) [state, text] = [liveConnected ? "live" : "synced", "Up to date"];
   else [state, text] = ["idle", "Connecting…"];
   pill.dataset.state = state;
@@ -659,8 +663,15 @@ function updateAccount() {
 let refreshSeq = 0;
 async function refresh(redraw = true) {
   const seq = ++refreshSeq;
-  const next = await json("/snapshot");
+  let next;
+  try {
+    next = await json("/snapshot");
+  } catch (error) {
+    if (seq === refreshSeq) { refreshFailed = true; updateSync(); }
+    throw error;
+  }
   if (seq !== refreshSeq) return;
+  refreshFailed = false;
   snapshot = next;
   overlayLiveStates();
   if (snapshot.user.username !== username) throw new Error("The signed-in account changed.");
@@ -812,20 +823,60 @@ function haServiceFor({kind, params}) {
   }
 }
 
-/** Sends an action straight to Home Assistant; false when it can't (the outbox takes it). */
+// Running these twice ends the same as once (Android `HaDirect.Call.repeatable`).
+const repeatableServices = new Set(["scene.turn_on", "light.turn_on", "light.turn_off", "switch.turn_on",
+  "switch.turn_off", "input_boolean.turn_on", "input_boolean.turn_off", "lock.lock", "lock.unlock", "vacuum.start",
+  "vacuum.return_to_base", "cover.open_cover", "cover.close_cover", "cover.stop_cover", "cover.set_cover_position"]);
+const repeatable = ([domain, service, data]) =>
+  repeatableServices.has(`${domain}.${service}`) && !Object.keys(data).some(name => name.includes("step"));
+const homeKinds = new Set(["run_shortcut", "tile_control", "home_toggle", "entity_control"]);
+// The age at which the server expires a queued action: never run one later than that.
+const maxActionAge = 6 * 60 * 60 * 1000;
+const unconfirmed = "Home Assistant didn't confirm it. Check before you try again.";
+
+function markRoute(id, route) {
+  write("outbox", outbox().map(item => item.id === id ? {...item, route} : item));
+}
+
+/** Whether Home Assistant answers at all: a browser can't tell a lost answer from a call that never left. */
+async function haReachable() {
+  if (haSocket?.readyState === WebSocket.OPEN) return true;
+  try {
+    const response = await fetch(`${haDirect.url}/api/`, {
+      headers: {Authorization: `Bearer ${haDirect.token}`}, signal: AbortSignal.timeout(3000)});
+    return response.ok;
+  } catch { return false; }
+}
+
+/**
+ * Sends an action straight to Home Assistant: "done", "not-run" (the server
+ * may take it) or "unknown" (it may have run, so nothing may send it again).
+ */
 async function sendDirect(action) {
-  const call = haServiceFor(action);
-  if (!call || !haDirect?.url || haDirect.user !== username) return false;
+  const call = homeKinds.has(action.kind) ? haServiceFor(action) : null;
+  const again = call && repeatable(call);
+  // Closed in the middle of a call: it may have run.
+  if (action.route === "direct" && !again) return "unknown";
+  if (!call || !haDirect?.url || haDirect.user !== username) return "not-run";
+  if (Date.now() - action.createdAt > maxActionAge) return "not-run";
+  // The server may have run it; only the server knows its id.
+  if (action.route === "server" && !again) return "not-run";
+  if (!again && !await haReachable()) return "not-run";
   const [domain, service, data] = call;
+  markRoute(action.id, "direct");
+  let outcome;
   try {
     const response = await fetch(`${haDirect.url}/api/services/${domain}/${service}`, {
       method: "POST", body: JSON.stringify(data), signal: AbortSignal.timeout(6000),
       headers: {Authorization: `Bearer ${haDirect.token}`, "Content-Type": "application/json"},
     });
-    return response.ok;
+    outcome = response.ok ? "done" : response.status < 500 || [502, 503].includes(response.status) ? "not-run" : "unknown";
   } catch {
-    return false;
+    outcome = "unknown";
   }
+  if (outcome === "unknown" && again) outcome = "not-run";
+  if (outcome === "not-run") markRoute(action.id, action.route);
+  return outcome;
 }
 
 /* ---------- Outbox ---------- */
@@ -965,12 +1016,18 @@ async function flush() {
       if (!action) break;
       let failure;
       // Home Assistant first, directly; alles is the fallback.
-      const direct = await sendDirect(action);
+      const outcome = await sendDirect(action);
+      const direct = outcome !== "not-run";
+      if (outcome === "unknown") failure = unconfirmed;
       if (!direct) try {
-        const result = await json("/actions", {method: "POST", body: action});
+        const {id, createdAt, kind, params} = action;
+        if (homeKinds.has(kind)) markRoute(id, "server");
+        const result = await json("/actions", {method: "POST", body: {id, createdAt, kind, params}});
         if (result.status !== "done") failure = result.error || `Action ${result.status}.`;
       } catch (error) {
         if (!error.status || error.status === 429 || error.status >= 500) {
+          // Down or refusing: it did not run, so Home Assistant may be asked directly again.
+          if ([429, 502, 503].includes(error.status)) markRoute(action.id, undefined);
           toast("Saved. It will sync when the connection returns.", "info", [], {key: "outbox-queued"});
           break;
         }
