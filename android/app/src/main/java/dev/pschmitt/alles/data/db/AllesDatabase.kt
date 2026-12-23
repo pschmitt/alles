@@ -66,7 +66,11 @@ data class MessageEntity(
     /** Written on this device, not yet confirmed by the server. */
     val pending: Boolean = false,
     @ColumnInfo(defaultValue = "'[]'") val attachmentsJson: String = "[]",
-)
+) {
+    /** Failed in this run ([failed]), or left unconfirmed by an earlier one. */
+    fun unsent(failed: Set<String>, sending: Set<String>) =
+        id !in sending && (pending || id in failed)
+}
 
 @Dao
 interface SnapshotDao {

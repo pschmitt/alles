@@ -139,6 +139,13 @@ class Repository(
     private val _failedMessages = MutableStateFlow<Set<String>>(emptySet())
     val failedMessages: StateFlow<Set<String>> = _failedMessages.asStateFlow()
 
+    /**
+     * Messages on their way right now. A stored one that is `pending` but not in here was never
+     * confirmed, for example because the app was closed.
+     */
+    private val _sendingMessages = MutableStateFlow<Set<String>>(emptySet())
+    val sendingMessages: StateFlow<Set<String>> = _sendingMessages.asStateFlow()
+
     private val _tv =
         MutableStateFlow(
             session.tvCache?.let {
@@ -694,6 +701,7 @@ class Repository(
                     .joinToString("\n\n")
             }
         val uploaded = attachments.isNotEmpty()
+        _sendingMessages.update { it + messageId }
         var accepted = false
         val now = now()
         if (!uploaded) {
@@ -772,6 +780,7 @@ class Repository(
             }
         } finally {
             _drafts.update { it - conversationId }
+            _sendingMessages.update { it - messageId }
         }
         if (uploaded && accepted) syncChat(conversationId)
         return !uploaded || accepted

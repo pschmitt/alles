@@ -169,6 +169,7 @@ fun ChatScreen(
         repository.conversation(id).collectAsStateWithLifecycle(initialValue = emptyList())
     val drafts by repository.drafts.collectAsStateWithLifecycle()
     val failed by repository.failedMessages.collectAsStateWithLifecycle()
+    val sending by repository.sendingMessages.collectAsStateWithLifecycle()
     val draft = drafts[id]
     var pending by remember(id) { mutableStateOf<PendingAttachmentMessage?>(null) }
     var selectedAttachment by remember(id) { mutableStateOf<AttachmentRequest?>(null) }
@@ -335,7 +336,7 @@ fun ChatScreen(
                         message,
                         repository = repository,
                         onOpenAttachment = { selectedAttachment = it },
-                        failed = message.id in failed,
+                        failed = message.unsent(failed, sending),
                         onRetry = { if (!readOnly) scope.launch { repository.retry(message) } },
                     )
                 }

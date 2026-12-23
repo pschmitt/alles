@@ -33,6 +33,8 @@ class LiveUpdates(
                         backoff = 1_000L
                         when (event.type) {
                             "hello" -> {
+                                // Also after a gap: replies that came meanwhile were missed.
+                                launch { repository.syncChat() }
                                 if (
                                     repository.session.automaticLocationSharing ||
                                         repository.session.automaticDeviceSharing
