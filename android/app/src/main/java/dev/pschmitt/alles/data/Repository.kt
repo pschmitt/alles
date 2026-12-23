@@ -170,7 +170,7 @@ class Repository(
     fun queueHomeLayout(layout: List<HomeLayoutSection>) {
         session.pendingHomeLayout = api.json.encodeToString(layout)
         _pendingHome.value = layout
-        SyncWorker.kick(context)
+        SyncWorker.upload(context)
     }
 
     /** The editor saved the layout on the server itself: nothing is pending any more. */
@@ -472,7 +472,7 @@ class Repository(
                     createdAt = now(),
                 )
             )
-        if (impersonating) flush() else SyncWorker.kick(context)
+        if (impersonating) flush() else SyncWorker.upload(context)
         return id
     }
 
@@ -612,7 +612,7 @@ class Repository(
     /** Queue a failed action again, as a new one. */
     suspend fun retryFailed(id: String) {
         db.outbox().retry(id, UUID.randomUUID().toString(), now())
-        if (impersonating) flush() else SyncWorker.kick(context)
+        if (impersonating) flush() else SyncWorker.upload(context)
     }
 
     suspend fun discardFailed(id: String) = db.outbox().remove(id)
