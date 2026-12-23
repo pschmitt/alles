@@ -870,7 +870,9 @@ async function sendDirect(action) {
       method: "POST", body: JSON.stringify(data), signal: AbortSignal.timeout(6000),
       headers: {Authorization: `Bearer ${haDirect.token}`, "Content-Type": "application/json"},
     });
-    outcome = response.ok ? "done" : response.status < 500 || [502, 503].includes(response.status) ? "not-run" : "unknown";
+    // A script whose later step names a missing service gets a 400 too.
+    const refused = response.status < 500 ? response.status !== 400 : [502, 503].includes(response.status);
+    outcome = response.ok ? "done" : refused ? "not-run" : "unknown";
   } catch {
     outcome = "unknown";
   }

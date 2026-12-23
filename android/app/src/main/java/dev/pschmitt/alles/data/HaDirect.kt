@@ -41,11 +41,12 @@ object HaDirect {
         DONE,
         /** It did not reach Home Assistant, or was refused: another way may take it. */
         NOT_RUN,
-        /** It reached Home Assistant, but the answer was lost: it may have run. */
+        /** It reached Home Assistant, but no answer tells whether it ran: it may have. */
         UNKNOWN,
     }
 
-    private val repeatableServices =
+    /** The server has the same list (`home_assistant.rs`); a test compares them. */
+    internal val repeatableServices =
         setOf(
             "scene.turn_on",
             "light.turn_on",
@@ -202,6 +203,8 @@ object HaDirect {
                 client.newCall(request).execute().use { response ->
                     when {
                         response.isSuccessful -> Outcome.DONE
+                        // Also what a script gets whose later step names a missing service.
+                        response.code == 400 -> Outcome.UNKNOWN
                         // Refused by Home Assistant, or a proxy without a Home Assistant behind it.
                         response.code in 300..499 || response.code in 502..503 -> Outcome.NOT_RUN
                         else -> Outcome.UNKNOWN

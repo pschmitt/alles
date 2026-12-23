@@ -76,6 +76,8 @@ service calls the server would make. Only when Home Assistant did not run it
 (unreachable, refused, or no token) does the action go to `/actions`, so tiles
 keep working while alles is down.
 
+The apps judge the answer as the server does (above): after a timeout, a 400, 500
+or 504 the call may have run; after any other refusal, 502 or 503 it did not.
 Home Assistant does not know the row's UUID, so a call whose answer was lost may
 have run. The app sends it again only if repeating it changes nothing (lock,
 open, a brightness). A toggle, script or button is reported as unconfirmed

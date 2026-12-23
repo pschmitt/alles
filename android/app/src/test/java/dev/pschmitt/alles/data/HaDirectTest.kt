@@ -1,5 +1,6 @@
 package dev.pschmitt.alles.data
 
+import java.io.File
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.atomic.AtomicInteger
@@ -64,6 +65,22 @@ class HaDirectTest {
     @Test
     fun aLostAnswerMayHaveRunAndIsNotSentAgain() =
         assertEquals(HaDirect.Outcome.UNKNOWN to 1, send(null))
+
+    @Test
+    fun anAnswerThatSettlesNothingMayHaveRun() {
+        for (code in listOf(400, 500, 504)) assertEquals(
+            HaDirect.Outcome.UNKNOWN to 1,
+            send(status(code)),
+        )
+    }
+
+    @Test
+    fun repeatableServicesMatchTheServers() {
+        val server = File("../../src/connectors/home_assistant.rs").readText()
+        val list = server.substringAfter("REPEATABLE_SERVICES: &[&str] = &[").substringBefore("];")
+        val names = Regex("\"([a-z_.]+)\"").findAll(list).map { it.groupValues[1] }.toSet()
+        assertEquals(names, HaDirect.repeatableServices)
+    }
 
     @Test
     fun anUnreachableServerDidNotRun() {

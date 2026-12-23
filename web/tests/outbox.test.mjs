@@ -50,9 +50,25 @@ test("a toggle without an answer is reported, not sent again", async () => {
   assert.deepEqual([seen.home, seen.alles, seen.box.length, seen.errors.length], [1, 0, 0, 1]);
 });
 
+const lock = () => toggle({kind: "entity_control", params: {entityId: "lock.door", control: "lock"}});
+/** Home Assistant is there, but answers the call with `status`. */
+const status = code => async (_url, options) => options.method ? {ok: false, status: code} : answer;
+
+for (const code of [400, 500, 504]) test(`after a ${code} a toggle is unconfirmed, a lock goes to alles`, async () => {
+  const seen = await upload(toggle(), status(code));
+  assert.deepEqual([seen.home, seen.alles, seen.box.length], [1, 0, 0]);
+  assert.match(seen.errors[0], /Home Assistant didn't confirm it\. Check before you try again\./);
+  const repeated = await upload(lock(), status(code));
+  assert.deepEqual([repeated.home, repeated.alles, repeated.box.length], [1, 1, 0]);
+});
+
+for (const code of [401, 502, 503]) test(`after a ${code} alles takes a toggle`, async () => {
+  const seen = await upload(toggle(), status(code));
+  assert.deepEqual([seen.home, seen.alles, seen.box.length, seen.errors.length], [1, 1, 0, 0]);
+});
+
 test("a lock without an answer goes to alles", async () => {
-  const lock = toggle({kind: "entity_control", params: {entityId: "lock.door", control: "lock"}});
-  const seen = await upload(lock, lost);
+  const seen = await upload(lock(), lost);
   assert.deepEqual([seen.home, seen.alles, seen.box.length], [1, 1, 0]);
 });
 
