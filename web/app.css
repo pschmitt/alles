@@ -354,6 +354,8 @@ a.tile:active { transform: scale(.98); }
 .task > div { overflow: hidden; }
 .task-row { display: flex; align-items: flex-start; gap: .9rem; padding: .85rem .25rem; border-bottom: 1px solid var(--outline); }
 .task.completing { grid-template-rows: 0fr; opacity: 0; }
+.waiting-task .task-row { align-items: center; color: var(--soft); overflow-wrap: anywhere; }
+.waiting-task .icon { flex: none; color: var(--muted); }
 .task-check {
   position: relative; flex: none; display: grid; place-items: center; width: 1.75rem; height: 1.75rem; margin-top: .05rem;
   border: 2px solid var(--prio, var(--faint)); border-radius: 50%; background: transparent; color: var(--ink);

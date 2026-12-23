@@ -853,6 +853,7 @@ function enqueue(kind, params, {undo = false} = {}) {
   queue.push({id, createdAt: Date.now(), kind, params});
   write("outbox", queue);
   updateSync();
+  if (kind === "task_add" && view === "tasks" && !homeEdit) render();
   void flush();
 }
 /* ---------- Undo for tasks: completions and grocery moves ---------- */
@@ -4752,6 +4753,22 @@ function renderTasks(content) {
     }
     if (!groceries.length) section.append(node("p", "No grocery items.", "muted"));
     sectionsById.set("groceries", section);
+  }
+  // Todoist decides where a new task goes, so until it is sent it waits here.
+  const waiting = outbox().filter(item => item.kind === "task_add");
+  if (waiting.length) {
+    const section = node("section", null, "task-group");
+    section.append(sectionTitle("Waiting to send", waiting.length));
+    const list = node("ul", null, "task-list");
+    for (const {params} of waiting) {
+      const row = node("li", null, "task waiting-task");
+      const line = node("div", null, "task-row");
+      line.append(icon("clock"), node("span", params.text));
+      row.append(line);
+      list.append(row);
+    }
+    section.append(list);
+    content.append(section);
   }
   if (canWrite("tasks") && (Array.isArray(snapshot.groceries) || !snapshot.groceriesOnly)) {
     const hasGroceries = Array.isArray(snapshot.groceries);

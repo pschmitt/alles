@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.EventBusy
 import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.Today
 import androidx.compose.material3.AlertDialog
@@ -82,6 +83,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.pschmitt.alles.data.AppState
 import dev.pschmitt.alles.data.Kinds
+import dev.pschmitt.alles.data.addedText
 import dev.pschmitt.alles.net.AllesApi
 import dev.pschmitt.alles.net.ProfileUpdate
 import dev.pschmitt.alles.net.Task
@@ -514,6 +516,12 @@ fun TasksScreen(
                     )
                 }
             }
+            // Todoist decides where a new task goes, so until it is sent it waits here.
+            val waiting = state.pending.filter { it.addedText != null }
+            if (waiting.isNotEmpty()) {
+                item(key = "waiting") { SectionHeading("Waiting to send", waiting.size) }
+                items(waiting, key = { "waiting-${it.id}" }) { WaitingRow(it.addedText.orEmpty()) }
+            }
             for (entry in visibleSections) {
                 // A collapsed section is just its heading.
                 val expanded = SectionFolds.isOpen("tasks", entry.section, entry.collapsed)
@@ -734,6 +742,23 @@ internal fun sectionLayout(
         .distinctBy { it.section }
 
 /** A section's name with how many of its tasks are still open, as on Home and the web. */
+/** A task or grocery item that was added, but is not in Todoist yet. */
+@Composable
+private fun WaitingRow(text: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier =
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .background(Alles.Surface)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+    ) {
+        Icon(Icons.Rounded.Schedule, "Waiting to send", Modifier.size(28.dp), Alles.Muted)
+        Spacer(Modifier.width(14.dp))
+        Text(text, style = MaterialTheme.typography.bodyLarge, color = Alles.TextSoft)
+    }
+}
+
 @Composable
 private fun SectionHeading(
     title: String,
