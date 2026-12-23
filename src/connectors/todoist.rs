@@ -152,6 +152,7 @@ struct Cache {
 }
 
 pub struct Todoist {
+    api: String,
     token: String,
     groceries_project: Option<String>,
     http: reqwest::Client,
@@ -167,6 +168,7 @@ impl Todoist {
             task_id(id).context("invalid Todoist groceries project ID")?;
         }
         Ok(Self {
+            api: API.to_owned(),
             token,
             groceries_project,
             http: super::http_client(),
@@ -175,6 +177,12 @@ impl Todoist {
             grocery_history: Mutex::default(),
             health: RwLock::new(Health::Down),
         })
+    }
+
+    #[cfg(test)]
+    pub fn with_api(mut self, api: String) -> Self {
+        self.api = api;
+        self
     }
 
     pub async fn health(&self) -> Health {
@@ -359,13 +367,29 @@ impl Todoist {
         command: &str,
         args: serde_json::Value,
     ) -> anyhow::Result<()> {
-        let commands_json = json!([{ "type": command, "uuid": id, "args": args }]).to_string();
+        match self.command(id, command, args).await? {
+            Some(_) => Err(PlacementChanged.into()),
+            None => Ok(()),
+        }
+    }
+
+    /// Run one Sync command; returns Todoist's error when it refused it.
+    /// Todoist runs a command once per `id`, so sending it again is safe.
+    async fn command(
+        &self,
+        id: Uuid,
+        command: &str,
+        args: serde_json::Value,
+    ) -> anyhow::Result<Option<CommandError>> {
+        // Only commands that create something use the temporary id.
+        let commands_json =
+            json!([{ "type": command, "uuid": id, "temp_id": id, "args": args }]).to_string();
         let body: String = url::form_urlencoded::Serializer::new(String::new())
             .append_pair("commands", &commands_json)
             .finish();
-        let response: serde_json::Value = self
+        let mut response: serde_json::Value = self
             .http
-            .post(format!("{API}/sync"))
+            .post(format!("{}/sync", self.api))
             .bearer_auth(&self.token)
             .header(
                 reqwest::header::CONTENT_TYPE,
@@ -378,10 +402,28 @@ impl Todoist {
             .json()
             .await?;
         self.invalidate().await;
-        if response["sync_status"][id.to_string()] != "ok" {
-            return Err(PlacementChanged.into());
+        let status = response["sync_status"][id.to_string()].take();
+        if status == "ok" {
+            return Ok(None);
         }
-        Ok(())
+        Ok(Some(serde_json::from_value(status).unwrap_or_default()))
+    }
+
+    /// A command on tasks, whose refusal is worth showing.
+    async fn task_command(
+        &self,
+        id: Uuid,
+        command: &str,
+        args: serde_json::Value,
+    ) -> anyhow::Result<()> {
+        match self.command(id, command, args).await? {
+            None => Ok(()),
+            Some(error) => match error.http_code {
+                Some(404) => Err(NotFound.into()),
+                Some(code @ (429 | 500..)) => bail!("Todoist answered {code}"),
+                _ => Err(Refused(error.error).into()),
+            },
+        }
     }
 
     pub async fn grocery_history(&self) -> Vec<String> {
@@ -471,7 +513,7 @@ impl Todoist {
         for _ in 0..10 {
             let mut request = self
                 .http
-                .get(format!("{API}/{path}"))
+                .get(format!("{}/{path}", self.api))
                 .bearer_auth(&self.token)
                 .query(filters)
                 .query(&[("limit", "200")]);
@@ -498,54 +540,70 @@ impl Todoist {
         *self.cache.write().await = None;
     }
 
-    pub async fn close(&self, id: &str) -> anyhow::Result<()> {
-        self.post(&format!("tasks/{}/close", task_id(id)?), None)
+    pub async fn close(&self, action: Uuid, id: &str) -> anyhow::Result<()> {
+        self.task_command(action, "item_close", json!({ "id": task_id(id)? }))
             .await
     }
 
-    pub async fn reopen(&self, id: &str) -> anyhow::Result<()> {
-        self.post(&format!("tasks/{}/reopen", task_id(id)?), None)
+    pub async fn reopen(&self, action: Uuid, id: &str) -> anyhow::Result<()> {
+        self.task_command(action, "item_uncomplete", json!({ "id": task_id(id)? }))
             .await
     }
 
-    /// Natural-language add ("Buy milk tomorrow 9am #Home").
+    /// Natural-language add ("Buy milk tomorrow 9am #Home"). Todoist has no
+    /// Sync command for it and ignores request ids, so this is the one write
+    /// that must not be sent again on a guess (see [`super::AnswerLost`]).
     pub async fn quick_add(&self, text: &str) -> anyhow::Result<()> {
         if text.trim().is_empty() || text.len() > 2000 {
             bail!("task text must be 1-2000 characters");
         }
-        self.post("tasks/quick", Some(json!({ "text": text })))
-            .await
+        self.post("tasks/quick", json!({ "text": text })).await
     }
 
     pub async fn add_grocery(
         &self,
+        action: Uuid,
         project: &str,
         content: &str,
         section: Option<&str>,
     ) -> anyhow::Result<()> {
-        let mut body = json!({ "project_id": project, "content": content });
+        let mut args =
+            json!({ "project_id": project, "content": content, "auto_parse_labels": false });
         if let Some(section) = section {
-            body["section_id"] = json!(section);
+            args["section_id"] = json!(section);
         }
-        self.post("tasks", Some(body)).await
+        self.task_command(action, "item_add", args).await
     }
 
-    async fn post(&self, path: &str, body: Option<serde_json::Value>) -> anyhow::Result<()> {
-        let mut request = self
+    async fn post(&self, path: &str, body: serde_json::Value) -> anyhow::Result<()> {
+        let response = self
             .http
-            .post(format!("{API}/{path}"))
-            .bearer_auth(&self.token);
-        if let Some(body) = body {
-            request = request.json(&body);
-        }
-        let response = request.send().await.context("Todoist unreachable")?;
+            .post(format!("{}/{path}", self.api))
+            .bearer_auth(&self.token)
+            .json(&body)
+            .send()
+            .await
+            .map_err(super::write_error)?;
         if !response.status().is_success() {
-            bail!("Todoist answered {}", response.status());
+            return Err(super::write_refused(response.status()));
         }
         self.invalidate().await;
         Ok(())
     }
 }
+
+/// How Todoist refuses a Sync command.
+#[derive(Debug, Default, Deserialize)]
+struct CommandError {
+    #[serde(default)]
+    error: String,
+    http_code: Option<u16>,
+}
+
+/// Todoist understood the request and said no; asking again won't help.
+#[derive(Debug, thiserror::Error)]
+#[error("Todoist refused it: {0}")]
+pub struct Refused(String);
 
 /// One task with what its detail view shows.
 #[derive(Debug, Clone, Serialize)]
@@ -690,7 +748,7 @@ impl Todoist {
     ) -> anyhow::Result<T> {
         let response = self
             .http
-            .get(format!("{API}/{path}"))
+            .get(format!("{}/{path}", self.api))
             .bearer_auth(&self.token)
             .query(query)
             .send()
@@ -835,14 +893,14 @@ impl Todoist {
         if let Some(labels) = &update.labels {
             body.insert("labels".into(), json!(labels));
         }
-        self.post(&format!("tasks/{id}"), Some(body.into())).await
+        self.post(&format!("tasks/{id}"), body.into()).await
     }
 
     pub async fn add_comment(&self, id: &str, content: &str) -> anyhow::Result<Comment> {
         let id = task_id(id)?;
         let response = self
             .http
-            .post(format!("{API}/comments"))
+            .post(format!("{}/comments", self.api))
             .bearer_auth(&self.token)
             .json(&json!({ "task_id": id, "content": content }))
             .send()

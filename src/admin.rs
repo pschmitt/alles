@@ -138,6 +138,7 @@ pub(crate) mod tests {
             push: Arc::new(Pusher::new(&config.push, db.clone()).unwrap()),
             config: Arc::new(config),
             db,
+            running_actions: Default::default(),
             timezone: jiff::tz::TimeZone::UTC,
             hub: Default::default(),
             handoffs: Default::default(),

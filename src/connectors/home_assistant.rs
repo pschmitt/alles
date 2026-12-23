@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use anyhow::{Context, anyhow, bail};
 use futures_util::{SinkExt, StreamExt};
+use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::RwLock;
@@ -675,11 +676,15 @@ impl HomeAssistant {
             .json(data)
             .send()
             .await
-            .context("Home Assistant unreachable")?;
-        if !response.status().is_success() {
-            bail!("Home Assistant answered {}", response.status());
+            .map_err(super::write_error)?;
+        match response.status() {
+            status if status.is_success() => Ok(()),
+            // Also what a script gets whose later step names a missing service.
+            status @ StatusCode::BAD_REQUEST => {
+                Err(anyhow::anyhow!("answered {status}").context(super::AnswerLost))
+            }
+            status => Err(super::write_refused(status)),
         }
-        Ok(())
     }
 
     async fn fetch_all(&self) -> anyhow::Result<()> {
@@ -836,6 +841,36 @@ pub fn is_identifier(value: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
+/// Services that end in the same state when they run twice. Keep this list the
+/// same as in the apps (`HaDirect.kt`, `web/app.js`); a test compares it with
+/// the web app's.
+const REPEATABLE_SERVICES: &[&str] = &[
+    "scene.turn_on",
+    "light.turn_on",
+    "light.turn_off",
+    "switch.turn_on",
+    "switch.turn_off",
+    "input_boolean.turn_on",
+    "input_boolean.turn_off",
+    "lock.lock",
+    "lock.unlock",
+    "vacuum.start",
+    "vacuum.return_to_base",
+    "cover.open_cover",
+    "cover.close_cover",
+    "cover.stop_cover",
+    "cover.set_cover_position",
+];
+
+/// Whether a call may be sent again without knowing if it already ran.
+/// Toggles, scripts, buttons and unknown services may not.
+pub fn repeatable(domain: &str, service: &str, data: &Value) -> bool {
+    REPEATABLE_SERVICES.contains(&format!("{domain}.{service}").as_str())
+        && data
+            .as_object()
+            .is_none_or(|data| data.keys().all(|name| !name.contains("step")))
+}
+
 /// The service call behind a shortcut, as (domain, service, data).
 pub fn shortcut_call(action: &crate::config::ShortcutAction) -> Option<(String, String, Value)> {
     use crate::config::ShortcutAction as A;
@@ -867,6 +902,36 @@ pub fn shortcut_call(action: &crate::config::ShortcutAction) -> Option<(String, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repeatable_calls_match_the_apps() {
+        let web = include_str!("../../web/app.js");
+        let (_, list) = web
+            .split_once("const repeatableServices = new Set([")
+            .unwrap();
+        let (list, _) = list.split_once("])").unwrap();
+        let mut theirs: Vec<_> = list
+            .split(',')
+            .map(|name| name.trim().trim_matches('"'))
+            .collect();
+        let mut ours = REPEATABLE_SERVICES.to_vec();
+        theirs.sort_unstable();
+        ours.sort_unstable();
+        assert_eq!(ours, theirs);
+
+        assert!(repeatable(
+            "light",
+            "turn_on",
+            &json!({"brightness_pct": 40})
+        ));
+        assert!(!repeatable(
+            "light",
+            "turn_on",
+            &json!({"brightness_step": 10})
+        ));
+        assert!(!repeatable("homeassistant", "toggle", &json!({})));
+        assert!(!repeatable("script", "turn_on", &json!({})));
+    }
 
     #[test]
     fn default_icons_exist_in_the_icon_set() {

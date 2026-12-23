@@ -33,8 +33,24 @@ row in the `pending_actions` table first:
 
 A task added while offline shows under "Waiting to send" until it is sent.
 
-Upstream outages (Home Assistant or Todoist unreachable) answer 502, are not
-stored, and the row stays queued.
+Upstream outages (Home Assistant or Todoist unreachable, or 502/503 from a proxy
+in front of it) answer 502, are not stored, and the row stays queued.
+
+It is different when the server sent the call but the answer was lost: a timeout,
+a broken connection, a 500 or 504, or a 400 from Home Assistant, which a script
+that ran halfway can also cause. The call may have run, so:
+
+- Home Assistant calls that are harmless to repeat (the same list as in the apps)
+  stay queued and run again.
+- Any other Home Assistant call, and a Todoist quick add, is stored as `failed`
+  with "… didn't confirm it. Check before you try again.". A retry with the same
+  UUID gets that outcome. Todoist has no way to recognise a repeated quick add.
+- Other task changes are Todoist Sync commands that carry the row's UUID. Todoist
+  runs a UUID only once, so they stay queued and are sent again.
+
+The server stores the unconfirmed outcome before it makes the call and replaces it
+with the answer, so a restart in between does not run the action again either. A
+second upload that arrives while the first is still running waits for its outcome.
 
 A `task_add` action can include `groceries: true` in its parameters. The
 server selects the configured Groceries project and also uses it for any

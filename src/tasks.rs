@@ -10,7 +10,7 @@ use axum::{Json, Router};
 use serde::Deserialize;
 
 use crate::auth::CurrentUser;
-use crate::connectors::todoist::{Comment, NotFound, TaskDetail, TaskUpdate, Todoist};
+use crate::connectors::todoist::{Comment, NotFound, Refused, TaskDetail, TaskUpdate, Todoist};
 use crate::error::{ApiError, ApiResult};
 use crate::state::AppState;
 
@@ -31,6 +31,8 @@ fn todoist<'a>(state: &'a AppState, user: &CurrentUser) -> ApiResult<&'a Todoist
 pub(crate) fn upstream(error: anyhow::Error) -> ApiError {
     if error.is::<NotFound>() {
         ApiError::NotFound
+    } else if error.is::<Refused>() {
+        ApiError::BadRequest(error.to_string())
     } else if error.to_string() == "invalid task id" {
         ApiError::BadRequest("Invalid task id.".into())
     } else {
